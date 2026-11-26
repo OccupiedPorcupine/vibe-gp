@@ -22,7 +22,7 @@
 //   the chequered flag.
 import { CarPhysics, PARAMS } from './physics.js';
 import { TYRE, COMPOUNDS, COMPOUND_LIST, tempGrip, wearGrip } from './tyres.js';
-import { PIT, angleDiff } from './trackPath.js';
+import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
 import { PitStop } from './pitStop.js';
 import { AI_PACE } from './tracks/aipace.js';
 import { BOXES, HULL, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
@@ -248,6 +248,8 @@ const PIT_DECIDE = 700; // m before the lane leaves the track: the driver decide
 const PIT_STOP_DECEL = 3; // m/s² rolling into the box, so it stops on the marks
 const PIT_IN = 2.5; // m inside the track edge where the lane counts as having left the track
 const PIT_ROOM = HULL.y1 + 0.5; // m: the car's aim in the lane stays this far inside its garage-side edge
+const PIT_MISS = 15; // m past where the lane should have taken the car (it never got onto it): the stop is off
+const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (see Race)
 const PIT_SCRUB = 1.2; // tyre wear in racing against the compound's clean-driving rate (sliding)
 const smooth = (a, b, x) => {
@@ -288,9 +290,13 @@ function laneGuide(pit) {
   approach[0] = v[jOff];
   for (let m = 1; m < approach.length; m++) approach[m] = Math.sqrt(approach[m - 1] ** 2 + 2 * pitDecel(approach[m - 1]));
   const L = pit.main.length;
+  // where a car on the lane is clear of the track and kerbs, so physics has it on the lane
+  let jIn = jOff;
+  while (jIn < N - 1 && Math.abs(pit.mainLat[jIn]) < hw + KERB_WIDTH + 1) jIn++;
   g = {
     off: jOff * pit.ds,
     offLap: ((pit.mainS[jOff] % L) + L) % L,
+    inLap: pit.mainS[jIn] - pit.mainS[jOff], // lap m from there until the car is on the lane
     offLat: pit.side * (hw - PIT_IN), // where on the track to be when the lane turns off
     vAt: (s) => v[Math.min(N - 1, Math.max(0, Math.round(s / pit.ds)))],
     approach: (m) => approach[Math.min(approach.length - 1, Math.max(0, Math.round(m)))],
@@ -666,7 +672,11 @@ export class AIDriver {
     let tgt, vt, look, stopping = false;
     if (pt.phase === 'enter') {
       const dOff = lapDelta(g.offLap, s, L);
-      if (dOff <= 0 || car.onPitLane) pt.phase = 'lane';
+      // into the lane phase only once the car is on the lane: past the turn-off point but still
+      // on the track (pushed wide, or turned in too late) it would drive the lane's line down
+      // the track side of the pit wall and park level with its box for good
+      if (car.onPitLane) pt.phase = 'lane';
+      else if (dOff < -g.inLap - PIT_MISS) return this.abandonPit('missedEntry');
       else {
         const run = 120 + v * 2.5; // race on until this far out, then cross over and brake
         if (dOff > run) return null;
@@ -688,6 +698,9 @@ export class AIDriver {
     }
     if (pt.phase === 'lane') {
       const sl = car.pitS;
+      // knocked back out onto the track before the box: the stop is off (see 'enter')
+      pt.offLane = car.onPitLane || pt.served ? 0 : (pt.offLane ?? 0) + dt;
+      if (pt.offLane > PIT_LOST) return this.abandonPit('missedEntry');
       // back out on the track at the far end: race from here, merging onto the line gently
       if (sl >= pit.length - 3 || (sl > pit.limitEnd && !car.onPitLane && Math.abs(car.lateral) < P.hw)) {
         this.pit = null;
@@ -756,6 +769,22 @@ export class AIDriver {
       throttle: v < vt ? 1 : 0,
       brake: vt < 0.3 ? 1 : v > vt + 0.3 ? Math.min(1, (v - vt) / 1.5) : 0,
     };
+  }
+
+  /**
+   * Call off the stop under way (it missed the lane): race on
+   * from where the car is, merging back onto the line gently. The next lap decides again.
+   * Returns null (drive on).
+   */
+  abandonPit(why) {
+    const car = this.entry.physics;
+    this[why] = (this[why] ?? 0) + 1;
+    this.pit = null;
+    this.stuck = 0;
+    this.entry.pitStop?.reset();
+    const { left, right } = this.line.limits(car.trackS);
+    this.offset = this.offsetTarget = Math.max(right, Math.min(left, car.lateral)) - this.line.latAt(car.trackS);
+    return null;
   }
 
   /**
