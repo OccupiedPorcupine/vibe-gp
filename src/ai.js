@@ -31,6 +31,7 @@ import { DAMAGE } from './damage.js';
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
+const REC_BACK = 3; // m a recovering car backs off (from a wall, a car) before it drives away
 const STAMP = 20, STAMP_OFFSET = 400; // timing loops every 20 m, from 400 m behind the line
 const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
 
@@ -586,7 +587,10 @@ export class AIDriver {
         return { steer: 0, throttle: 0, brake: 0 };
       }
     } else {
-      if (!this.rec && v > 15 && !back) this.tries = 0; // properly going again
+      if (!this.rec && v > 15 && !back) {
+        this.tries = 0; // properly going again
+        this.turnDir = null; // the next recovery picks its way round afresh
+      }
       const r = this.recover(err, back, dt);
       if (r) return r;
     }
@@ -830,39 +834,58 @@ export class AIDriver {
    * No-resets mode: a stuck or spun car gets itself going. It backs away from whatever it
    * is stuck on, steering so the nose swings towards the line, then drives off slowly at
    * up to full lock; facing the wrong way, the two together make a three-point turn and
-   * repeat until it points down the track. After RETIRE_TRIES tries in a row that get it
-   * nowhere, it retires (Race parks it). Returns this step's controls, or null to drive.
+   * repeat until it points down the track. Each move ends on how far the car has got, not on
+   * the wall: a car backing off a wall it's still touching would otherwise stop after a
+   * fraction of a metre. After RETIRE_TRIES tries in a row that get it nowhere, it retires
+   * (Race parks it). Returns this step's controls, or null to drive.
    */
   recover(err, back, dt) {
     const car = this.entry.physics;
     if (!this.rec) {
       if (this.stuck < 1.5) return null;
       // turn the same way for the whole episode: near 180° the shorter way flips back and
-      // forth, and the reverse and forward moves would undo each other
-      if (this.tries === 0) this.turnDir = err >= 0 ? 1 : -1;
+      // forth, and the reverse and forward moves would undo each other. Facing the wrong way,
+      // turn towards the side with more room (the nose sweeps away from the nearer wall);
+      // and if two tries in a row get nowhere, try the other lock
+      if (this.turnDir == null) {
+        this.turnDir = back ? this.roomySide() : err >= 0 ? 1 : -1;
+        this.recFrom = { x: car.position.x, z: car.position.z, n: 0 }; // where this episode began
+      }
+      else if (this.lastFailed && this.tries % 2 === 0) this.turnDir = -this.turnDir;
       // back away first only when it's against something or has to turn round
       const reverse = back || car.wallHit > 0 || this.lastFailed;
-      this.rec = { phase: reverse ? 'reverse' : 'forward', t: 0, x: car.position.x, z: car.position.z };
+      this.rec = { phase: reverse ? 'reverse' : 'forward', t: 0, x: car.position.x, z: car.position.z, px: car.position.x, pz: car.position.z, blocked: 0 };
     }
     const r = this.rec;
     r.t += dt;
-    // facing the wrong way: full lock round; otherwise steer for the line
-    const steer = back ? this.turnDir : Math.max(-1, Math.min(1, err * 3.5));
+    // blocked: barely moving after the first moments of a move (into a wall, another car)
+    r.blocked = r.t > 0.5 && Math.abs(car.speed) < 0.3 ? r.blocked + dt : 0;
+    // facing the wrong way: full lock round; otherwise steer for the line (the other lock
+    // once a try with it has failed twice)
+    const towards = Math.max(-1, Math.min(1, err * 3.5));
+    const steer = back ? this.turnDir : this.tries >= 2 && this.lastFailed ? this.turnDir : towards;
     if (r.phase === 'reverse') {
-      if (r.t > 1.8 || (car.wallHit > 0.05 && r.t > 0.4)) {
+      const backed = Math.hypot(car.position.x - r.px, car.position.z - r.pz);
+      if (backed > REC_BACK || r.t > 2.5 || r.blocked > 0.3) {
         r.phase = 'forward';
         r.t = 0;
+        r.blocked = 0;
       }
       // in reverse the nose swings the opposite way to the steering. The brake key backs
       // the car up once it has stopped; hold it under ~9 km/h backwards.
       return { steer: -steer, throttle: 0, brake: car.speed > -2.5 ? 1 : 0 };
     }
     const going = car.speed > 6 && !back;
-    if (going || r.t > 4 || (car.wallHit > 0.05 && r.t > 0.5)) {
+    if (going || r.t > 4 || r.blocked > 0.4) {
       // a try counts against the car only if it got nowhere (a crawl through gravel is
       // progress, if slow)
+      // ... nor shuttling back and forth: tries that each move it but leave it where the
+      // episode began count as getting nowhere too
       const moved = Math.hypot(car.position.x - r.x, car.position.z - r.z);
-      this.lastFailed = !going && moved < 3;
+      const f = this.recFrom ?? { x: r.x, z: r.z, n: 0 };
+      f.n++;
+      const shuttling = f.n >= 3 && Math.hypot(car.position.x - f.x, car.position.z - f.z) < 8;
+      this.lastFailed = !going && (moved < 3 || shuttling);
       this.tries = this.lastFailed ? this.tries + 1 : going ? 0 : this.tries;
       this.rec = null;
       if (this.tries > RETIRE_TRIES) {
@@ -873,6 +896,18 @@ export class AIDriver {
       return null;
     }
     return { steer, throttle: car.speed < 8 ? 1 : 0, brake: 0 };
+  }
+
+  /**
+   * Which way (+1 the car's left, -1 its right) has more room to turn the nose into: the
+   * distance from the car to the walls on its left and right, in its own frame (track walls
+   * either side of the centreline, so a car facing backwards has the track's left on its right).
+   */
+  roomySide() {
+    const car = this.entry.physics, P = car.track, i = P.wrap(car.trackIndex < 0 ? 0 : car.trackIndex);
+    const roomL = P.wallL[i] - car.lateral, roomR = P.wallR[i] + car.lateral; // track left / right
+    const facing = Math.cos(car.yaw - P.heading[i]) >= 0 ? 1 : -1; // backwards: the sides swap
+    return (roomL >= roomR ? 1 : -1) * facing;
   }
 
   /** Coast and brake to just off the asphalt on the nearer side, stop, and retire. */
