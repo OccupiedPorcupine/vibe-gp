@@ -20,7 +20,8 @@
 //    the last box on a few circuits: it stops on its marks with no wall contact on the way in.
 // 8. Pit stops that can't happen: an AI car that misses the pit entry calls the stop off and
 //    races on (instead of driving the lane's line down the track side of the pit wall and
-//    parking level with its box).
+//    parking level with its box), and one stopped at its box but off the marks gives up the
+//    stop after a few seconds and drives out of the lane (instead of waiting for good).
 //
 // Exits 1 if any check fails.
 globalThis.location ??= { search: '' };
@@ -1114,7 +1115,7 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
 // ---------------------------------------------------------------------------------------
 // 8. Pit stops that can't happen (see the header).
 {
-  console.log('\npit stops that can\'t happen (missed entry)');
+  console.log('\npit stops that can\'t happen (missed entry, stopped off the marks)');
   const dt = 1 / 120;
   const setup = (id) => {
     const T = new TrackPath(TRACKS.find((t) => t.id === id));
@@ -1162,6 +1163,28 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
     check(!lane && e.driver.missedEntry === 1 && !e.driver.pit && e.progress - from >= 600 && parked < 1,
       `${id}: past the pit entry on the track ('${phase}'), calls the stop off and races on`,
       `${lane ? 'got onto the lane; ' : ''}missed entries ${e.driver.missedEntry ?? 0}, stop ${e.driver.pit ? `still on (${e.driver.pit.phase})` : 'off'}, ${(e.progress - from).toFixed(0)} m in ${t.toFixed(1)} s, stopped ${parked.toFixed(1)} s`);
+  }
+  // stopped off the marks: in the lane, standing still 2 m past the box (outside the 1.6 m the
+  // crew allows, short of the 2.5 m at which the driver counts it as overshot), or crooked
+  for (const [id, along, yaw] of [['suzuka', 2, 0], ['montreal', 2, 0], ['yasmarina', 0, 0.6], ['monaco', 0, -0.6]]) {
+    const { T, e, car, step } = setup(id);
+    const pit = T.pit;
+    e.pitStop.setBox(pit, 3);
+    const b = e.pitStop.box;
+    const pose = pit.poseAt(b.s + along, b.lat);
+    car.reset({ ...pose, yaw: pose.yaw + yaw });
+    step();
+    e.driver.planLap = e.lap;
+    e.driver.pit = { phase: 'lane', compound: car.compound, wing: false, served: false };
+    let t = 0, gaveUp = null;
+    while (t < 60 && e.driver.pit) {
+      step();
+      t += dt;
+      if (gaveUp === null && e.driver.missedBox) gaveUp = t;
+    }
+    check(gaveUp !== null && gaveUp < 5 && !e.driver.pit && !car.onPitLane && e.pitStop.state !== 'service',
+      `${id}: stopped ${along ? `${along} m past its box` : `${yaw} rad crooked in its box`}, gives up the stop and leaves the lane`,
+      `gave up ${gaveUp === null ? 'never' : `after ${gaveUp.toFixed(1)} s`}, ${e.driver.pit ? `still in the stop (${e.pitStop.state}, ${car.speed.toFixed(1)} m/s)` : `out of the lane after ${t.toFixed(1)} s`}`);
   }
 }
 

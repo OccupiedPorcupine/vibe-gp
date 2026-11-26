@@ -250,6 +250,7 @@ const PIT_IN = 2.5; // m inside the track edge where the lane counts as having l
 const PIT_ROOM = HULL.y1 + 0.5; // m: the car's aim in the lane stays this far inside its garage-side edge
 const PIT_MISS = 15; // m past where the lane should have taken the car (it never got onto it): the stop is off
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
+const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
 const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (see Race)
 const PIT_SCRUB = 1.2; // tyre wear in racing against the compound's clean-driving rate (sliding)
 const smooth = (a, b, x) => {
@@ -732,6 +733,15 @@ export class AIDriver {
       if (!pt.served) {
         vt = Math.min(vt, Math.sqrt(2 * PIT_STOP_DECEL * Math.max(0, dB - 0.15)));
         stopping = dB < 25;
+        // stopped at the box but not on its marks (a little past them, or crooked): the crew
+        // never starts, and the stuck timer leaves a car that means to stop alone. Give up
+        // the stop after a few seconds and drive on out (the next lap decides again).
+        const waiting = dB < 3 && Math.abs(car.speed) < 0.5 && ps.state !== 'service' && ps.state !== 'done';
+        pt.offMarks = waiting ? (pt.offMarks ?? 0) + dt : 0;
+        if (pt.offMarks > PIT_MARKS_WAIT) {
+          pt.served = true;
+          this.missedBox = (this.missedBox ?? 0) + 1;
+        }
       }
       // others in the lane: follow the one ahead, and don't pull out of the box in front of
       // one coming down the fast lane
@@ -772,7 +782,7 @@ export class AIDriver {
   }
 
   /**
-   * Call off the stop under way (it missed the lane): race on
+   * Call off the stop under way (it missed the lane, or couldn't stop on its marks): race on
    * from where the car is, merging back onto the line gently. The next lap decides again.
    * Returns null (drive on).
    */
