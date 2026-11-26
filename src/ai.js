@@ -410,6 +410,9 @@ export class AIDriver {
     // pit stops: decided on the way to the pit entry; then the lane is driven on its own
     if (this.race && this.entry.pitStop?.box) {
       if (!this.pit && !this.entry.finished) this.considerPit(s, sinceGreen);
+      // on the lane with no stop planned (the stop was called off as it got there, or it was
+      // pushed in): drive through it, not for the racing line on the far side of the pit wall
+      if (!this.pit && car.onPitLane) this.pit = { phase: 'lane', compound: car.compound, wing: false, served: true };
       if (this.pit) {
         const c = this.pitDrive(field, dt);
         if (c) return c;
@@ -699,8 +702,11 @@ export class AIDriver {
     }
     if (pt.phase === 'lane') {
       const sl = car.pitS;
-      // knocked back out onto the track before the box: the stop is off (see 'enter')
-      pt.offLane = car.onPitLane || pt.served ? 0 : (pt.offLane ?? 0) + dt;
+      // knocked back out onto the track before the box: the stop is off (see 'enter'). Only
+      // on the track's asphalt and not while getting going again: at the lane's mouth the
+      // car can be off the lane by the physics' measure and still be at the lane
+      const onTrack = !car.onPitLane && Math.abs(car.lateral) < P.hw + 1 && !this.rec;
+      pt.offLane = onTrack && !pt.served ? (pt.offLane ?? 0) + dt : 0;
       if (pt.offLane > PIT_LOST) return this.abandonPit('missedEntry');
       // back out on the track at the far end: race from here, merging onto the line gently
       if (sl >= pit.length - 3 || (sl > pit.limitEnd && !car.onPitLane && Math.abs(car.lateral) < P.hw)) {
