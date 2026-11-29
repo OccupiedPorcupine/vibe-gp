@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Track } from './track.js';
 import { TRACKS } from './tracks/index.js';
-import { Car, MIRROR_LAYER, PARKED } from './car.js';
+import { Car, MIRROR_LAYER, SHADOW_LAYER, PARKED } from './car.js';
 import { CarPhysics } from './physics.js';
 import { Input } from './input.js';
 import { bindTouch } from './touch.js';
@@ -150,6 +150,9 @@ async function start() {
   sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 2048);
   const sc = sun.shadow.camera;
   sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 300;
+  // the shadow pass draws the AI cars' low-poly stand-ins (car.js) as well as layer 0; with
+  // a layer of its own enabled it no longer copies the main camera's layers
+  sc.layers.enable(SHADOW_LAYER);
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
@@ -441,6 +444,7 @@ async function start() {
       if (mc) dist = Math.min(dist, Math.hypot(p.position.x - mc.position.x, p.position.z - mc.position.z));
       for (const v of director.viewpoints ?? []) if (v !== p.position) dist = Math.min(dist, Math.hypot(p.position.x - v.x, p.position.z - v.z));
       c.setLod(dist);
+      c.setFullShadow(e === watching); // the car being watched casts its real shadow
       c.update(p, dt, out?.lift ?? 0);
       c.setWing(p.damage, 'car', p);
       c.setDamage(p.damage, p, dt);

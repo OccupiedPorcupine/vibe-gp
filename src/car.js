@@ -18,6 +18,11 @@ import { SteeringWheel } from './wheel.js';
 
 /** Layer holding the mirror glass: the main camera must enable it, mirror cameras don't. */
 export const MIRROR_LAYER = 1;
+/**
+ * Layer holding the AI cars' shadow stand-ins: only the sun's shadow camera enables it
+ * (main.js), so they're drawn in the shadow pass and nowhere else (see buildShadowProxy).
+ */
+export const SHADOW_LAYER = 3;
 
 // Mirror glass placement (car frame), size, camera optics and render-target resolution.
 const MIRROR = {
@@ -287,7 +292,58 @@ export class Car {
     if (ai) {
       this.mergeStatic();
       this.buildLod();
+      this.buildShadowProxy(); // after the LOD, which would put it on layer 0
     }
+  }
+
+  /**
+   * Shadows for AI cars: one closed, low-poly stand-in (~400 triangles, from this team's
+   * shape and the wheel layout) casts the car's shadow instead of its ~60 real meshes, which
+   * stop casting. It's on SHADOW_LAYER only, so only the shadow pass draws it, and it casts
+   * from its back faces, so the real bodywork inside it doesn't shadow itself (acne). It's
+   * rebuilt without a front wing half or the rear wing when one breaks off. setFullShadow
+   * puts the real meshes back (the car being watched), as the player's car always has.
+   */
+  buildShadowProxy() {
+    this.shadowCasters = [];
+    this.group.traverse((o) => {
+      if (o.isMesh && o.castShadow) {
+        o.userData.casts = true; // copied to debris (spawnDebris), which casts its own shadow
+        this.shadowCasters.push(o);
+      }
+    });
+    this.shadowProxy = new THREE.Mesh(new THREE.BufferGeometry(), shadowProxyMaterial());
+    this.shadowProxy.layers.set(SHADOW_LAYER);
+    this.shadowProxy.frustumCulled = false; // its bounds change as parts break off; it's tiny anyway
+    this.tilt.add(this.shadowProxy);
+    this.proxyKey = null;
+    this.updateShadowProxy();
+    this.fullShadow = true;
+    this.setFullShadow(false);
+  }
+
+  /** Rebuild the shadow stand-in if a wing has broken off or come back since it was built. */
+  updateShadowProxy() {
+    if (!this.shadowProxy) return;
+    const parts = {
+      wingL: this.frontWingGroup.visible && !this.wingSides[0].broken,
+      wingR: this.frontWingGroup.visible && !this.wingSides[1].broken,
+      nose: this.frontWingGroup.visible,
+      rearWing: !this.rearWingBroken,
+    };
+    const key = Object.values(parts).join();
+    if (key === this.proxyKey) return;
+    this.proxyKey = key;
+    this.shadowProxy.geometry.dispose();
+    this.shadowProxy.geometry = shadowProxyGeometry(this.shape, parts);
+  }
+
+  /** Real shadows from every mesh (the car being watched) or from the stand-in (an AI car). */
+  setFullShadow(on) {
+    if (!this.shadowProxy || on === this.fullShadow) return;
+    this.fullShadow = on;
+    for (const o of this.shadowCasters) o.castShadow = on;
+    this.shadowProxy.castShadow = !on;
   }
 
   /**
@@ -320,6 +376,8 @@ export class Car {
       if (level <= upTo) o.layers.enable(0);
       else o.layers.disable(0);
     }
+    if (level < 3) this.shadowProxy?.layers.enable(SHADOW_LAYER);
+    else this.shadowProxy?.layers.disable(SHADOW_LAYER);
   }
 
   /**
@@ -516,6 +574,7 @@ export class Car {
       const k = Math.min(1, Math.max(0, (d - 0.08) / (DAMAGE.wingBreak - 0.08)));
       side.pivot.rotation.set(k * 0.12, side.sx * k * 0.22, -side.sx * k * 0.06);
     }
+    this.updateShadowProxy();
   }
 
   /**
@@ -532,6 +591,7 @@ export class Car {
     this.rearWingPivot.visible = !rwBroken;
     const kr = Math.min(1, rw / DAMAGE.rearWingBreak);
     this.rearWingPivot.rotation.set(-kr * 0.4, 0, kr * 0.12);
+    this.updateShadowProxy();
     for (let i = 0; i < 2; i++) {
       const sx = i === 0 ? 1 : -1;
       // sidepod: crushed in towards the chassis and down
@@ -659,7 +719,10 @@ export class Car {
     this.group.updateMatrixWorld(true);
     const piece = part.clone();
     piece.visible = true;
-    piece.traverse((o) => o.layers.enable(0)); // the part may be hidden by the LOD (setLod)
+    piece.traverse((o) => {
+      o.layers.enable(0); // the part may be hidden by the LOD (setLod)
+      if (o.userData.casts) o.castShadow = true; // off the car, the shadow stand-in doesn't cover it
+    });
     part.matrixWorld.decompose(piece.position, piece.quaternion, piece.scale);
     // carried along by the car's speed, thrown outwards and up, tumbling
     const yaw = state.yaw;
@@ -1029,6 +1092,99 @@ const PIVOT = new THREE.Vector3(); // scratch
 const LANDING_BLEND = 0.1; // s to settle from the pose the car flew in onto the road's frame
 const LAST_AIR = new THREE.Quaternion(), TARGET = new THREE.Quaternion(); // scratch
 const LOD_NEAR = 60, LOD_MID = 150, LOD_FAR = 1200; // m from the camera (AI cars, see setLod)
+
+/** The shadow stand-ins' material: never drawn itself (the shadow pass overrides it). */
+let proxyMat = null;
+function shadowProxyMaterial() {
+  if (!proxyMat) {
+    proxyMat = new THREE.MeshBasicNodeMaterial({ colorWrite: false });
+    proxyMat.shadowSide = THREE.BackSide; // cast from the far side: no acne on the car's own bodywork
+    SHARED.add(proxyMat);
+  }
+  return proxyMat;
+}
+
+/**
+ * A closed low-poly stand-in for the car's shadow (car body frame, as the meshes): the
+ * nose and survival cell, sidepods, engine cover, fin, floor, halo, front wing (centre and
+ * the two halves that can break off: parts.wingL / wingR, all of it when !parts.nose) and
+ * rear wing (parts.rearWing), and the four wheels. Every triangle faces outwards.
+ */
+function shadowProxyGeometry(shape, parts) {
+  const pos = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+  // a triangle, wound to face away from `inside`
+  const tri = (p, q, r, inside) => {
+    a.set(...p); b.set(...q); c.set(...r);
+    n.subVectors(b, a).cross(c.clone().sub(a));
+    if (n.dot(a.clone().sub(inside)) < 0) pos.push(...p, ...r, ...q);
+    else pos.push(...p, ...q, ...r);
+  };
+  const quad = (p, q, r, t, inside) => {
+    tri(p, q, r, inside);
+    tri(p, r, t, inside);
+  };
+  // a few of the profile's sections, always the first and last
+  const pick = (secs, k) => (secs.length <= k ? secs : Array.from({ length: k }, (_, i) => secs[Math.round((i * (secs.length - 1)) / (k - 1))]));
+  // lofted superellipse sections (8 points each): [z, width, height, centre y, centre x]
+  const loft = (secs, power) => {
+    const ring = ([z, w, h, cy, cx = 0]) => Array.from({ length: 8 }, (_, i) => {
+      const t = (i * Math.PI) / 4, cs = Math.cos(t), sn = Math.sin(t);
+      return [cx + (w / 2) * Math.sign(cs) * Math.abs(cs) ** (2 / power), cy + (h / 2) * Math.sign(sn) * Math.abs(sn) ** (2 / power), z];
+    });
+    const rings = secs.map(ring);
+    for (let k = 0; k + 1 < rings.length; k++) {
+      const [z0, , , y0, x0 = 0] = secs[k], [z1, , , y1, x1 = 0] = secs[k + 1];
+      const inside = new THREE.Vector3((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2);
+      for (let i = 0; i < 8; i++) quad(rings[k][i], rings[k][(i + 1) % 8], rings[k + 1][(i + 1) % 8], rings[k + 1][i], inside);
+    }
+    // end caps, facing away from the next section in
+    for (const [k, next] of [[0, 1], [rings.length - 1, rings.length - 2]]) {
+      const [z, , , y, x = 0] = secs[next];
+      const inside = new THREE.Vector3(x, y, z);
+      for (let i = 1; i + 1 < 8; i++) tri(rings[k][0], rings[k][i], rings[k][i + 1], inside);
+    }
+  };
+  // a prism: an outline (u, v) swept between w0 and w1 along `axis` ('x' or 'y')
+  const prism = (outline, w0, w1, axis) => {
+    const at = ([u, v], w) => (axis === 'x' ? [w, v, u] : [u, w, v]);
+    const cu = outline.reduce((s, p) => s + p[0], 0) / outline.length, cv = outline.reduce((s, p) => s + p[1], 0) / outline.length;
+    const inside = new THREE.Vector3(...at([cu, cv], (w0 + w1) / 2));
+    for (let i = 0; i < outline.length; i++) {
+      const p = outline[i], q = outline[(i + 1) % outline.length];
+      quad(at(p, w0), at(q, w0), at(q, w1), at(p, w1), inside);
+      tri(at([cu, cv], w0), at(p, w0), at(q, w0), inside);
+      tri(at([cu, cv], w1), at(p, w1), at(q, w1), inside);
+    }
+  };
+  const box = (x0, x1, y0, y1, z0, z1) => prism([[z0, y0], [z1, y0], [z1, y1], [z0, y1]], x0, x1, 'x');
+
+  loft(pick(shape.monocoque, 6), shape.monocoquePower);
+  for (const sx of [1, -1]) loft(pick(shape.sidepod, 4).map(([z, w, h, y, x]) => [z, w, h, y, sx * x]), shape.sidepodPower);
+  loft(pick(shape.engineCover, 5), shape.engineCoverPower);
+  if (shape.fin) prism(shape.fin, -0.01, 0.01, 'x');
+  prism([[0.3, 1.25], [0.85, 0.8], [0.85, -0.8], [0.55, -1.3], [0.52, -2.3], [-0.52, -2.3], [-0.55, -1.3], [-0.85, -0.8], [-0.85, 0.8], [-0.3, 1.25]], 0.055, 0.095, 'y');
+  box(-0.2, 0.2, 0.6, 0.93, -0.25, 0.6); // halo and helmet
+  const F = FRONT_WING;
+  if (parts.nose) box(-F.hinge, F.hinge, 0.05, 0.2, 2.35, 2.95);
+  for (const [sx, on] of [[1, parts.wingL], [-1, parts.wingR]]) {
+    if (!on) continue;
+    const [x0, x1] = sx > 0 ? [F.hinge, F.span] : [-F.span, -F.hinge];
+    box(x0, x1, 0.05, 0.24, 2.32, 2.95);
+    box(sx > 0 ? F.span - 0.01 : -F.span - 0.01, sx > 0 ? F.span + 0.01 : -F.span + 0.01, 0.04, 0.35, 2.3, 2.97); // endplate
+  }
+  if (parts.rearWing) box(-0.52, 0.52, shape.rearWing.mainY - 0.06, shape.rearWing.flapY + 0.07, -2.74, -2.22);
+  // wheels: 10-sided drums on their axles
+  for (const w of WHEELS) {
+    const cyl = new THREE.CylinderGeometry(w.r, w.r, w.w, 10).rotateZ(Math.PI / 2).translate(w.y, w.r, w.x).toNonIndexed();
+    pos.push(...cyl.attributes.position.array);
+    cyl.dispose();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
 
 /** Minimal indexed geometry merge (position/normal/uv). */
 function mergeGeometries(geos) {
