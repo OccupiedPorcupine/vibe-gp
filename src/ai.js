@@ -22,7 +22,7 @@
 //   the chequered flag.
 import { CarPhysics, PARAMS } from './physics.js';
 import { TYRE, COMPOUNDS, COMPOUND_LIST, tempGrip, wearGrip } from './tyres.js';
-import { PIT, angleDiff } from './trackPath.js';
+import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
 import { PitStop } from './pitStop.js';
 import { AI_PACE } from './tracks/aipace.js';
 import { BOXES, HULL, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
@@ -31,6 +31,7 @@ import { DAMAGE } from './damage.js';
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
+const REC_BACK = 3; // m a recovering car backs off (from a wall, a car) before it drives away
 const STAMP = 20, STAMP_OFFSET = 400; // timing loops every 20 m, from 400 m behind the line
 const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
 
@@ -248,6 +249,10 @@ const PIT_DECIDE = 700; // m before the lane leaves the track: the driver decide
 const PIT_STOP_DECEL = 3; // m/s² rolling into the box, so it stops on the marks
 const PIT_IN = 2.5; // m inside the track edge where the lane counts as having left the track
 const PIT_ROOM = HULL.y1 + 0.5; // m: the car's aim in the lane stays this far inside its garage-side edge
+const PIT_MISS = 15; // m past where the lane should have taken the car (it never got onto it): the stop is off
+const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
+const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
+const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
 const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (see Race)
 const PIT_SCRUB = 1.2; // tyre wear in racing against the compound's clean-driving rate (sliding)
 const smooth = (a, b, x) => {
@@ -288,9 +293,13 @@ function laneGuide(pit) {
   approach[0] = v[jOff];
   for (let m = 1; m < approach.length; m++) approach[m] = Math.sqrt(approach[m - 1] ** 2 + 2 * pitDecel(approach[m - 1]));
   const L = pit.main.length;
+  // where a car on the lane is clear of the track and kerbs, so physics has it on the lane
+  let jIn = jOff;
+  while (jIn < N - 1 && Math.abs(pit.mainLat[jIn]) < hw + KERB_WIDTH + 1) jIn++;
   g = {
     off: jOff * pit.ds,
     offLap: ((pit.mainS[jOff] % L) + L) % L,
+    inLap: pit.mainS[jIn] - pit.mainS[jOff], // lap m from there until the car is on the lane
     offLat: pit.side * (hw - PIT_IN), // where on the track to be when the lane turns off
     vAt: (s) => v[Math.min(N - 1, Math.max(0, Math.round(s / pit.ds)))],
     approach: (m) => approach[Math.min(approach.length - 1, Math.max(0, Math.round(m)))],
@@ -403,6 +412,9 @@ export class AIDriver {
     // pit stops: decided on the way to the pit entry; then the lane is driven on its own
     if (this.race && this.entry.pitStop?.box) {
       if (!this.pit && !this.entry.finished) this.considerPit(s, sinceGreen);
+      // on the lane with no stop planned (the stop was called off as it got there, or it was
+      // pushed in): drive through it, not for the racing line on the far side of the pit wall
+      if (!this.pit && car.onPitLane) this.pit = { phase: 'lane', compound: car.compound, wing: false, served: true };
       if (this.pit) {
         const c = this.pitDrive(field, dt);
         if (c) return c;
@@ -576,7 +588,10 @@ export class AIDriver {
         return { steer: 0, throttle: 0, brake: 0 };
       }
     } else {
-      if (!this.rec && v > 15 && !back) this.tries = 0; // properly going again
+      if (!this.rec && v > 15 && !back) {
+        this.tries = 0; // properly going again
+        this.turnDir = null; // the next recovery picks its way round afresh
+      }
       const r = this.recover(err, back, dt);
       if (r) return r;
     }
@@ -666,7 +681,16 @@ export class AIDriver {
     let tgt, vt, look, stopping = false;
     if (pt.phase === 'enter') {
       const dOff = lapDelta(g.offLap, s, L);
-      if (dOff <= 0 || car.onPitLane) pt.phase = 'lane';
+      // into the lane phase only once the car is on the lane: past the turn-off point but still
+      // on the track (pushed wide, or turned in too late) it would drive the lane's line down
+      // the track side of the pit wall and park level with its box for good
+      // Past it and still on the track: the stop is off once the lane is out of reach, behind a
+      // pit wall (where only paint separates them, the Nürburgring's last corner, it keeps
+      // trying, as a car run wide can still cut back across), or the car is level with its box
+      const i = P.wrap(car.trackIndex < 0 ? 0 : car.trackIndex);
+      const walled = !(pit.side > 0 ? P.openL : P.openR)[i];
+      if (car.onPitLane) pt.phase = 'lane';
+      else if (dOff < -g.inLap - PIT_MISS && (walled || g.off - dOff > ps.box.s)) return this.abandonPit('missedEntry');
       else {
         const run = 120 + v * 2.5; // race on until this far out, then cross over and brake
         if (dOff > run) return null;
@@ -677,7 +701,28 @@ export class AIDriver {
         };
         look = 7 + v * 0.28;
         tgt = look < dOff ? P.poseAt(s + look, latAt(dOff - look)) : pit.poseAt(g.off + look - dOff, 0);
+        if (dOff <= 0) {
+          // past the turn-off, not on the lane yet: steer into it and slow for its bends as in
+          // the lane phase (a long look and the approach speed cut the lane's first bend into
+          // the nose of the pit wall: Las Vegas)
+          look = 4 + v * 0.3;
+          tgt = pit.poseAt(Math.min(pit.length, car.pitS + look), 0);
+        }
         vt = Math.min(this.line.vAt(s + 3 + v * 0.08) * this.pace, g.approach(dOff - 3 - v * 0.08));
+        // and the bends on the way, on the line it takes across to the pit side: tighter than
+        // the racing line through a bend towards the lane (Suzuka's and the Nürburgring's
+        // entries are on the inside of the last corner), so the line's speed would run it wide
+        const grip = (u) => (PARAMS.baseGrip + PARAMS.downforceGrip * u * u) * PIT_CORNER;
+        for (let d = 0; d <= Math.min(150, Math.max(0, dOff) + 40); d += 5) {
+          const k0 = P.curvature[P.wrap(Math.round((s + d) / P.ds))];
+          const l = d < dOff ? latAt(dOff - d) : g.offLat;
+          const k = Math.abs(k0 / Math.max(0.2, 1 - k0 * l)); // the offset path's curvature
+          if (k < 1e-4) continue;
+          let u = 30;
+          for (let n = 0; n < 8; n++) u = Math.sqrt(grip(u) / k);
+          vt = Math.min(vt, Math.sqrt(u * u + 2 * pitDecel(u) * Math.max(0, d - 3 - v * 0.08)));
+        }
+        if (dOff <= 0) vt = Math.min(vt, g.vAt(car.pitS + 2 + v * 0.08));
         // cars ahead in the way: don't run into them
         for (const o of field) {
           if (o === e) continue;
@@ -688,6 +733,16 @@ export class AIDriver {
     }
     if (pt.phase === 'lane') {
       const sl = car.pitS;
+      // knocked back out onto the track before the box: the stop is off (see 'enter'). Only
+      // on the track's asphalt, with a wall between it and the lane, and not while getting
+      // going again: at the lane's mouth the car can be off the lane by the physics' measure
+      // and still be at the lane, and where only paint separates them (the Nürburgring's last
+      // corner, which a car on worn tyres can slide wide of) it can cut straight back
+      const iT = P.wrap(car.trackIndex < 0 ? 0 : car.trackIndex);
+      const walledHere = !(pit.side > 0 ? P.openL : P.openR)[iT];
+      const onTrack = !car.onPitLane && Math.abs(car.lateral) < P.hw + 1 && walledHere && !this.rec;
+      pt.offLane = onTrack && !pt.served ? (pt.offLane ?? 0) + dt : 0;
+      if (pt.offLane > PIT_LOST) return this.abandonPit('missedEntry');
       // back out on the track at the far end: race from here, merging onto the line gently
       if (sl >= pit.length - 3 || (sl > pit.limitEnd && !car.onPitLane && Math.abs(car.lateral) < P.hw)) {
         this.pit = null;
@@ -719,6 +774,15 @@ export class AIDriver {
       if (!pt.served) {
         vt = Math.min(vt, Math.sqrt(2 * PIT_STOP_DECEL * Math.max(0, dB - 0.15)));
         stopping = dB < 25;
+        // stopped at the box but not on its marks (a little past them, or crooked): the crew
+        // never starts, and the stuck timer leaves a car that means to stop alone. Give up
+        // the stop after a few seconds and drive on out (the next lap decides again).
+        const waiting = dB < 3 && Math.abs(car.speed) < 0.5 && ps.state !== 'service' && ps.state !== 'done';
+        pt.offMarks = waiting ? (pt.offMarks ?? 0) + dt : 0;
+        if (pt.offMarks > PIT_MARKS_WAIT) {
+          pt.served = true;
+          this.missedBox = (this.missedBox ?? 0) + 1;
+        }
       }
       // others in the lane: follow the one ahead, and don't pull out of the box in front of
       // one coming down the fast lane
@@ -759,6 +823,22 @@ export class AIDriver {
   }
 
   /**
+   * Call off the stop under way (it missed the lane, or couldn't stop on its marks): race on
+   * from where the car is, merging back onto the line gently. The next lap decides again.
+   * Returns null (drive on).
+   */
+  abandonPit(why) {
+    const car = this.entry.physics;
+    this[why] = (this[why] ?? 0) + 1;
+    this.pit = null;
+    this.stuck = 0;
+    this.entry.pitStop?.reset();
+    const { left, right } = this.line.limits(car.trackS);
+    this.offset = this.offsetTarget = Math.max(right, Math.min(left, car.lateral)) - this.line.latAt(car.trackS);
+    return null;
+  }
+
+  /**
    * The tyres' grip against the mediums the profile was learned on: the compound's, less
    * what the wear has cost as far as this driver allows for it.
    */
@@ -785,39 +865,59 @@ export class AIDriver {
    * No-resets mode: a stuck or spun car gets itself going. It backs away from whatever it
    * is stuck on, steering so the nose swings towards the line, then drives off slowly at
    * up to full lock; facing the wrong way, the two together make a three-point turn and
-   * repeat until it points down the track. After RETIRE_TRIES tries in a row that get it
-   * nowhere, it retires (Race parks it). Returns this step's controls, or null to drive.
+   * repeat until it points down the track. Each move ends on how far the car has got, not on
+   * the wall: a car backing off a wall it's still touching would otherwise stop after a
+   * fraction of a metre. After RETIRE_TRIES tries in a row that get it nowhere, it retires
+   * (Race parks it). Returns this step's controls, or null to drive.
    */
   recover(err, back, dt) {
     const car = this.entry.physics;
     if (!this.rec) {
       if (this.stuck < 1.5) return null;
       // turn the same way for the whole episode: near 180° the shorter way flips back and
-      // forth, and the reverse and forward moves would undo each other
-      if (this.tries === 0) this.turnDir = err >= 0 ? 1 : -1;
+      // forth, and the reverse and forward moves would undo each other. Facing the wrong way,
+      // turn towards the side with more room (the nose sweeps away from the nearer wall);
+      // and if two tries in a row get nowhere, try the other lock
+      if (this.turnDir == null) {
+        this.turnDir = back ? this.roomySide() : err >= 0 ? 1 : -1;
+        this.recFrom = { x: car.position.x, z: car.position.z, n: 0 }; // where this episode began
+      }
+      else if (this.lastFailed && this.tries % 2 === 0) this.turnDir = -this.turnDir;
       // back away first only when it's against something or has to turn round
       const reverse = back || car.wallHit > 0 || this.lastFailed;
-      this.rec = { phase: reverse ? 'reverse' : 'forward', t: 0, x: car.position.x, z: car.position.z };
+      this.rec = { phase: reverse ? 'reverse' : 'forward', t: 0, x: car.position.x, z: car.position.z, px: car.position.x, pz: car.position.z, blocked: 0 };
     }
     const r = this.rec;
     r.t += dt;
-    // facing the wrong way: full lock round; otherwise steer for the line
-    const steer = back ? this.turnDir : Math.max(-1, Math.min(1, err * 3.5));
+    // blocked: barely moving after the first moments of a move (into a wall, another car)
+    r.blocked = r.t > 0.5 && Math.abs(car.speed) < 0.3 ? r.blocked + dt : 0;
+    // facing the wrong way: full lock round; otherwise steer for the line (the other lock
+    // once a try with it has failed twice)
+    const towards = Math.max(-1, Math.min(1, err * 3.5));
+    const steer = back ? this.turnDir : this.tries >= 2 && this.lastFailed ? this.turnDir : towards;
     if (r.phase === 'reverse') {
-      if (r.t > 1.8 || (car.wallHit > 0.05 && r.t > 0.4)) {
+      const backed = Math.hypot(car.position.x - r.px, car.position.z - r.pz);
+      if (backed > REC_BACK || r.t > 2.5 || r.blocked > 0.3) {
         r.phase = 'forward';
         r.t = 0;
+        r.blocked = 0;
       }
       // in reverse the nose swings the opposite way to the steering. The brake key backs
       // the car up once it has stopped; hold it under ~9 km/h backwards.
       return { steer: -steer, throttle: 0, brake: car.speed > -2.5 ? 1 : 0 };
     }
     const going = car.speed > 6 && !back;
-    if (going || r.t > 4 || (car.wallHit > 0.05 && r.t > 0.5)) {
+    if (going || r.t > 4 || r.blocked > 0.4) {
       // a try counts against the car only if it got nowhere (a crawl through gravel is
       // progress, if slow)
+      // ... nor shuttling back and forth: tries that each move it (or get it briefly going,
+      // only to run into the same wreck again) but leave it where the episode began count as
+      // getting nowhere too. The episode ends once it's properly racing again (drive)
       const moved = Math.hypot(car.position.x - r.x, car.position.z - r.z);
-      this.lastFailed = !going && moved < 3;
+      const f = this.recFrom ?? { x: r.x, z: r.z, n: 0 };
+      f.n++;
+      const shuttling = f.n >= 3 && Math.hypot(car.position.x - f.x, car.position.z - f.z) < 8;
+      this.lastFailed = (!going && moved < 3) || shuttling;
       this.tries = this.lastFailed ? this.tries + 1 : going ? 0 : this.tries;
       this.rec = null;
       if (this.tries > RETIRE_TRIES) {
@@ -830,13 +930,27 @@ export class AIDriver {
     return { steer, throttle: car.speed < 8 ? 1 : 0, brake: 0 };
   }
 
+  /**
+   * Which way (+1 the car's left, -1 its right) has more room to turn the nose into: the
+   * distance from the car to the walls on its left and right, in its own frame (track walls
+   * either side of the centreline, so a car facing backwards has the track's left on its right).
+   */
+  roomySide() {
+    const car = this.entry.physics, P = car.track, i = P.wrap(car.trackIndex < 0 ? 0 : car.trackIndex);
+    const roomL = P.wallL[i] - car.lateral, roomR = P.wallR[i] + car.lateral; // track left / right
+    const facing = Math.cos(car.yaw - P.heading[i]) >= 0 ? 1 : -1; // backwards: the sides swap
+    return (roomL >= roomR ? 1 : -1) * facing;
+  }
+
   /** Coast and brake to just off the asphalt on the nearer side, stop, and retire. */
   pullOver() {
     const car = this.entry.physics;
     const P = car.track;
     const v = Math.abs(car.speed);
     this.parking ??= { side: car.lateral >= 0 ? 1 : -1 };
-    if (v < 1) {
+    // stopped: or already going backwards (the brake pedal at a standstill selects reverse, and
+    // a car only ever under 1 m/s by its signed speed backed off down the run-off for good)
+    if (car.speed < 1) {
       this.entry.retire?.();
       return { steer: 0, throttle: 0, brake: 0 };
     }
