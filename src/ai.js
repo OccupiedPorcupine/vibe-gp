@@ -701,6 +701,13 @@ export class AIDriver {
         };
         look = 7 + v * 0.28;
         tgt = look < dOff ? P.poseAt(s + look, latAt(dOff - look)) : pit.poseAt(g.off + look - dOff, 0);
+        if (dOff <= 0) {
+          // past the turn-off, not on the lane yet: steer into it and slow for its bends as in
+          // the lane phase (a long look and the approach speed cut the lane's first bend into
+          // the nose of the pit wall: Las Vegas)
+          look = 4 + v * 0.3;
+          tgt = pit.poseAt(Math.min(pit.length, car.pitS + look), 0);
+        }
         vt = Math.min(this.line.vAt(s + 3 + v * 0.08) * this.pace, g.approach(dOff - 3 - v * 0.08));
         // and the bends on the way, on the line it takes across to the pit side: tighter than
         // the racing line through a bend towards the lane (Suzuka's and the Nürburgring's
@@ -715,6 +722,7 @@ export class AIDriver {
           for (let n = 0; n < 8; n++) u = Math.sqrt(grip(u) / k);
           vt = Math.min(vt, Math.sqrt(u * u + 2 * pitDecel(u) * Math.max(0, d - 3 - v * 0.08)));
         }
+        if (dOff <= 0) vt = Math.min(vt, g.vAt(car.pitS + 2 + v * 0.08));
         // cars ahead in the way: don't run into them
         for (const o of field) {
           if (o === e) continue;
