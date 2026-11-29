@@ -910,13 +910,14 @@ export class AIDriver {
     if (going || r.t > 4 || r.blocked > 0.4) {
       // a try counts against the car only if it got nowhere (a crawl through gravel is
       // progress, if slow)
-      // ... nor shuttling back and forth: tries that each move it but leave it where the
-      // episode began count as getting nowhere too
+      // ... nor shuttling back and forth: tries that each move it (or get it briefly going,
+      // only to run into the same wreck again) but leave it where the episode began count as
+      // getting nowhere too. The episode ends once it's properly racing again (drive)
       const moved = Math.hypot(car.position.x - r.x, car.position.z - r.z);
       const f = this.recFrom ?? { x: r.x, z: r.z, n: 0 };
       f.n++;
       const shuttling = f.n >= 3 && Math.hypot(car.position.x - f.x, car.position.z - f.z) < 8;
-      this.lastFailed = !going && (moved < 3 || shuttling);
+      this.lastFailed = (!going && moved < 3) || shuttling;
       this.tries = this.lastFailed ? this.tries + 1 : going ? 0 : this.tries;
       this.rec = null;
       if (this.tries > RETIRE_TRIES) {
