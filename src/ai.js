@@ -250,6 +250,7 @@ const PIT_STOP_DECEL = 3; // m/s² rolling into the box, so it stops on the mark
 const PIT_IN = 2.5; // m inside the track edge where the lane counts as having left the track
 const PIT_ROOM = HULL.y1 + 0.5; // m: the car's aim in the lane stays this far inside its garage-side edge
 const PIT_MISS = 15; // m past where the lane should have taken the car (it never got onto it): the stop is off
+const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
 const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (see Race)
@@ -683,8 +684,13 @@ export class AIDriver {
       // into the lane phase only once the car is on the lane: past the turn-off point but still
       // on the track (pushed wide, or turned in too late) it would drive the lane's line down
       // the track side of the pit wall and park level with its box for good
+      // Past it and still on the track: the stop is off once the lane is out of reach, behind a
+      // pit wall (where only paint separates them, the Nürburgring's last corner, it keeps
+      // trying, as a car run wide can still cut back across), or the car is level with its box
+      const i = P.wrap(car.trackIndex < 0 ? 0 : car.trackIndex);
+      const walled = !(pit.side > 0 ? P.openL : P.openR)[i];
       if (car.onPitLane) pt.phase = 'lane';
-      else if (dOff < -g.inLap - PIT_MISS) return this.abandonPit('missedEntry');
+      else if (dOff < -g.inLap - PIT_MISS && (walled || g.off - dOff > ps.box.s)) return this.abandonPit('missedEntry');
       else {
         const run = 120 + v * 2.5; // race on until this far out, then cross over and brake
         if (dOff > run) return null;
@@ -696,6 +702,19 @@ export class AIDriver {
         look = 7 + v * 0.28;
         tgt = look < dOff ? P.poseAt(s + look, latAt(dOff - look)) : pit.poseAt(g.off + look - dOff, 0);
         vt = Math.min(this.line.vAt(s + 3 + v * 0.08) * this.pace, g.approach(dOff - 3 - v * 0.08));
+        // and the bends on the way, on the line it takes across to the pit side: tighter than
+        // the racing line through a bend towards the lane (Suzuka's and the Nürburgring's
+        // entries are on the inside of the last corner), so the line's speed would run it wide
+        const grip = (u) => (PARAMS.baseGrip + PARAMS.downforceGrip * u * u) * PIT_CORNER;
+        for (let d = 0; d <= Math.min(150, Math.max(0, dOff) + 40); d += 5) {
+          const k0 = P.curvature[P.wrap(Math.round((s + d) / P.ds))];
+          const l = d < dOff ? latAt(dOff - d) : g.offLat;
+          const k = Math.abs(k0 / Math.max(0.2, 1 - k0 * l)); // the offset path's curvature
+          if (k < 1e-4) continue;
+          let u = 30;
+          for (let n = 0; n < 8; n++) u = Math.sqrt(grip(u) / k);
+          vt = Math.min(vt, Math.sqrt(u * u + 2 * pitDecel(u) * Math.max(0, d - 3 - v * 0.08)));
+        }
         // cars ahead in the way: don't run into them
         for (const o of field) {
           if (o === e) continue;
@@ -707,9 +726,13 @@ export class AIDriver {
     if (pt.phase === 'lane') {
       const sl = car.pitS;
       // knocked back out onto the track before the box: the stop is off (see 'enter'). Only
-      // on the track's asphalt and not while getting going again: at the lane's mouth the
-      // car can be off the lane by the physics' measure and still be at the lane
-      const onTrack = !car.onPitLane && Math.abs(car.lateral) < P.hw + 1 && !this.rec;
+      // on the track's asphalt, with a wall between it and the lane, and not while getting
+      // going again: at the lane's mouth the car can be off the lane by the physics' measure
+      // and still be at the lane, and where only paint separates them (the Nürburgring's last
+      // corner, which a car on worn tyres can slide wide of) it can cut straight back
+      const iT = P.wrap(car.trackIndex < 0 ? 0 : car.trackIndex);
+      const walledHere = !(pit.side > 0 ? P.openL : P.openR)[iT];
+      const onTrack = !car.onPitLane && Math.abs(car.lateral) < P.hw + 1 && walledHere && !this.rec;
       pt.offLane = onTrack && !pt.served ? (pt.offLane ?? 0) + dt : 0;
       if (pt.offLane > PIT_LOST) return this.abandonPit('missedEntry');
       // back out on the track at the far end: race from here, merging onto the line gently
