@@ -33,3 +33,17 @@ __perfReport.clear()   // start it again
 - With `?ai=10` the field holds on the grid for about 5 s and then drives off. If you don't touch the controls, your car stays on the grid, so from about 10 s on the numbers settle to the scenery around the grid as seen by the main view and the mirrors.
 - In dev, `window.__fixedCam = { x, y, z, tx, ty, tz }` pins the camera, for screenshots or numbers from the same spot.
 - `renderer.info.memory` (`__game.renderer.info.memory` in dev) counts live geometries and textures. Compare it after a few track switches to check that nothing leaks.
+
+## Static scenery
+
+Once a circuit is built, `Track` merges and freezes its scenery (`src/staticScene.js`):
+
+- **Merging**: plain meshes that share a material, shadow flags and vertex layout become one mesh for each 1 km tile, with their transforms baked into the vertices. Tiles are centred on the start line, so the grid, the pits and the main stands share one tile. Instanced meshes (trees, crowd, fence posts) are left as they are.
+- **Freezing**: world matrices are computed once, and three.js no longer recomputes them on every render call.
+
+New scenery stays cheap if it follows these rules:
+
+- **Reuse one material** for things that look alike, and put per-object differences in vertex attributes or uvs rather than in separate materials. The grandstands' seat colour is a vertex attribute, and their sponsor offset is in the ad uvs. The garage name boards and pit boxes each share one atlas texture.
+- **Work in world space or on uvs**, never in `positionLocal` or `normalLocal`. After merging, local space is the track's.
+- **Mark anything that moves later** with `mesh.userData.dynamic = true` so it isn't merged, then call `updateMatrix()` on it and `freezeStatic(track.group)` again after moving it. Changing a material (the start lamps) or animating in the shader (the crowd) is fine.
+- **Bound animated instances yourself**. Three.js can't compute a sphere for instances that move every frame. The pit crews share one sphere round the garages, so they're culled away from the pit lane.
