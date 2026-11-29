@@ -55,6 +55,8 @@ Touch devices also get a lighter scene (`src/quality.js`): no crowd, half the tr
 
 Changing it reloads the game. Add `?quality=full` or `?quality=mobile` to the URL to force either scene.
 
+Add `?perf=1` to the URL for a performance overlay (frame times, render CPU, draw calls, triangles) and a report on `window.__perfReport`. See [docs/performance.md](docs/performance.md).
+
 The gear in the top-right corner opens **Settings**: traction control (traction, stability & steering assists), ABS, damage on / off (off also repairs the car), music and sound effects. Settings are saved between sessions.
 
 ## Project layout
@@ -81,6 +83,7 @@ The gear in the top-right corner opens **Settings**: traction control (traction,
 - `src/physics.js`: four-wheel vehicle model (aero, load transfer, wheel spin, assists) and tuning parameters
 - `src/tyres.js`: tyre model and surface table (asphalt, kerb, grass)
 - `src/damage.js`: collision damage to every part of the car (wings, floor, sidepods, mirrors, suspension, tyres, engine)
+- `src/perf.js`: the `?perf=1` overlay and report (docs/performance.md)
 - `src/camera.js`, `src/race.js`, `src/hud.js`, `src/input.js`: cameras, lap timing, HUD, keyboard input
 
 ## Adding a track

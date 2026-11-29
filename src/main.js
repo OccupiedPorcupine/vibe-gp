@@ -29,6 +29,7 @@ import { IncidentMonitor } from './incidents.js';
 import { Director } from './director.js';
 import { stepDebris } from './debris.js';
 import { PauseMenu } from './pause.js';
+import { createPerf } from './perf.js';
 
 const SUN_DIR = [0.45, 0.8, 0.35];
 // Night races: the key light is the floodlights, nearly overhead (short shadows under the
@@ -99,6 +100,9 @@ async function start() {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   document.getElementById('app').appendChild(renderer.domElement);
   await renderer.init();
+
+  // ?perf=1: frame / render-call / draw-call overlay and window.__perfReport (src/perf.js)
+  const perf = createPerf(renderer, { quality: () => `${GRAPHICS}${adaptive ? ` ${adaptive.ratio.toFixed(2)} of ${adaptive.max}` : ''}` });
 
   const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (fallback)';
   document.getElementById('backend').textContent = backend;
@@ -526,6 +530,7 @@ async function start() {
     const token = ++loadToken;
     compiling = true;
     loading.show(def.name);
+    perf?.trackLoading();
     await nextFrame();
     setPaused(false);
     if (track) {
@@ -588,6 +593,7 @@ async function start() {
     if (token !== loadToken) return;
     loading.progress(1);
     loading.hide();
+    perf?.trackLoaded();
   }
 
   function resetCar() {
@@ -697,6 +703,7 @@ async function start() {
     const now = performance.now();
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
+    perf?.frame(now, !!track && !compiling && !menu.visible && !paused);
     if (compiling || upright.matches) return; // loading behind the loading screen, or paused
     // Settings open: Esc closes it, and the keys don't reach the menus underneath
     const inSettings = settings.open;
