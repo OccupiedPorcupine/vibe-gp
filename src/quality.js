@@ -2,9 +2,9 @@
 //  - MOBILE: the light profile (no crowd, sparser trackside objects, no live mirrors, smaller
 //    shadows and decal textures). Touch devices get it, and so does Settings > Graphics: Low.
 //  - TOUCH: a touch device (fewer AI cars by default).
-//  - AdaptiveResolution: with Graphics on Auto or Low, the render resolution drops a step at a
-//    time while the frame rate is too low and comes back up once it is steady, so a weaker
-//    GPU keeps the game smooth at a slightly softer picture.
+//  - QualityGovernor: with Graphics on Auto or Low, steps down a ladder of cheaper settings
+//    (resolution, mirrors, shadow map, monitors, detail distances) while frames stutter, so a
+//    weaker device keeps the game smooth. It never steps back up within a session.
 // ?quality=mobile or ?quality=full overrides the profile, to compare the two on one device.
 const forced = new URLSearchParams(location.search).get('quality');
 let saved = null;
@@ -24,52 +24,90 @@ export const MOBILE = forced ? forced === 'mobile' : GRAPHICS === 'low' || (GRAP
  */
 export const ANISOTROPY = MOBILE ? 4 : 16;
 
-const SLOW = 1 / 48; // s a frame: slower than this on average and the resolution steps down
-const SMOOTH = 1 / 57; // faster than this for a few seconds and it steps back up
-const STEP = 0.85;
+// The quality governor (Graphics on Auto or Low; High turns it off). Once a second it judges
+// the frames drawn that second by their 90th percentile, which a mean hides: one frame in ten
+// missing vsync is the stutter players see. Three slow seconds in a row take one step down
+// a ladder of rungs (main.js), each a setting that needs no shader recompiled. It never steps
+// back up within a session (a phone that throttles as it heats would see-saw); loading a
+// track starts again from the player's settings.
+const BUDGET = 1000 / 60; // ms a frame
+const SLOW_P90 = 1.3 * BUDGET; // a second whose 90th percentile frame is slower than this is slow
+const SLOW_SECONDS = 3; // slow seconds in a row before a step
+const WARMUP = 20; // s on track before the first judgement (shaders and textures still coming in)
+const AFTER_STEP = 5; // s after a step before judging again
+const AFTER_QUIET = 3; // s after a pause, a menu, a hidden tab or loading
+const NOTE_EVERY = 60; // s: the HUD says so at most this often
 
-/** Scales the renderer's pixel ratio between min and max to hold the frame rate. */
-export class AdaptiveResolution {
-  constructor(renderer, max, min = 0.5) {
-    this.renderer = renderer;
-    this.max = max;
-    this.min = Math.min(min, max);
-    this.ratio = max;
-    this.avg = 1 / 60; // smoothed frame time
-    this.clock = 0;
-    this.hold = 0; // s before stepping back up after a drop (no see-sawing)
-    this.good = 0; // smooth seconds in a row
-    this.since = Infinity; // s since the last step up
-    this.backoff = 0; // step-ups that had to be undone: wait longer before the next try
+/**
+ * rungs: [{ name, apply(), undo(), available?() }], cheapest visible change first. A rung
+ * that isn't available (already off in this profile) is passed over. onStep(rung, note):
+ * a step was taken; note: the HUD may say so (at most once a minute).
+ */
+export class QualityGovernor {
+  constructor(rungs, { onStep } = {}) {
+    this.rungs = rungs;
+    this.onStep = onStep;
+    this.applied = [];
+    this.lastNote = -Infinity;
+    this.time = 0;
+    this.reset();
   }
 
-  /** Once a frame with its real duration (0 while paused or in a menu: ignored). */
-  update(dt) {
-    if (!(dt > 0) || dt > 0.25) return; // paused, or a hitch (tab switch, track loading)
-    this.avg += (dt - this.avg) * 0.05;
-    this.hold = Math.max(0, this.hold - dt);
-    this.since += dt;
-    if ((this.clock += dt) < 1) return; // decide at most once a second
+  /** A new session (a track loaded): back to the player's settings, and warm up again. */
+  reset() {
+    for (const r of this.applied.reverse()) r.undo();
+    this.applied = [];
+    this.next = 0; // the next rung to try
+    this.wait = WARMUP;
+    this.frames = [];
     this.clock = 0;
-    if (this.avg > SLOW && this.ratio > this.min) {
-      // a step up that didn't hold: try again later each time (15 s, 30, 60, 120)
-      if (this.since < 8) this.backoff = Math.min(3, this.backoff + 1);
-      this.set(this.ratio * STEP);
-      this.hold = 15 * 2 ** this.backoff;
-      this.good = 0;
-      this.since = Infinity;
-    } else if (this.avg < SMOOTH && this.ratio < this.max && this.hold === 0) {
-      if (++this.good >= 4) {
-        this.set(this.ratio / STEP);
-        this.hold = 4;
-        this.good = 0;
-        this.since = 0;
-      }
-    } else this.good = 0;
+    this.slow = 0;
+    this.p90 = null; // ms, the last second judged
   }
 
-  set(r) {
-    this.ratio = Math.min(this.max, Math.max(this.min, r));
-    this.renderer.setPixelRatio(this.ratio);
+  /** Once a frame with its real duration; quiet: paused, in a menu, loading or the tab hidden. */
+  update(dt, quiet = false) {
+    if (quiet || !(dt > 0) || dt > 0.5) {
+      // nothing to judge, and the first frames back are no guide either
+      this.wait = Math.max(this.wait, AFTER_QUIET);
+      this.frames.length = 0;
+      this.clock = 0;
+      return;
+    }
+    this.time += dt;
+    if (this.wait > 0) {
+      this.wait -= dt;
+      return;
+    }
+    this.frames.push(dt * 1000);
+    if ((this.clock += dt) < 1) return;
+    this.clock = 0;
+    const sorted = this.frames.sort((a, b) => a - b);
+    this.p90 = sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * 0.9))];
+    this.frames.length = 0;
+    this.slow = this.p90 > SLOW_P90 ? this.slow + 1 : 0;
+    if (this.slow >= SLOW_SECONDS) this.step();
+  }
+
+  /** One rung down (the next one this profile hasn't already got). */
+  step() {
+    this.slow = 0;
+    this.wait = AFTER_STEP;
+    while (this.next < this.rungs.length) {
+      const r = this.rungs[this.next++];
+      if (r.available && !r.available()) continue;
+      r.apply();
+      this.applied.push(r);
+      const note = this.time - this.lastNote >= NOTE_EVERY;
+      if (note) this.lastNote = this.time;
+      this.onStep?.(r, note);
+      return true;
+    }
+    return false; // already at the bottom
+  }
+
+  /** For the perf overlay: the rungs taken this session (names), and the last judged p90. */
+  get status() {
+    return { level: this.applied.length, rungs: this.applied.map((r) => r.name), p90: this.p90, bottom: this.next >= this.rungs.length };
   }
 }

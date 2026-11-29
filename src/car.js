@@ -369,7 +369,8 @@ export class Car {
 
   /** Pick the AI car's level of detail for a camera `dist` metres away. */
   setLod(dist) {
-    const level = dist < LOD_NEAR ? 0 : dist < LOD_MID ? 1 : dist < LOD_FAR ? 2 : 3;
+    const near = dist / lodScale;
+    const level = near < LOD_NEAR ? 0 : near < LOD_MID ? 1 : dist < LOD_FAR ? 2 : 3;
     if (level === this.lodLevel) return;
     this.lodLevel = level;
     for (const { o, upTo } of this.lodMeshes) {
@@ -894,6 +895,17 @@ export class Car {
     renderer.setRenderTarget(prev);
   }
 
+  /** Blank the mirrors to dark glass (the quality governor stops drawing them). */
+  clearMirrors(renderer) {
+    const prev = renderer.getRenderTarget();
+    for (const m of this.mirrors) {
+      if (!m.target) continue;
+      renderer.setRenderTarget(m.target);
+      renderer.clear();
+    }
+    renderer.setRenderTarget(prev);
+  }
+
   halo() {
     const y = 0.88;
     const loop = [
@@ -1092,6 +1104,11 @@ const PIVOT = new THREE.Vector3(); // scratch
 const LANDING_BLEND = 0.1; // s to settle from the pose the car flew in onto the road's frame
 const LAST_AIR = new THREE.Quaternion(), TARGET = new THREE.Quaternion(); // scratch
 const LOD_NEAR = 60, LOD_MID = 150, LOD_FAR = 1200; // m from the camera (AI cars, see setLod)
+let lodScale = 1;
+/** Bring LOD_NEAR and LOD_MID in to this share of their distances (the quality governor). */
+export function setLodScale(k) {
+  lodScale = k;
+}
 
 /** The shadow stand-ins' material: never drawn itself (the shadow pass overrides it). */
 let proxyMat = null;

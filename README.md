@@ -49,9 +49,9 @@ Suzuka's figure of eight crosses over itself: the back straight runs over the se
 On a phone or tablet the game shows touch controls (steering pad, gas, brake, menu, camera, reset); phones play in landscape. Tyre and front wing choices are keyboard or desktop HUD only.
 
 Touch devices also get a lighter scene (`src/quality.js`): no crowd, half the trees, no mirror views, smaller shadows and lighter sponsor decal textures. Settings > **Graphics** picks it on any device:
-- *Auto* (the default): the full scene, with the render resolution stepped down while the frame rate stays under about 48 fps, and back up once it's steady (stepping back up waits longer each time a step up doesn't hold).
+- *Auto* (the default): the full scene, scaled down step by step while frames stutter. Once a second it looks at the slowest tenth of that second's frames: if they take over 1.3× a 60 fps frame (21.7 ms) three seconds running, it takes one step down a ladder, cheapest visible change first: mirrors redrawn at half rate, 85% resolution, a 1024 shadow map, 70% resolution, no mirrors (dark glass), the incident monitor and director tiles at half rate, then AI cars' small parts dropped nearer the camera. It waits 20 s on track before judging (shaders and textures still loading), 5 s after a step, and 3 s after a pause, a menu or a hidden tab. It never steps back up until the next track is loaded, and says GRAPHICS SCALED DOWN at most once a minute. No step recompiles a shader.
 - *High*: the full scene at the screen's own resolution (up to 2×), never lowered.
-- *Low*: the light scene at 1× resolution, still adapting, with the full grid of AI cars on a desktop. On Suzuka with a full grid it draws about 1.7 million triangles a frame instead of 5.9 million.
+- *Low*: the light scene at 1× resolution, still scaling down as Auto does (down to 50%), with the full grid of AI cars on a desktop. On Suzuka with a full grid it draws about 1.7 million triangles a frame instead of 5.9 million.
 
 Changing it reloads the game. Add `?quality=full` or `?quality=mobile` to the URL to force either scene.
 
