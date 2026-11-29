@@ -179,19 +179,25 @@ function concreteMaterial() {
   return simpleMaterial(0xbdb9b0, 0.85);
 }
 
-/** Seat rows: uv.x = metres along, uv.y = 0 (front) .. 1 (back) of a tread. */
-function seatMaterial(seatHex) {
+/**
+ * Seat rows: uv.x = metres along, uv.y = 0 (front) .. 1 (back) of a tread. The seat colour
+ * is the geometry's `seatColor` (one for every stand, so they can be drawn together).
+ */
+function seatMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const x = fract(uv().x.div(SEAT_PITCH));
   const seat = step(0.08, x).mul(step(x, 0.92)).mul(step(0.4, uv().y)).mul(step(uv().y, 0.9));
-  m.colorNode = mix(color(0xa9a59c), color(seatHex), seat);
+  m.colorNode = mix(color(0xa9a59c), attribute('seatColor', 'vec3'), seat);
   m.roughnessNode = mix(float(0.85), float(0.4), seat);
   return m;
 }
 
-function adMaterial(seed) {
+const AD_BOARD = 6.4; // m per board on a stand
+
+/** One for every stand: each stand's boards are picked by an offset in its uvs (offsetAds). */
+function adMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
-  m.colorNode = adBoardColor(uv().x.add(100000), uv().y, 6.4, seed);
+  m.colorNode = adBoardColor(uv().x.add(100000), uv().y, AD_BOARD);
   m.roughnessNode = float(0.45);
   return m;
 }
@@ -336,6 +342,9 @@ export function buildGrandstands(P, group, land = null) {
   const concrete = concreteMaterial();
   const roofMat = simpleMaterial(0xe4e6e8, 0.45, 0.3);
   const steel = simpleMaterial(0x5c6066, 0.5, 0.7);
+  // shared by every stand, so the stands can be drawn together (src/staticScene.js)
+  const ads = adMaterial(), seats = seatMaterial();
+  const seatColor = new THREE.Color();
   const people = []; // { m: Matrix4, shirt, pants, skin, anim }
   const footprints = [];
   const local = new THREE.Matrix4(), person = new THREE.Matrix4();
@@ -363,9 +372,16 @@ export function buildGrandstands(P, group, land = null) {
     stand.matrixAutoUpdate = false;
     stand.matrix.copy(frame);
     const seatHex = SEATS[Math.floor(rand() * SEATS.length)];
+    // this stand's own run of sponsors: whole boards further along the ad strip
+    const adU = geo.ads.attributes.uv;
+    for (let i = 0; i < adU.count; i++) adU.setX(i, adU.getX(i) + (n * 17 + 3) * AD_BOARD);
+    const seatRgb = new Float32Array(geo.seats.attributes.position.count * 3);
+    seatColor.setHex(seatHex);
+    for (let i = 0; i < seatRgb.length; i += 3) seatColor.toArray(seatRgb, i);
+    geo.seats.setAttribute('seatColor', new THREE.BufferAttribute(seatRgb, 3));
     const parts = [
-      [geo.concrete, concrete, false], [geo.seats, seatMaterial(seatHex), false],
-      [geo.ads, adMaterial(n * 17 + 3), false], [geo.roof, roofMat, true], [geo.columns, steel, true],
+      [geo.concrete, concrete, false], [geo.seats, seats, false],
+      [geo.ads, ads, false], [geo.roof, roofMat, true], [geo.columns, steel, true],
     ];
     for (const [g, mat, cast] of parts) {
       const m = new THREE.Mesh(g, mat);

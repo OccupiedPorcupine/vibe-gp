@@ -3,7 +3,7 @@
 // painted on the working lane in front, in team colours with the stop line where the
 // front axle goes. Garages without a team have their shutters down.
 import * as THREE from 'three/webgpu';
-import { texture, uv, vec2, float } from 'three/tsl';
+import { texture, uv, float } from 'three/tsl';
 import { boxGeometry, planeXZ } from './geometry.js';
 import { simpleMaterial, layered } from './materials.js';
 import { drawLogo } from './logos.js';
@@ -19,30 +19,60 @@ function inkOn(css) {
   return lum > 165 ? '#141414' : '#ffffff';
 }
 
-function canvasTexture(w, h, draw) {
+function drawCanvas(w, h, draw) {
   const cv = document.createElement('canvas');
   cv.width = w;
   cv.height = h;
   draw(cv.getContext('2d'), w, h);
+  return cv;
+}
+
+/**
+ * Every garage's board (or pit box) in one texture, so all of them share one material and
+ * draw together. items: [{ canvas, mesh, flipU }], laid out `cols` to a row; each mesh's uvs
+ * (0..1 over its picture) are moved onto its cell. Cell edges are smeared into a gutter so
+ * mipmapping doesn't bleed the neighbours in.
+ */
+function atlas(items, cols) {
+  const PAD = 4;
+  const cw = Math.max(...items.map((it) => it.canvas.width)) + 2 * PAD;
+  const ch = Math.max(...items.map((it) => it.canvas.height)) + 2 * PAD;
+  const W = cw * cols, H = ch * Math.ceil(items.length / cols);
+  const cv = drawCanvas(W, H, (g) => {
+    items.forEach((it, n) => {
+      const c = it.canvas, w = c.width, h = c.height;
+      const px = (n % cols) * cw + PAD, py = Math.floor(n / cols) * ch + PAD;
+      g.drawImage(c, px, py);
+      g.drawImage(c, 0, 0, w, 1, px, py - PAD, w, PAD);
+      g.drawImage(c, 0, h - 1, w, 1, px, py + h, w, PAD);
+      g.drawImage(c, 0, 0, 1, h, px - PAD, py, PAD, h);
+      g.drawImage(c, w - 1, 0, 1, h, px + w, py, PAD, h);
+      // the texture is flipped vertically on upload: v = 0 is the canvas's bottom
+      const uvs = it.mesh.geometry.attributes.uv;
+      for (let i = 0; i < uvs.count; i++) {
+        const u = it.flipU ? 1 - uvs.getX(i) : uvs.getX(i);
+        uvs.setXY(i, (px + u * w) / W, 1 - (py + h) / H + (uvs.getY(i) * h) / H);
+      }
+    });
+  });
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
   return tex;
 }
 
-function texturedMaterial(tex, roughness, flipU = false) {
+function texturedMaterial(tex, roughness) {
   const m = new THREE.MeshStandardNodeMaterial();
-  const u = flipU ? uv().x.oneMinus() : uv().x;
-  m.colorNode = texture(tex, vec2(u, uv().y)).rgb;
+  m.colorNode = texture(tex, uv()).rgb;
   m.roughnessNode = float(roughness);
   m.metalnessNode = float(0);
   return m;
 }
 
 /** Name board above a team's garage door: team colour with its logo and name in white (or black on light colours). */
-function boardTexture(team, aspect) {
+function boardCanvas(team, aspect) {
   const H = 160, W = Math.round(H * aspect);
-  return canvasTexture(W, H, (g) => {
+  return drawCanvas(W, H, (g) => {
     g.fillStyle = team.ui.primary;
     g.fillRect(0, 0, W, H);
     g.fillStyle = team.ui.accent; // accent rules top and bottom
@@ -71,11 +101,11 @@ function boardTexture(team, aspect) {
  * (its dark second colour when the main one is white or silver) with a white border, white marks where the four wheels stop, the stop line across
  * the front axle and the team logo, and the car number by the rear.
  */
-function boxTexture(team) {
+function boxCanvas(team) {
   const { length: L, width: Wm, stopLine } = PIT.box;
   const ppm = 64; // pixels per metre
   const W = Math.round(Wm * ppm), H = Math.round(L * ppm);
-  return canvasTexture(W, H, (g) => {
+  return drawCanvas(W, H, (g) => {
     const y = (along) => H / 2 - along * ppm; // metres ahead of the box centre -> canvas y
     const bg = inkOn(team.ui.primary) === '#ffffff' ? team.ui.primary : team.ui.secondary;
     g.fillStyle = bg;
@@ -115,6 +145,7 @@ export function buildGarageFronts(pit, group, front) {
   const shutter = simpleMaterial(0x9a9da3, 0.55, 0.4);
   const spareBand = simpleMaterial(0x3a3d44, 0.6);
   const boardW = pitch * 0.94, boardH = 1.4;
+  const boards = [], boxes = []; // pictures to pack into one texture each
   for (let k = 0; k < pit.garageCount; k++) {
     const team = garageTeam(k);
     const p = pit.poseAt(pit.garageStart + (k + 0.5) * pitch);
@@ -129,9 +160,8 @@ export function buildGarageFronts(pit, group, front) {
     grp.add(d, band);
     if (team) {
       // the board faces the lane (local -o X), just proud of the band
-      const tex = boardTexture(team, boardW / boardH);
-      textures.push(tex);
-      const board = new THREE.Mesh(new THREE.PlaneGeometry(boardW, boardH), texturedMaterial(tex, 0.5));
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(boardW, boardH));
+      boards.push({ canvas: boardCanvas(team, boardW / boardH), mesh: board });
       board.rotation.y = -o * Math.PI / 2;
       board.position.set(-o * 0.11, 5.6, 0);
       grp.add(board);
@@ -140,16 +170,27 @@ export function buildGarageFronts(pit, group, front) {
 
     if (team) {
       const b = pit.box(k);
-      const tex = boxTexture(team);
-      textures.push(tex);
       const { length: L, width: W } = PIT.box;
+      const paint = new THREE.Mesh(planeXZ(-W / 2, -L / 2, W / 2, L / 2, 0.035));
       // planeXZ's u runs along local +X (the lane's left); the canvas reads left-to-right
       // across the driver's view, so flip it
-      const paint = new THREE.Mesh(planeXZ(-W / 2, -L / 2, W / 2, L / 2, 0.035), layered(texturedMaterial(tex, 0.6, true), 3));
+      boxes.push({ canvas: boxCanvas(team), mesh: paint, flipU: true });
       paint.position.set(b.x, b.y, b.z);
       paint.rotation.set(-Math.atan(b.grade), b.yaw, 0, 'YXZ');
       group.add(paint);
     }
+  }
+  if (boards.length) {
+    const tex = atlas(boards, 1); // one column: the boards are long and thin
+    const mat = texturedMaterial(tex, 0.5);
+    for (const b of boards) b.mesh.material = mat;
+    textures.push(tex);
+  }
+  if (boxes.length) {
+    const tex = atlas(boxes, 4); // under 1,500 px each way
+    const mat = layered(texturedMaterial(tex, 0.6), 3);
+    for (const b of boxes) b.mesh.material = mat;
+    textures.push(tex);
   }
   return textures;
 }
