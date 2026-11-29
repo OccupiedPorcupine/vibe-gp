@@ -948,7 +948,9 @@ export class AIDriver {
     const P = car.track;
     const v = Math.abs(car.speed);
     this.parking ??= { side: car.lateral >= 0 ? 1 : -1 };
-    if (v < 1) {
+    // stopped: or already going backwards (the brake pedal at a standstill selects reverse, and
+    // a car only ever under 1 m/s by its signed speed backed off down the run-off for good)
+    if (car.speed < 1) {
       this.entry.retire?.();
       return { steer: 0, throttle: 0, brake: 0 };
     }
