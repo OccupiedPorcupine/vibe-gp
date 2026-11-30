@@ -25,6 +25,29 @@ function changed(el, key, v) {
 const setText = (el, v) => changed(el, '#text', (v = String(v))) && (el.textContent = v);
 const setStyle = (el, prop, v) => changed(el, prop, v) && el.style.setProperty(prop, v);
 const setAttr = (el, name, v) => changed(el, '@' + name, v) && el.setAttribute(name, v);
+const SVG = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs) => {
+  const n = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  return n;
+};
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+// The minimap's views (Settings > Display > Map, key N): the whole track north-up, or zoomed
+// in on the car and turning with it like a satnav, flat or tilted back in perspective.
+export const MAP_MODES = ['full', 'zoomed', 'tilted'];
+// zoomed views: the panel is GPS_VIEW units across (its viewBox); the car sits GPS_CAR below
+// the centre, so more of the road ahead shows. The window is GPS_SPAN m across at a standstill,
+// GPS_SPAN + GPS_SPAN_PER_MS m per m/s faster (~640 m at 300 km/h), eased over GPS_ZOOM_T s
+const GPS_VIEW = 200, GPS_CAR = 45;
+const GPS_SPAN = 240, GPS_SPAN_PER_MS = 4.8, GPS_ZOOM_T = 0.8;
+const GPS_TURN_T = 0.25; // s: the map's heading eases towards the car's
+const GPS_YAW_MAX = 0.55; // rad: how far the map's heading may follow the car off the track's direction
+// the road drawn in the zoomed views reaches GPS_REACH m from the car, rebuilt once the car has
+// moved GPS_REBUILD m: the farthest corner of the panel is ~565 m off at the widest zoom. (Every
+// frame the browser repaints what's drawn, so less road costs less.)
+const GPS_REACH = 750;
+const GPS_REBUILD = 150;
 
 export class Hud {
   constructor() {
@@ -91,30 +114,132 @@ export class Hud {
   /** Mark the player's pit box on the minimap (call after setTrack). */
   setBox(box) {
     this.el.map.querySelector('#map-box')?.remove();
+    this.gpsBox?.remove();
+    this.box = box;
     if (!box || !this.mapCar) return;
     const r = this.mapSw * 0.9;
-    const m = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
-    m.id = 'map-box';
-    for (const [k, v] of Object.entries({ x: box.x - r, y: box.z - r, width: r * 2, height: r * 2, fill: this.teamColor ?? '#ffc400', stroke: '#fff', 'stroke-width': this.mapSw * 0.3 })) m.setAttribute(k, v);
+    const m = svgEl('rect', { id: 'map-box', x: box.x - r, y: box.z - r, width: r * 2, height: r * 2, fill: this.teamColor ?? '#ffc400', stroke: '#fff', 'stroke-width': this.mapSw * 0.3 });
     this.mapCar.before(m); // under the car marker
+    // zoomed views: a square on the screen layer, placed each frame
+    this.gpsBox = svgEl('rect', { class: 'gps-box', x: -3.5, y: -3.5, width: 7, height: 7, fill: this.teamColor ?? '#ffc400', stroke: '#fff', 'stroke-width': 1.2 });
+    this.gpsCar.before(this.gpsBox);
   }
 
-  /** Draw the minimap for a newly loaded track. */
+  /**
+   * Draw the minimap for a newly loaded track: the whole track north-up (the full view), and
+   * the layers of the zoomed views (the road near the car at its real width, turned and
+   * scaled by one transform each frame; the cars and the pit box on a screen layer on top).
+   */
   setTrack(path, def) {
     const b = path.bounds();
     const size = Math.max(b.maxX - b.minX, b.maxZ - b.minZ);
     const pad = size * 0.08;
     const sw = size / 40;
     this.mapSw = sw;
+    this.mapPath = path;
+    this.fullViewBox = `${b.minX - pad} ${b.minZ - pad} ${b.maxX - b.minX + pad * 2} ${b.maxZ - b.minZ + pad * 2}`;
     const start = path.poseAt(0);
-    this.el.map.setAttribute('viewBox', `${b.minX - pad} ${b.minZ - pad} ${b.maxX - b.minX + pad * 2} ${b.maxZ - b.minZ + pad * 2}`);
+    const hw = path.hw, sx = start.x, sz = start.z, lx = Math.cos(start.yaw), lz = -Math.sin(start.yaw);
     this.el.map.innerHTML = `
-      ${path.pit ? `<path d="${path.pit.svgPath(3)}" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="${sw * 0.45}" stroke-linejoin="round"/>` : ''}
-      <path d="${path.svgPath(3)}" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="${sw}" stroke-linejoin="round"/>
-      <rect x="${start.x - sw}" y="${start.z - sw}" width="${sw * 2}" height="${sw * 2}" fill="#e10600"/>
-      <circle id="map-car" r="${sw * 1.4}" fill="${this.teamColor ?? '#ffc400'}" stroke="#000" stroke-width="${sw * 0.3}"/>`;
+      <g class="map-full">
+        ${path.pit ? `<path d="${path.pit.svgPath(3)}" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="${sw * 0.45}" stroke-linejoin="round"/>` : ''}
+        <path d="${path.svgPath(3)}" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="${sw}" stroke-linejoin="round"/>
+        <rect x="${start.x - sw}" y="${start.z - sw}" width="${sw * 2}" height="${sw * 2}" fill="#e10600"/>
+        <circle id="map-car" r="${sw * 1.4}" fill="${this.teamColor ?? '#ffc400'}" stroke="#000" stroke-width="${sw * 0.3}"/>
+      </g>
+      <g class="map-gps">
+        <g id="gps-world">
+          ${path.pit ? `<path d="${path.pit.svgPath(1)}" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
+          <path id="gps-road" fill="none" stroke="#6a7080" stroke-width="${hw * 2}" stroke-linejoin="round" stroke-linecap="round"/>
+          <line x1="${sx + lx * hw}" y1="${sz + lz * hw}" x2="${sx - lx * hw}" y2="${sz - lz * hw}" stroke="#fff" stroke-width="3" stroke-dasharray="1.5 1.5"/>
+        </g>
+        <g id="gps-screen">
+          <path id="gps-car" d="M0 -9 L6.5 7 L0 3.5 L-6.5 7 Z" fill="${this.teamColor ?? '#ffc400'}" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/>
+        </g>
+      </g>`;
     this.mapCar = this.el.map.querySelector('#map-car');
+    this.gpsWorld = this.el.map.querySelector('#gps-world');
+    this.gpsRoad = [this.el.map.querySelector('#gps-road')];
+    this.gpsCar = this.el.map.querySelector('#gps-car');
+    this.gpsBox = null;
+    this.gpsAt = null; // where the zoomed views' road was last built around
+    this.gpsHeading = null; // the zoomed views' heading (eased) and span (m across)
+    this.gpsSpan = GPS_SPAN;
+    // the corners' lap metres, for the next corner's name in the zoomed views
+    this.corners = (def.corners ?? []).map((c) => {
+      const p = def.points[c.at];
+      return { name: c.name, s: p ? path.query(p[0], -p[1]).s : 0 };
+    }).sort((a, c) => a.s - c.s);
     this.el.trackName.textContent = def.name;
+    this.setMapMode(this.mapMode ?? 'zoomed');
+  }
+
+  /** The minimap's view: 'full' | 'zoomed' | 'tilted' (MAP_MODES). */
+  setMapMode(mode) {
+    this.mapMode = MAP_MODES.includes(mode) ? mode : 'zoomed';
+    const gps = this.mapMode !== 'full', map = this.el.map;
+    map.classList.toggle('gps', gps);
+    map.classList.toggle('tilted', this.mapMode === 'tilted');
+    map.parentElement.classList.toggle('gps', gps);
+    if (this.fullViewBox) map.setAttribute('viewBox', gps ? `${-GPS_VIEW / 2} ${-GPS_VIEW / 2} ${GPS_VIEW} ${GPS_VIEW}` : this.fullViewBox);
+    this.el.mapNext ??= document.getElementById('map-next');
+    if (this.el.mapNext && !gps) this.el.mapNext.textContent = '';
+    shown.delete(this.el.mapNext ?? {});
+  }
+
+  /**
+   * The zoomed views, each frame: ease the heading and the zoom, turn and scale the road with
+   * one transform, and place the cars and the pit box on the screen layer.
+   */
+  updateMap(car, dt) {
+    const path = this.mapPath;
+    if (!path || this.mapMode === 'full' || !this.gpsWorld) return;
+    const { x, z } = car.position;
+    // heading: the car's, but no further than GPS_YAW_MAX off the track's direction here, so a
+    // spin, reversing or a landing doesn't whirl the map round; eased, across the ±180° wrap
+    const i = car.trackIndex >= 0 ? car.trackIndex : 0;
+    const along = path.heading[i];
+    const target = along + Math.max(-GPS_YAW_MAX, Math.min(GPS_YAW_MAX, wrapAngle(car.yaw - along)));
+    if (this.gpsHeading === null || dt <= 0) this.gpsHeading = target;
+    else this.gpsHeading = wrapAngle(this.gpsHeading + wrapAngle(target - this.gpsHeading) * Math.min(1, dt / GPS_TURN_T));
+    // zoom out with speed: more road ahead at 300 km/h than in a hairpin
+    const spanTo = GPS_SPAN + GPS_SPAN_PER_MS * Math.abs(car.speed);
+    this.gpsSpan += (spanTo - this.gpsSpan) * (dt > 0 ? Math.min(1, dt / GPS_ZOOM_T) : 1);
+    // the road near the car: rebuilt every GPS_REBUILD m (a 25 km lap as one path costs paint)
+    if (!this.gpsAt || Math.hypot(x - this.gpsAt.x, z - this.gpsAt.z) > GPS_REBUILD) {
+      this.gpsAt = { x, z };
+      const d = nearPath(path, x, z, GPS_REACH);
+      for (const p of this.gpsRoad) p.setAttribute('d', d);
+    }
+    // world -> screen: about the car, turned so the heading points up, scaled, the car below centre
+    const k = GPS_VIEW / this.gpsSpan;
+    const rot = -Math.PI / 2 - Math.atan2(Math.cos(this.gpsHeading), Math.sin(this.gpsHeading));
+    const c = Math.cos(rot), sn = Math.sin(rot);
+    setAttr(this.gpsWorld, 'transform', `translate(0 ${GPS_CAR}) rotate(${((rot * 180) / Math.PI).toFixed(2)}) scale(${k.toFixed(4)}) translate(${(-x).toFixed(1)} ${(-z).toFixed(1)})`);
+    const toScreen = (px, pz) => {
+      const dx = (px - x) * k, dz = (pz - z) * k;
+      return [dx * c - dz * sn, dx * sn + dz * c + GPS_CAR];
+    };
+    // the player's arrow: the car's heading against the map's
+    setAttr(this.gpsCar, 'transform', `translate(0 ${GPS_CAR}) rotate(${((wrapAngle(this.gpsHeading - car.yaw) * 180) / Math.PI).toFixed(1)})`);
+    const place = (el, px, pz) => {
+      const [sx, sy] = toScreen(px, pz);
+      const out = Math.abs(sx) > GPS_VIEW * 0.75 || Math.abs(sy) > GPS_VIEW * 0.75;
+      setAttr(el, 'transform', out ? 'translate(-999 -999)' : `translate(${sx.toFixed(1)} ${sy.toFixed(1)})`);
+    };
+    if (this.gpsBox && this.box) place(this.gpsBox, this.box.x, this.box.z);
+    for (const d of this.aiDots ?? []) {
+      place(d.g, d.e.physics.position.x, d.e.physics.position.z);
+      setAttr(d.g, 'opacity', d.e.retired ? '0.35' : '1');
+    }
+    // the next corner ahead, its name and how far
+    const L = path.length;
+    let next = null, dist = Infinity;
+    for (const cn of this.corners) {
+      const ds = (((cn.s - car.trackS) % L) + L) % L;
+      if (ds > 30 && ds < dist) { dist = ds; next = cn; }
+    }
+    if (this.el.mapNext) setText(this.el.mapNext, next && dist < 1500 ? `${next.name} · ${Math.round(dist / 10) * 10} m` : '');
   }
 
   /**
@@ -123,7 +248,7 @@ export class Hud {
    */
   setRace(race) {
     this.race = race;
-    this.el.map.querySelectorAll('.map-ai').forEach((n) => n.remove());
+    this.el.map.querySelectorAll('.map-ai, .gps-ai').forEach((n) => n.remove());
     this.aiDots = [];
     const tower = document.getElementById('standings');
     tower.hidden = !race;
@@ -138,14 +263,17 @@ export class Hud {
       c.setAttribute('stroke', e.team.ui.accent);
       c.setAttribute('stroke-width', (this.mapSw * 0.3).toFixed(1));
       this.mapCar.before(c); // the player's dot stays on top
-      this.aiDots.push({ e, c });
+      // zoomed views: the same dot on the screen layer, a fixed size whatever the zoom
+      const g = svgEl('circle', { class: 'gps-ai', r: 4.2, fill: e.team.ui.primary, stroke: e.team.ui.accent, 'stroke-width': 1.4 });
+      (this.gpsBox ?? this.gpsCar).before(g); // under the pit box and the player's arrow
+      this.aiDots.push({ e, c, g });
     }
   }
 
   updateRace(now) {
     const race = this.race;
     if (!race) return;
-    for (const { e, c } of this.aiDots) {
+    for (const { e, c } of this.mapMode === 'full' ? this.aiDots : []) {
       setAttr(c, 'cx', e.physics.position.x.toFixed(1));
       setAttr(c, 'cy', e.physics.position.z.toFixed(1));
       setAttr(c, 'opacity', e.retired ? '0.35' : '1');
@@ -188,12 +316,13 @@ export class Hud {
     document.getElementById('standings-list').innerHTML = rows.join('');
   }
 
-  update(car, timer, camMode, pitStop = null) {
+  update(car, timer, camMode, pitStop = null, dt = 0) {
     const e = this.el;
-    if (this.mapCar) {
+    if (this.mapCar && this.mapMode === 'full') {
       setAttr(this.mapCar, 'cx', car.position.x.toFixed(1));
       setAttr(this.mapCar, 'cy', car.position.z.toFixed(1));
     }
+    this.updateMap(car, dt);
     setText(e.speed, Math.round(Math.abs(car.speed) * 3.6));
     setText(e.gear, car.gear);
     setStyle(e.rpm, 'width', `${(car.rpm * 100).toFixed(1)}%`);
@@ -348,4 +477,26 @@ function tyreColor(t) {
     }
   }
   return `rgb(${stops[stops.length - 1][1]})`;
+}
+
+/**
+ * SVG path data for the stretches of a TrackPath's centreline within `reach` m of (x, z): runs
+ * of consecutive samples, every 2nd sample (~4 m), joined across the start line.
+ */
+function nearPath(path, x, z, reach) {
+  const N = path.N, r2 = reach * reach;
+  const near = (i) => (path.px[i] - x) ** 2 + (path.pz[i] - z) ** 2 < r2;
+  // start a run at a sample that isn't near (or anywhere if the whole lap is in reach)
+  let first = 0;
+  while (first < N && near(first)) first++;
+  if (first === N) first = 0;
+  let d = '', open = false;
+  for (let n = 0; n <= N; n += 2) {
+    const i = (first + n) % N;
+    if (near(i)) {
+      d += `${open ? 'L' : 'M'}${path.px[i].toFixed(1)} ${path.pz[i].toFixed(1)}`;
+      open = true;
+    } else open = false;
+  }
+  return d || 'M0 0';
 }
