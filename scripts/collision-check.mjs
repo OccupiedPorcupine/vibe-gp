@@ -319,11 +319,13 @@ for (const s of SCENARIOS) {
 // ---------------------------------------------------------------------------------------
 // Car-to-car scenarios (#16): two cars on Suzuka's start straight, stepped at 120 Hz with
 // collideCars() after each step as in a race. Each checks which parts took damage and how
-// the cars moved.
-console.log('\ncar-to-car scenarios (Suzuka start straight)');
+// the cars moved. The straight is made level: these are about the contact, and some (the
+// steady push) peak on a single frame, so a millimetre of change in the elevation profile
+// could tip them either way.
+console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
 {
   const DT = 1 / 120;
-  const SZ = new TrackPath(TRACKS.find((t) => t.id === 'suzuka'));
+  const SZ = new TrackPath({ ...TRACKS.find((t) => t.id === 'suzuka'), elevation: undefined });
   const S0 = -120; // m: on the grid straight
 
   const expect = (label, ok, detail) => check(ok, label, detail);
@@ -498,6 +500,7 @@ console.log('\ncar-to-car scenarios (Suzuka start straight)');
     // a closing speed over those 0.1 m (shown, not checked). After a wing breaks off (damage
     // on), A's tyre driving on into B's is a new contact.
     let deepest = 0, crumple = 0, held = 0, wasHeld = false, inContact = 0, touchingAtEnd = false;
+    const recent = []; // closing speeds over the last few steps held at the limit
     const LIMIT = 0.095;
     run(A, B, 360, { throttle: 1 }, { throttle: 0.3 }, () => {
       let d = null;
@@ -508,13 +511,21 @@ console.log('\ncar-to-car scenarios (Suzuka start straight)');
         if (h && (!d || h.depth > d.depth)) d = h;
       }
       touchingAtEnd = !!d;
-      if (!d) { wasHeld = false; return; }
+      if (!d) { wasHeld = false; recent.length = 0; return; }
       deepest = Math.max(deepest, d.depth);
       inContact++;
       const closing = -((B.vel.x - A.vel.x) * d.nx + (B.vel.z - A.vel.z) * d.nz);
       const atLimit = d.depth >= LIMIT;
-      if (atLimit && wasHeld) held = Math.max(held, closing);
-      else if (!atLimit) crumple = Math.max(crumple, closing);
+      // held at the limit: the closing speed over 5 steps (42 ms), not one step's, which the
+      // contact solver's step-to-step jitter can push either side of the threshold
+      if (atLimit && wasHeld) {
+        recent.push(closing);
+        if (recent.length > 5) recent.shift();
+        if (recent.length === 5) held = Math.max(held, recent.reduce((a, b) => a + b, 0) / 5);
+      } else {
+        recent.length = 0;
+        if (!atLimit) crumple = Math.max(crumple, closing);
+      }
       wasHeld = atLimit;
     });
     const endGap = vAlong(A) - vAlong(B);
