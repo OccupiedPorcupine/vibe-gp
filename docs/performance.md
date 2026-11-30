@@ -16,7 +16,7 @@ pixel ratio 1  quality auto 1.00 of 1
 - **fps and frame times**: the 50th and 90th percentile and the longest frame in the last second. At 60 Hz the frame time is locked to vsync (16.7 ms), so a fast frame and a barely-fast-enough one look the same here. The CPU line shows the headroom.
 - **render CPU**: the time spent inside `renderer.render` per frame, summed over every call, and how many calls there were. A frame has one call for the main view, one for the mirrors (desktop, camera within 40 m of your car), and one for each incident or director monitor. This is the CPU cost of preparing and submitting the scene, not GPU time.
 - **draws and tris**: draw calls and triangles per frame, over every render call. The brackets split the last frame's draw calls by render call, in the order they ran (the main view, then the mirrors), then the shadow map. three.js draws the shadow map in a render call of its own, nested inside the main view's, so its time is part of the main view's.
-- **pixel ratio** and **quality**: the current render resolution, the Graphics setting, and with Auto or Low the adaptive resolution's current ratio out of its maximum.
+- **pixel ratio** and **quality**: the current render resolution and the Graphics setting; with Auto or Low, also the quality governor's step (how many rungs it has taken, the last one, and "(lowest)" once every rung is on).
 
 **The report**: `window.__perfReport` holds one line a second for the first 30 s on track, to catch warm-up hitches, then one line every 10 s while racing. Each line covers every frame since the line before and adds `slow`, the number of frames over 50 ms. Time in menus, loading or paused doesn't count, and loading a track starts the report's clock again.
 

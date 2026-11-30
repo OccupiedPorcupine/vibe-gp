@@ -3,7 +3,7 @@
 //    spent inside renderer.render per frame (all calls: main view, mirrors, monitors), the
 //    number of render calls, draw calls and triangles per frame (with each call's share, and
 //    the shadow-map passes three.js runs inside them), the pixel ratio and the
-//    adaptive-resolution step.
+//    quality governor's step.
 //  - window.__perfReport: a line every second for the first 30 s on track (warm-up hitches),
 //    then one every 10 s while driving, with the same numbers plus frames over 50 ms.
 //    window.__perfReport.table() prints it; .clear() starts it again.
@@ -19,7 +19,7 @@ const r2 = (x) => Math.round(x * 100) / 100;
 
 /**
  * The perf monitor, or null without ?perf=1. `quality()` describes the graphics setting and
- * the adaptive-resolution step, for the overlay and report.
+ * the quality governor's step, for the overlay and report.
  */
 export function createPerf(renderer, { quality = () => null } = {}) {
   if (new URLSearchParams(location.search).get('perf') !== '1') return null;

@@ -103,7 +103,13 @@ async function start() {
   await renderer.init();
 
   // ?perf=1: frame / render-call / draw-call overlay and window.__perfReport (src/perf.js)
-  const perf = createPerf(renderer, { quality: () => `${GRAPHICS}${adaptive ? ` ${adaptive.ratio.toFixed(2)} of ${adaptive.max}` : ''}` });
+  // (the governor is declared below; this only runs once frames are drawn)
+  const perf = createPerf(renderer, {
+    quality: () => {
+      const st = quality?.status;
+      return st ? `${GRAPHICS} step ${st.level}${st.bottom ? ' (lowest)' : ''}${st.rungs.length ? `: ${st.rungs.at(-1)}` : ''}` : GRAPHICS;
+    },
+  });
 
   const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (fallback)';
   document.getElementById('backend').textContent = backend;
