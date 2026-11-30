@@ -84,6 +84,13 @@ export class TrackPath {
   sample() {
     const pts = this.def.points.map(([x, y]) => new Vector3(x, 0, -y));
     const curve = new CatmullRomCurve3(pts, true, 'centripetal');
+    // three.js spaces the samples by an arc-length table of 200 divisions: fine on a 5 km lap,
+    // but on the Nordschleife's 25 km (1200 control points) the spacing went uneven and the lap
+    // came out 300 m short. Laps over 10 km get a division per metre; shorter ones keep the
+    // default, so their lap metres (learned AI pace, hand-matched run-off) stay as they were.
+    let chord = 0;
+    for (let k = 0; k < pts.length; k++) chord += pts[k].distanceTo(pts[(k + 1) % pts.length]);
+    if (chord > 10000) curve.arcLengthDivisions = Math.round(chord);
     const length = curve.getLength();
     const N = Math.max(200, Math.round(length / 2));
     const sp = curve.getSpacedPoints(N);

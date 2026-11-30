@@ -28,7 +28,7 @@ const ROWS = [
   { tab: 'race', id: 'damage', name: 'Damage', desc: 'Collision damage. Turning it off repairs the car' },
   { tab: 'race', group: 'Opponents', id: 'ai', name: 'AI opponents', desc: 'Race the other ten teams. Restarts the race' },
   { tab: 'race', id: 'aiLevel', name: 'Difficulty', desc: 'How hard the AI cars push. Restarts the race', choices: ['easy', 'normal', 'hard', 'expert'], needs: 'ai' },
-  { tab: 'race', id: 'laps', name: 'Race length', desc: 'Laps per race. Restarts the race', choices: [3, 5, 10, 20], needs: 'ai' },
+  { tab: 'race', id: 'laps', name: 'Race length', desc: 'Laps per race (on the 25 km Nordschleife, about the same distance: 1-4 laps). Restarts the race', choices: [3, 5, 10, 20], needs: 'ai' },
   { tab: 'race', id: 'chaos', name: 'Chaos', desc: 'Low is tidy racing. High means late braking, divebombs and crashes', range: [0, 100, 5], needs: 'ai' },
   { tab: 'race', id: 'noResets', name: 'No resets', desc: 'Crashed AI cars aren\'t put back on track: they recover or retire', needs: 'ai' },
   { tab: 'audio', group: 'Music', id: 'music', name: 'Play music', desc: 'The background track' },

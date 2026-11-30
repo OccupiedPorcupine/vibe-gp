@@ -34,12 +34,16 @@ function lap(P, line, scale, brake) {
   const L = P.length, K = line.segments;
   const car = new CarPhysics(P, P.gridPose(0));
   car.damageOn = false;
+  // the two laps wear the tyres no more than 20 km would: two of the Nordschleife's 25 km laps
+  // took a set past the cliff, and the profile learned on the second one was a worn-tyre one
+  // (laps up to 10 km are unchanged)
+  car.wearScale = Math.min(1, 10000 / L);
   const e = new Entry({ physics: car, gridS: -11 });
   e.driver = new AIDriver(e, line, { pace: LEARN_PACE, reaction: 0 });
   e.driver.rand = () => 0.5; // no pace wobble
   const trouble = new Uint8Array(K), headroom = new Uint8Array(K).fill(1), reached = new Uint8Array(K);
   let t = 0, tStart = null, wall = false;
-  while (t < 800) {
+  while (t < Math.max(800, (2 * L) / 20)) { // two laps at 20 m/s on average (the Nordschleife's 25 km)
     const ctl = e.driver.drive([e], 10, dt);
     car.step(ctl, dt);
     e.track(L, t);
