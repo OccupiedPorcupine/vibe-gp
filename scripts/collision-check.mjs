@@ -319,11 +319,13 @@ for (const s of SCENARIOS) {
 // ---------------------------------------------------------------------------------------
 // Car-to-car scenarios (#16): two cars on Suzuka's start straight, stepped at 120 Hz with
 // collideCars() after each step as in a race. Each checks which parts took damage and how
-// the cars moved.
-console.log('\ncar-to-car scenarios (Suzuka start straight)');
+// the cars moved. The straight is made level: these are about the contact, and some (the
+// steady push) peak on a single frame, so a millimetre of change in the elevation profile
+// could tip them either way.
+console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
 {
   const DT = 1 / 120;
-  const SZ = new TrackPath(TRACKS.find((t) => t.id === 'suzuka'));
+  const SZ = new TrackPath({ ...TRACKS.find((t) => t.id === 'suzuka'), elevation: undefined });
   const S0 = -120; // m: on the grid straight
 
   const expect = (label, ok, detail) => check(ok, label, detail);
@@ -498,6 +500,7 @@ console.log('\ncar-to-car scenarios (Suzuka start straight)');
     // a closing speed over those 0.1 m (shown, not checked). After a wing breaks off (damage
     // on), A's tyre driving on into B's is a new contact.
     let deepest = 0, crumple = 0, held = 0, wasHeld = false, inContact = 0, touchingAtEnd = false;
+    const recent = []; // closing speeds over the last few steps held at the limit
     const LIMIT = 0.095;
     run(A, B, 360, { throttle: 1 }, { throttle: 0.3 }, () => {
       let d = null;
@@ -508,13 +511,21 @@ console.log('\ncar-to-car scenarios (Suzuka start straight)');
         if (h && (!d || h.depth > d.depth)) d = h;
       }
       touchingAtEnd = !!d;
-      if (!d) { wasHeld = false; return; }
+      if (!d) { wasHeld = false; recent.length = 0; return; }
       deepest = Math.max(deepest, d.depth);
       inContact++;
       const closing = -((B.vel.x - A.vel.x) * d.nx + (B.vel.z - A.vel.z) * d.nz);
       const atLimit = d.depth >= LIMIT;
-      if (atLimit && wasHeld) held = Math.max(held, closing);
-      else if (!atLimit) crumple = Math.max(crumple, closing);
+      // held at the limit: the closing speed over 5 steps (42 ms), not one step's, which the
+      // contact solver's step-to-step jitter can push either side of the threshold
+      if (atLimit && wasHeld) {
+        recent.push(closing);
+        if (recent.length > 5) recent.shift();
+        if (recent.length === 5) held = Math.max(held, recent.reduce((a, b) => a + b, 0) / 5);
+      } else {
+        recent.length = 0;
+        if (!atLimit) crumple = Math.max(crumple, closing);
+      }
       wasHeld = atLimit;
     });
     const endGap = vAlong(A) - vAlong(B);
@@ -800,11 +811,19 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       `nose ${nose.h0.toFixed(2)}–${nose.h1.toFixed(2)} m, gearbox ${gear.h0.toFixed(2)}–${gear.h1.toFixed(2)} m`);
   }
 
-  // over a crest (Spa, the biggest change of grade over 40 m on a straight): in the air pitch
-  // is measured from the horizon, so the road falling away under the car doesn't tilt it.
-  // The same launch on the flat Test Oval flies the same attitude.
+  // over a crest: in the air pitch is measured from the horizon, so the road falling away
+  // under the car doesn't tilt it. The same launch on the flat Test Oval flies the same
+  // attitude. Real circuits' profiles change grade gently (scripts/elevation-profile.mjs), so
+  // the crest is made: a 5 m hill (radius ~640 m at its top) added to Spa's descent from La
+  // Source, at the biggest change of grade over 40 m on a straight.
   {
-    const SP = SPA;
+    const spa = TRACKS.find((tr) => tr.id === 'spa');
+    const ne = spa.elevation.length;
+    const hill = spa.elevation.map((h, k) => {
+      const d = (k / ne) * SPA.length - 500;
+      return h + 5 * Math.exp(-(d * d) / (80 * 80));
+    });
+    const SP = new TrackPath({ ...spa, elevation: hill });
     const k = Math.round(40 / SP.ds);
     let crest = 0, drop = -1;
     for (let i = 0; i < SP.N; i++) {
@@ -838,7 +857,8 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       b.step({ throttle: 0, brake: 0, steer: 0 }, dt);
       if (!finite(a)) nan++;
       if (!a.airborne || !b.airborne || a.contacts || b.contacts) break; // free flight only
-      diff = Math.max(diff, Math.abs(a.pitch - b.pitch));
+      // clear of the road (within ~0.1 m the tyres and ground effect start to act)
+      if (a.air > 0.3 && b.air > 0.3) diff = Math.max(diff, Math.abs(a.pitch - b.pitch));
       const road = Math.atan(a.gradeF);
       [lo, hi] = [Math.min(lo, road), Math.max(hi, road)];
       // its boxes: road height + air, tilted from the horizon, no road slope
@@ -1124,7 +1144,10 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       const pose = T.poseAt(s0, race.line.latAt(s0));
       car.reset(pose);
       car.damageOn = false; // a flying start on Monaco's kerbs can break it before the lane
-      const v0 = race.line.vAt(s0) * 0.9;
+      // a rolling start, well inside what the car can brake from: 500 m before the pit entry
+      // can be the top of a braking zone (Monaco: 95 m/s into Tabac), and the run is about
+      // the pit lane, not about catching a flying start there
+      const v0 = race.line.vAt(s0) * 0.6;
       car.vel.x = Math.sin(pose.yaw) * v0;
       car.vel.z = Math.cos(pose.yaw) * v0;
       car.speed = v0;

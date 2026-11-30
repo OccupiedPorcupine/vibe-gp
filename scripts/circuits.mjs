@@ -130,7 +130,7 @@ export const CIRCUITS = {
     // under the Fairmont hotel): a median filter drops the spikes. From Portier to the Nouvelle Chicane
     // the DEM has the sea, the hotel and the hillside above the tunnel, and at Rascasse-Anthony Noghes
     // the buildings beside the road: both bridged. Mapzen follows the Beau Rivage climb better than EU-DEM.
-    elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 60, tol: 2, range: 42, smooth: 40, gaps: [[1430, 2140], [2870, 3080]] },
+    elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 60, tol: 2, range: 42, gaps: [[1430, 2140], [2870, 3080]] },
   },
   barcelona: {
     name: 'Circuit de Barcelona-Catalunya', country: 'Spain', realLength: 4657, dir: 'cw',
@@ -228,7 +228,7 @@ export const CIRCUITS = {
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
     scenery: { trees: 0.06, conifer: 0.1, city: true, sea: -28 }, // the Caspian is 28 m below sea level
-    elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 100, tol: 2, smooth: 40, range: 26.8 },
+    elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 100, tol: 2, range: 26.8 },
   },
   singapore: {
     name: 'Marina Bay', country: 'Singapore', realLength: 4940, dir: 'ccw', width: 13,
