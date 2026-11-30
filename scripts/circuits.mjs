@@ -427,8 +427,26 @@ export const CIRCUITS = {
     kerb: [RED, WHITE],
     scenery: { trees: 0.5, conifer: 0.7 },
     // ~290-300 m (German Wikipedia; nuerburgring.de: ~300 m, lowest 320 m at Breidscheid), highest at
-    // the start and Hohe Acht. Provisional profile, compared with that figure but not scaled (#41
-    // regenerates every track with a curvature-capped method; the crests go in as features then)
-    elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, checkRange: 295 },
+    // the start and Hohe Acht; compared with that figure, not scaled to it. Steepest climb 17-18%
+    // (Karussell to Hohe Acht: the capped profile has 17.6% there), steepest drop ~11% (quoted for
+    // the Fuchsröhre). Features, lap metres:
+    //  - Flugplatz: the brow at the top of the climb (+8% to -13% in the data). GT3 cars fly there
+    //    at ~220-240 km/h, so a ~400 m vertical radius: the weight lifts off from ~230 km/h (the
+    //    game's downforce keeps the car on the road; it goes light).
+    //  - Pflanzgarten: the compression at the foot of the drop, then the jump over the brow after it.
+    //  - Wehrseifen: the DEM has the drop into Wehrseifen at -17% (-21% unsmoothed), steeper than the
+    //    circuit's published steepest (11%): spread out to that over the same 650 m. (Its window ends
+    //    where the data has eased: ending it on the steep part left the cap 17 m off the data after it.)
+    //  - The Sprunghügel (~19 700) and Brünnchen aren't in the DEM (the grade there only eases) and
+    //    have no documented figure, so they're left as the data has them.
+    elevation: {
+      dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, checkRange: 295,
+      features: [
+        { name: 'Flugplatz', from: 6560, to: 6990, crest: { at: 6790, radius: 400 } },
+        { name: 'Wehrseifen', from: 10550, to: 11200, peakGrade: 0.11 },
+        { name: 'Pflanzgarten (compression)', from: 19120, to: 19415, dip: { at: 19275, radius: 500 } },
+        { name: 'Pflanzgarten (jump)', from: 19420, to: 19760, crest: { at: 19575, radius: 350 } },
+      ],
+    },
   },
 };

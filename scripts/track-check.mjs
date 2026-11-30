@@ -69,8 +69,22 @@ console.log(`tightest radius:  ${tight.radius.toFixed(1)} m at s=${tight.s.toFix
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 1; i <= P.N; i++) vlim[i % P.N] = Math.min(vlim[i % P.N], Math.sqrt(vlim[i - 1] ** 2 + 2 * 8 * P.ds));
   }
+  // documented crests (a `crest` feature, scripts/elevation-sources.mjs) are meant to: reported, not problems
+  const crests = (SOURCES[def.id]?.features ?? []).filter((f) => f.crest);
+  const told = new Set();
   for (let i = 0; i < P.N; i++) {
     const v = Math.min(vlim[i], 95);
+    const s = i * P.ds, f = crests.find((c) => s >= c.from && s <= c.to);
+    if (f && P.vcurv[i] < 0) {
+      if (!told.has(f) && v * v * -P.vcurv[i] > 9.81) {
+        told.add(f);
+        // its tightest point
+        let k = i;
+        for (let j = Math.ceil(f.from / P.ds); j * P.ds <= f.to; j++) if (P.vcurv[P.wrap(j)] < P.vcurv[k]) k = P.wrap(j);
+        console.log(`documented crest: ${f.name} (R ${(-1 / P.vcurv[k]).toFixed(0)} m at s=${(k * P.ds).toFixed(0)}): the weight lifts off above ${(Math.sqrt(-9.81 / P.vcurv[k]) * 3.6).toFixed(0)} km/h (downforce keeps the car on the road)`);
+      }
+      continue;
+    }
     if (v * v * -P.vcurv[i] > 9.81) {
       problems.push(`crest at s=${(i * P.ds).toFixed(0)} (R ${(-1 / P.vcurv[i]).toFixed(0)} m) unloads the car fully at ${(v * 3.6).toFixed(0)} km/h`);
       break;
