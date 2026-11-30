@@ -1336,6 +1336,15 @@ export class Entry {
  * the start. The profile itself is near the car's limit (scripts/ai-learn.mjs learns it at
  * 1.02 of it, so even Expert keeps a little margin in traffic).
  */
+/**
+ * Laps for the race-length setting: on a long lap (over 10 km: the Nordschleife's 25 km) it
+ * counts laps of a ~5 km circuit, so a race is about as long as elsewhere (3 or 5 -> 1 lap,
+ * 10 -> 2, 20 -> 4 on the Nordschleife). Shorter laps race the setting as it is.
+ */
+export function raceLaps(laps, lapLength) {
+  return lapLength > 10000 ? Math.max(1, Math.round((laps * 5000) / lapLength)) : laps;
+}
+
 export const LEVELS = {
   easy: { top: 0.86, spread: 0.005, reaction: [0.3, 0.6] },
   normal: { top: 0.885, spread: 0.005, reaction: [0.2, 0.45] },

@@ -39,7 +39,7 @@ function lap(P, line, scale, brake) {
   e.driver.rand = () => 0.5; // no pace wobble
   const trouble = new Uint8Array(K), headroom = new Uint8Array(K).fill(1), reached = new Uint8Array(K);
   let t = 0, tStart = null, wall = false;
-  while (t < 800) {
+  while (t < Math.max(800, (2 * L) / 20)) { // two laps at 20 m/s on average (the Nordschleife's 25 km)
     const ctl = e.driver.drive([e], 10, dt);
     car.step(ctl, dt);
     e.track(L, t);

@@ -23,7 +23,7 @@ import { PitCrews } from './pitCrew.js';
 import { COMPOUND_LIST } from './tyres.js';
 import { DAMAGE } from './damage.js';
 import { Sound } from './sound.js';
-import { Race, LEVELS as AI_LEVELS, AIDriver, Entry, racingLine, STYLES } from './ai.js';
+import { Race, LEVELS as AI_LEVELS, AIDriver, Entry, racingLine, STYLES, raceLaps } from './ai.js';
 import { FreeCam } from './freecam.js';
 import { IncidentMonitor } from './incidents.js';
 import { Director } from './director.js';
@@ -363,7 +363,8 @@ async function start() {
   const query = new URLSearchParams(location.search);
   function raceOptions() {
     const opponents = query.has('ai') ? Math.max(0, Math.min(10, +query.get('ai') || 0)) : settings.get('ai') ? (TOUCH && MOBILE ? 5 : 10) : 0;
-    const laps = Math.max(1, +(query.get('laps') ?? settings.get('laps')) || 5);
+    // ?laps= is laps as given; the setting is scaled on a very long lap (raceLaps)
+    const laps = query.has('laps') ? Math.max(1, +query.get('laps') || 5) : raceLaps(+settings.get('laps') || 5, track?.path.length ?? 0);
     const level = query.get('difficulty') ?? settings.get('aiLevel');
     const chaos = Math.max(0, Math.min(100, +(query.get('chaos') ?? settings.get('chaos')) || 0)) / 100;
     return { opponents, laps, level: AI_LEVELS[level] ? level : 'normal', chaos };

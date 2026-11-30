@@ -245,6 +245,7 @@ function speedProfile(path, closed, cap = () => 95) {
 function simulateLap(viaPit, laps = 1) {
   const car = new CarPhysics(P, P.gridPose(0));
   car.damageOn = false; // a wall brush shouldn't skew the reference lap time
+  car.wearScale = 0; // nor worn tyres: two of the Nordschleife's 25 km laps take them past the cliff
   const dt = 1 / 120;
   const vlim = speedProfile(P, true);
   const vpit = pit && speedProfile(pit, false, (j) => (j * pit.ds >= pit.limitStart - 5 && j * pit.ds <= pit.limitEnd ? PIT.speedLimit - 0.5 : 95));
@@ -252,7 +253,7 @@ function simulateLap(viaPit, laps = 1) {
   let wallFrames = 0, offFrames = 0, frames = 0, pitWallFrames = 0, pitOffFrames = 0, pitVmax = 0;
   let phase = 'main'; // main -> pit -> done (once, on the first timed lap)
   let lapsDone = 0;
-  while (time < 600) {
+  while (time < Math.max(600, ((laps + 1) * P.length) / 20)) { // the lead-in and the laps, at 20 m/s on a long lap
     // tighter line-following in the narrow pit lane
     const look = phase === 'pit' ? 6 + Math.abs(car.speed) * 0.2 : 10 + Math.abs(car.speed) * 0.35;
     let tgt, vt;
