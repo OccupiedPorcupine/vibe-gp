@@ -800,11 +800,19 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       `nose ${nose.h0.toFixed(2)}–${nose.h1.toFixed(2)} m, gearbox ${gear.h0.toFixed(2)}–${gear.h1.toFixed(2)} m`);
   }
 
-  // over a crest (Spa, the biggest change of grade over 40 m on a straight): in the air pitch
-  // is measured from the horizon, so the road falling away under the car doesn't tilt it.
-  // The same launch on the flat Test Oval flies the same attitude.
+  // over a crest: in the air pitch is measured from the horizon, so the road falling away
+  // under the car doesn't tilt it. The same launch on the flat Test Oval flies the same
+  // attitude. Real circuits' profiles change grade gently (scripts/elevation-profile.mjs), so
+  // the crest is made: a 5 m hill (radius ~640 m at its top) added to Spa's descent from La
+  // Source, at the biggest change of grade over 40 m on a straight.
   {
-    const SP = SPA;
+    const spa = TRACKS.find((tr) => tr.id === 'spa');
+    const ne = spa.elevation.length;
+    const hill = spa.elevation.map((h, k) => {
+      const d = (k / ne) * SPA.length - 500;
+      return h + 5 * Math.exp(-(d * d) / (80 * 80));
+    });
+    const SP = new TrackPath({ ...spa, elevation: hill });
     const k = Math.round(40 / SP.ds);
     let crest = 0, drop = -1;
     for (let i = 0; i < SP.N; i++) {
@@ -838,7 +846,8 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       b.step({ throttle: 0, brake: 0, steer: 0 }, dt);
       if (!finite(a)) nan++;
       if (!a.airborne || !b.airborne || a.contacts || b.contacts) break; // free flight only
-      diff = Math.max(diff, Math.abs(a.pitch - b.pitch));
+      // clear of the road (within ~0.1 m the tyres and ground effect start to act)
+      if (a.air > 0.3 && b.air > 0.3) diff = Math.max(diff, Math.abs(a.pitch - b.pitch));
       const road = Math.atan(a.gradeF);
       [lo, hi] = [Math.min(lo, road), Math.max(hi, road)];
       // its boxes: road height + air, tilted from the horizon, no road slope

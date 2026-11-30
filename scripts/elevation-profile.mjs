@@ -164,8 +164,8 @@ function fitLine(y, a, b) {
  * Rebuild the data inside a documented feature, which the DEM's 25-30 m cells blur.
  * `h` is modified in place (one value every ds metres); returns a line for the log.
  *  - peakGrade: a climb or drop. Same heights and slopes at both ends and the same total
- *    climb, but concentrated so the steepest point reaches peakGrade, where the data has
- *    its steepest point.
+ *    climb, concentrated (or spread out, where the DEM is steeper than the documented
+ *    figure) so the steepest point is peakGrade, where the data has its steepest point.
  *  - crest / dip: `{ at, radius }` (lap metres, m). The grades either side (straight
  *    lines fitted to the data on each half of the window) meet at `at` over a vertical
  *    curve of that radius: a sharp brow (or compression) the car can go light over.
@@ -197,7 +197,9 @@ export function shapeFeature(h, f, ds) {
       for (let k = 0; k <= 200; k++) peak = Math.max(peak, Math.abs(grade(k / 200)));
       return { grade, peak };
     };
-    let lo = 1, hi = 40;
+    // p below 1 spreads the climb out (a DEM peak steeper than the documented one), above 1
+    // concentrates it; it can't go below the window's average grade
+    let lo = 0.05, hi = 40;
     for (let it = 0; it < 50; it++) {
       const mid = (lo + hi) / 2;
       if (build(mid).peak < f.peakGrade) lo = mid;
