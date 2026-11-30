@@ -1144,7 +1144,10 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       const pose = T.poseAt(s0, race.line.latAt(s0));
       car.reset(pose);
       car.damageOn = false; // a flying start on Monaco's kerbs can break it before the lane
-      const v0 = race.line.vAt(s0) * 0.9;
+      // a rolling start, well inside what the car can brake from: 500 m before the pit entry
+      // can be the top of a braking zone (Monaco: 95 m/s into Tabac), and the run is about
+      // the pit lane, not about catching a flying start there
+      const v0 = race.line.vAt(s0) * 0.6;
       car.vel.x = Math.sin(pose.yaw) * v0;
       car.vel.z = Math.cos(pose.yaw) * v0;
       car.speed = v0;
