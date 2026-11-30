@@ -332,7 +332,7 @@ async function start() {
     physics.abs = settings.get('abs');
     physics.damageOn = settings.get('damage');
   };
-  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', chaos: 'AI CHAOS', graphics: 'GRAPHICS', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES' };
+  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', chaos: 'AI CHAOS', graphics: 'GRAPHICS', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
   settings.onChange = (id, on) => {
     if (id === 'map') hud.setMapMode(on);
     if (id === 'music') sound.setMusic(on);
