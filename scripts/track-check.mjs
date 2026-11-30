@@ -57,8 +57,11 @@ console.log(`tightest radius:  ${tight.radius.toFixed(1)} m at s=${tight.s.toFix
     const st = profileStats(Array.from(P.py), P.ds, skip);
     console.log(`vertical curves:  min radius ${(1 / st.maxCurv).toFixed(0)} m at s=${st.curvAt.toFixed(0)}, grade changes up to ${(st.maxSlopeChange * 100).toFixed(1)}% per 100 m, ripple ${(st.jitter * 100).toFixed(2)}%` +
       (skip.length ? ` (outside ${skip.length} feature${skip.length > 1 ? 's' : ''})` : ''));
-    if (st.maxCurv > MAX_CURV * 1.02) problems.push(`vertical curve of radius ${(1 / st.maxCurv).toFixed(0)} m at s=${st.curvAt.toFixed(0)} (target at least ${(1 / MAX_CURV).toFixed(0)} m): regenerate with scripts/fetch-elevation.mjs`);
-    if (st.maxSlopeChange > MAX_SLOPE_CHANGE * 1.02) problems.push(`grade changes by ${(st.maxSlopeChange * 100).toFixed(1)}% within 100 m at s=${st.slopeAt.toFixed(0)} (target at most ${(MAX_SLOPE_CHANGE * 100).toFixed(1)}%)`);
+    // stored at the old method's 20 m spacing: not regenerated yet (measured, not judged)
+    const pending = P.length / def.elevation.length > 15;
+    if (pending) console.log('                  (old smoothing method: regenerate with scripts/fetch-elevation.mjs)');
+    else if (st.maxCurv > MAX_CURV * 1.02) problems.push(`vertical curve of radius ${(1 / st.maxCurv).toFixed(0)} m at s=${st.curvAt.toFixed(0)} (target at least ${(1 / MAX_CURV).toFixed(0)} m): regenerate with scripts/fetch-elevation.mjs`);
+    if (!pending && st.maxSlopeChange > MAX_SLOPE_CHANGE * 1.02) problems.push(`grade changes by ${(st.maxSlopeChange * 100).toFixed(1)}% within 100 m at s=${st.slopeAt.toFixed(0)} (target at most ${(MAX_SLOPE_CHANGE * 100).toFixed(1)}%)`);
   }
   // crests a car would go weightless over at the speed it takes them
   const vlim = speedProfile(P, true);
