@@ -366,8 +366,9 @@ function separate(arr, needs) {
 }
 
 /** The profile for a target: features shaped, roads separated, then smoothed and capped. */
-function profileFor(target0, extraClearance) {
-  const target = [...target0], tolF = [...tol], kappa = new Array(n).fill(SOLVE_KAPPA), log = [];
+function profileFor(target0, extraClearance, scale) {
+  // the band is the data's error: scaled with it
+  const target = [...target0], tolF = tol.map((t) => t * scale), kappa = new Array(n).fill(SOLVE_KAPPA), log = [];
   // features the DEM blurs: their shape, pinned close, with the cap lifted to what they need
   for (const f of src.features ?? []) {
     log.push(shapeFeature(target, f, SAMPLE));
@@ -384,9 +385,9 @@ function profileFor(target0, extraClearance) {
 // calibrate the total climb to the published figure (maxRange: only ever scale down to it,
 // for flat circuits with no published figure where the DEM's noise adds false hills). The
 // smoothing trims peaks a little, so scale the target and smooth again until it matches.
-let target = base, extra = crossings.map(() => 0), res, dataRange;
+let target = base, extra = crossings.map(() => 0), res, dataRange, scale = 1;
 for (let it = 0; it < 6; it++) {
-  res = profileFor(target, extra);
+  res = profileFor(target, extra, scale);
   const r = range(res.y);
   dataRange ??= r;
   // bridges: add whatever clearance the smoothing took away
@@ -394,7 +395,10 @@ for (let it = 0; it < 6; it++) {
   const goal = src.range ?? (src.maxRange && dataRange > src.maxRange ? src.maxRange : null);
   const rangeOk = !goal || Math.abs(r - goal) < 0.02;
   if (rangeOk && short.every((d) => d < 0.02)) break;
-  if (!rangeOk) target = scaleAbout(target, goal / r);
+  if (!rangeOk) {
+    target = scaleAbout(target, goal / r);
+    scale *= goal / r;
+  }
   extra = extra.map((e, x) => e + Math.max(0, short[x]));
 }
 h = res.y;
