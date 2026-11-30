@@ -385,4 +385,50 @@ export const CIRCUITS = {
     // Dunlop/Goodyear hairpin. EU-DEM shows 53.5 m with the same shape and no steps; scaled to the figure.
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, range: 55 },
   },
+  nordschleife: {
+    name: 'Nürburgring Nordschleife', country: 'Germany', realLength: 25378, dir: 'cw',
+    // the 24h-race layout: the Nordschleife (20.832 km) and the GP-Strecke without the
+    // Mercedes-Arena, 25.378 km (24h Nürburgring since 2002). The lap search finds it as the cycle
+    // closest to that length: through the 'Variante 24h-Rennen' past the Mercedes-Arena, onto the
+    // Nordschleife at T13 (the Sabine-Schmitz-Kurve) and back onto the start straight from Hohenrain.
+    center: [50.355, 6.965], radius: 6000,
+    start: [50.3340012, 6.9452991], // the GP-Strecke's start-finish line, OSM node 3099078401 (as the GP track)
+    // the Nordschleife is 8-12 m wide and the GP section 14 m; the game has one width per track:
+    // 12 m throughout. minGap as the GP-Strecke's (its default, 14 + 7.5 m), so the Goodyear-Kehre's
+    // legs stay as far apart as there
+    width: 12, minGap: 21.5,
+    // OSM's pit lane is the GP layout's: it leaves the GP's back straight before its last corners.
+    // The 24h lap turns off for the Nordschleife just before that point and comes back onto the
+    // start straight from Hohenrain (the chicane was built in 1967 to slow cars for the pit
+    // entry), so the lane's first part is cut and it leaves the start straight after Hohenrain
+    pitFrom: [50.337399, 6.947198], pitTrim: [230, 0],
+    // OSM names minus the link roads; the GP section's corners as signed in 2026 (see nurburgring);
+    // OSM's 'Ford-Kurve' is the GP's PAGID Racing Kurve (T7)
+    corners: [
+      ['RAVENOL-S', 50.331897, 6.940961], ['PAGID Racing Kurve', 50.327395, 6.940486], ['Goodyear-Kehre', 50.324030, 6.934326],
+      ['Michael-Schumacher-S', 50.327272, 6.937247], ['Sabine-Schmitz-Kurve', 50.339344, 6.948299], ['Hatzenbogen', 50.337397, 6.945153],
+      ['Hatzenbach', 50.338453, 6.937909], ['Hocheichen', 50.340649, 6.933499], ['Quiddelbacher Höhe', 50.343332, 6.928777],
+      ['Flugplatz', 50.348010, 6.926631], ['Schwedenkreuz', 50.355469, 6.924248], ['Aremberg', 50.357972, 6.920026],
+      ['Fuchsröhre', 50.361575, 6.927787], ['Adenauer Forst', 50.366330, 6.931641], ['Metzgesfeld', 50.371214, 6.937593],
+      ['Kallenhard', 50.373742, 6.934546], ['Spiegelkurve', 50.376106, 6.936743], ['Dreifach-Rechts', 50.377866, 6.938667],
+      ['Wehrseifen', 50.376126, 6.943138], ['Breidscheid', 50.377478, 6.950392], ['Exmühle', 50.378594, 6.951197],
+      ['Lauda-Links', 50.379771, 6.957644], ['Bergwerk', 50.380676, 6.961141], ['Senkenlinks', 50.375749, 6.962731],
+      ['Kesselchen', 50.373704, 6.975550], ['Mutkurve', 50.372259, 6.979855], ['Klostertal', 50.374131, 6.984659],
+      ['Karussell', 50.371725, 6.985657], ['Hohe Acht', 50.375154, 6.993927], ['Hedwigshöhe', 50.376015, 6.999383],
+      ['Wippermann', 50.375089, 7.001078], ['Eschbach', 50.372247, 7.002960], ['Brünnchen', 50.369177, 7.005549],
+      ['Eiskurve', 50.368612, 7.001428], ['Pflanzgarten', 50.363995, 6.999641], ['Sprunghügel', 50.361785, 6.995446],
+      ['Stefan-Bellof-S', 50.359492, 6.992525], ['Schwalbenschwanz', 50.358572, 6.984884], ['Mini-Karussell', 50.357689, 6.981152],
+      ['Galgenkopf', 50.354430, 6.986319], ['Döttinger Höhe', 50.349992, 6.976202], ['Antoniusbuche', 50.343307, 6.959496],
+      ['Tiergarten', 50.340565, 6.955921], ['Hohenrain', 50.338215, 6.953339],
+    ],
+    about: `Nürburgring 24h layout, in the Eifel hills: the Nordschleife and the Grand Prix circuit
+      without the Mercedes-Arena (25.378 km), driven clockwise.`,
+    kerbNote: 'red/white kerbs',
+    kerb: [RED, WHITE],
+    scenery: { trees: 0.5, conifer: 0.7 },
+    // ~290-300 m (German Wikipedia; nuerburgring.de: ~300 m, lowest 320 m at Breidscheid), highest at
+    // the start and Hohe Acht. Provisional profile, compared with that figure but not scaled (#41
+    // regenerates every track with a curvature-capped method; the crests go in as features then)
+    elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, checkRange: 295 },
+  },
 };
