@@ -8,7 +8,7 @@ import { bindTouch } from './touch.js';
 import { MOBILE, TOUCH, GRAPHICS, AdaptiveResolution } from './quality.js';
 import { CameraRig } from './camera.js';
 import { LapTimer, StartLights, formatTime } from './race.js';
-import { Hud } from './hud.js';
+import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
 import { skyNode, nightSkyNode, hazeNode, haze } from './materials.js';
 import { setFloodMask, nightU, FloodlightPool } from './night.js';
@@ -315,6 +315,7 @@ async function start() {
   hud.onWing = toggleWing;
   // driver aids, collision damage and sound: toggled in the settings panel (gear, top right)
   const settings = new Settings();
+  hud.setMapMode(settings.get('map'));
   const sound = new Sound();
   sound.setMusic(settings.get('music'));
   sound.setSfx(settings.get('sound'));
@@ -331,8 +332,9 @@ async function start() {
     physics.abs = settings.get('abs');
     physics.damageOn = settings.get('damage');
   };
-  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', chaos: 'AI CHAOS', graphics: 'GRAPHICS', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES' };
+  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', chaos: 'AI CHAOS', graphics: 'GRAPHICS', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
   settings.onChange = (id, on) => {
+    if (id === 'map') hud.setMapMode(on);
     if (id === 'music') sound.setMusic(on);
     if (id === 'sound') sound.setSfx(on);
     if (id === 'musicVol') sound.setMusicVolume(on);
@@ -753,6 +755,7 @@ async function start() {
       if (input.hit('KeyF')) toggleWing();
       if (import.meta.env.DEV && input.hit('KeyL')) (watching ? watching.physics : physics).launch({ vy: 6, pitchRate: -1.5 }); // debug: launch the viewed car
       if (input.hit('KeyO')) settings.set('boxes', !settings.get('boxes')); // the same switch as in Settings
+      if (input.hit('KeyN')) settings.set('map', MAP_MODES[(MAP_MODES.indexOf(settings.get('map')) + 1) % MAP_MODES.length]); // the minimap's view
       if (input.hit('KeyM')) {
         if (!race) timer.flash = { text: 'DIRECTOR MODE NEEDS AI OPPONENTS', until: timer.time + 2, warn: true };
         else {
@@ -833,7 +836,7 @@ async function start() {
     boxMarker.update(dt, pitStop, !menu.visible && !driving);
     if (shapes.on) shapes.update(race ? race.entries.map((e) => e.physics) : [physics]);
     const label = watching ? `${camMode} · ${watching.team.name}${driving ? ' · YOU' : ''}` : camMode;
-    hud.update(viewed, timer, label, driving ? watching.pitStop : watching ? null : pitStop);
+    hud.update(viewed, timer, label, driving ? watching.pitStop : watching ? null : pitStop, paused ? 0 : dt);
     hud.updateRace(now / 1000);
     sound.update(viewed, { camera, mode: camMode, racing: !menu.visible && !paused });
     if (import.meta.env.DEV) {
