@@ -50,15 +50,30 @@ function conjugateGradient(apply, b, x, steps, tolerance = 1e-14) {
  * each change of curvature.
  * Returns { y, outside: largest distance outside the band (m), at: its index }.
  */
-export function smoothProfile(target, { tol, kappa, ds, M = 100, iterations = 6000, blur = 10 }) {
+export function smoothProfile(target, { tol, kappa, ds, M = 100, iterations = 6000, blur = 10, start = null }) {
   const n = target.length;
+  // a long lap (the Nordschleife: 2500 samples) converges too slowly from scratch: solve it on
+  // a 4x coarser grid first and start from that, so only the short wavelengths are left
+  if (!start && n > 1000) {
+    const F = 4, m = Math.floor(n / F);
+    const down = (arr) => Array.from({ length: m }, (_, j) => arr[Math.round((j * n) / m) % n]);
+    const coarse = smoothProfile(down(target), { tol: down(tol), kappa: down(kappa), ds: (ds * n) / m, M, iterations, blur: 0 });
+    const c = coarse.y;
+    start = Array.from({ length: n }, (_, i) => {
+      const f = (i * m) / n, k = Math.floor(f), t = f - k;
+      const p0 = c[(k - 1 + m) % m], p1 = c[k % m], p2 = c[(k + 1) % m], p3 = c[(k + 2) % m];
+      return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+    });
+  }
   const cap = Float64Array.from(kappa, (k) => k * ds * ds);
   const lo = Float64Array.from(target, (t, i) => t - tol[i]), hi = Float64Array.from(target, (t, i) => t + tol[i]);
   // ADMM split: u = y (the band), v = Dy (the cap); scaled duals p, q; penalties ru, rv
   // balanced against the residuals as it goes
   let ru = 1, rv = 1;
-  const y = Float64Array.from(target);
-  const u = Float64Array.from(target), v = d2(y), p = new Float64Array(n), q = new Float64Array(n);
+  // ADMM's convergence slows with the number of samples: give a long lap more iterations
+  if (n > 1000) iterations = Math.round(iterations * (n / 1000) ** 2);
+  const y = Float64Array.from(start ?? target);
+  const u = Float64Array.from(y), v = Float64Array.from(d2(y), (k, i) => Math.min(cap[i], Math.max(-cap[i], k))), p = new Float64Array(n), q = new Float64Array(n);
   const rhs = new Float64Array(n), Dy = new Float64Array(n), tmp = new Float64Array(n), w = new Float64Array(n);
   // (1 + rv) DᵀD + ru I (D is symmetric: DᵀD = DD)
   const apply = (x, out) => {
@@ -98,6 +113,35 @@ export function smoothProfile(target, { tol, kappa, ds, M = 100, iterations = 60
       if (rvP > 10 * rvD) { rv *= 2; for (let i = 0; i < n; i++) q[i] /= 2; }
       else if (rvD > 10 * rvP) { rv /= 2; for (let i = 0; i < n; i++) q[i] *= 2; }
     }
+  }
+  // where it hasn't fully converged (a long lap) the curvature still runs a little over the
+  // cap here and there; clipping that and integrating it back would drift the heights a long
+  // way over kilometres. First move to the nearest heights that keep to the cap
+  // (min ½|z - y|² with |Dz| <= cap: well conditioned, and starting next to the answer).
+  {
+    const z = Float64Array.from(y), w = d2(z).map((k, i) => Math.min(cap[i], Math.max(-cap[i], k))), q2 = new Float64Array(n);
+    const Dz = new Float64Array(n), r2 = new Float64Array(n), t2 = new Float64Array(n);
+    const applyP = (x, out) => {
+      d2(x, t2);
+      d2(t2, out);
+      for (let i = 0; i < n; i++) out[i] = out[i] + x[i];
+      return out;
+    };
+    for (let it = 0; it < 4000; it++) {
+      for (let i = 0; i < n; i++) t2[i] = w[i] - q2[i];
+      d2(t2, r2);
+      for (let i = 0; i < n; i++) r2[i] += y[i];
+      conjugateGradient(applyP, r2, z, 60);
+      d2(z, Dz);
+      let worst = 0;
+      for (let i = 0; i < n; i++) {
+        w[i] = Math.min(cap[i], Math.max(-cap[i], Dz[i] + q2[i]));
+        q2[i] += Dz[i] - w[i];
+        worst = Math.max(worst, Math.abs(Dz[i]) - cap[i]);
+      }
+      if (worst < 1e-12) break;
+    }
+    y.set(z);
   }
   // finish exactly on the cap: clip the curvature, make it close around the loop (it must
   // sum to zero), and integrate the difference back into the heights
