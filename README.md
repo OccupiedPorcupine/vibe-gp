@@ -22,9 +22,11 @@ Every real circuit is built from OpenStreetMap's centreline and pit lane, with i
 | | |
 | --- | --- |
 | 2026 calendar | Albert Park, Shanghai, Suzuka, Bahrain*, Jeddah*, Miami, Montreal, Monaco, Barcelona-Catalunya, Red Bull Ring, Silverstone, Spa-Francorchamps, Hungaroring, Zandvoort, Monza, Madring, Baku, Marina Bay, Circuit of the Americas, Hermanos Rodriguez, Interlagos, Las Vegas, Lusail, Yas Marina |
-| Also | Imola (last raced in 2025) |
+| Also | Imola (last raced in 2025), the Nürburgring GP-Strecke, and the Nürburgring 24h layout with the Nordschleife (25.4 km) |
 
 \* On the published 2026 calendar, but cancelled in March 2026.
+
+The Nordschleife's 24h layout is the GP-Strecke without the Mercedes-Arena plus the 20.8 km Nordschleife: 12 m wide throughout (the game has one width per track), Armco close to the road almost everywhere, and the Karussell banked. On a lap over 10 km the *Race length* setting counts laps of a ~5 km circuit (1-4 laps of the Nordschleife).
 
 Suzuka's figure of eight crosses over itself: the back straight runs over the section after Degner on a bridge. Sections more than 4 m apart in height don't squeeze each other's walls or collide with each other's barriers, and a concrete deck carries the upper road.
 
@@ -127,7 +129,7 @@ By default you race the other ten teams (five on touch devices) over 5 laps, sta
 
 **No resets** (Settings, or `?resets=0`): a crashed AI car is never put back. It gets itself going: it backs away from whatever it hit, steering so the nose swings towards the line, then drives off. Facing the wrong way, that becomes a three-point turn. A car whose tries get it nowhere six times in a row retires. So does a car with broken suspension or a dead engine (it can't pit for repairs): it coasts to just off the asphalt and stops. Retired cars stay where they stopped with the brakes on (shoved if another car hits them, their locked tyres scrubbing them to a stop within a few metres), the other cars drive round them, and the timing tower shows them as OUT.
 
-The HUD shows your position and laps, and a timing tower with gaps to the leader. Settings has *AI opponents* on / off, *AI difficulty* (easy / normal / hard / expert), *Race length* (3, 5, 10 or 20 laps) and *No resets*. URL overrides: `?ai=<0-10>` opponents, `?laps=<n>`, `?difficulty=easy|normal|hard|expert`, `?resets=0`.
+The HUD shows your position and laps, and a timing tower with gaps to the leader. Settings has *AI opponents* on / off, *AI difficulty* (easy / normal / hard / expert), *Race length* (3, 5, 10 or 20 laps; on the Nordschleife 1, 1, 2 or 4) and *No resets*. URL overrides: `?ai=<0-10>` opponents, `?laps=<n>`, `?difficulty=easy|normal|hard|expert`, `?resets=0`.
 
 `node scripts/ai-check.mjs <track> [laps] [opponents] [level]` runs a whole race headless (every car AI-driven) and prints the result, each car's style and tyres (every stint's compound and the lap it pitted on), best laps, wall contacts, time off track, respawns, mistakes and car-to-car contacts (`NORESETS=1` for no-resets mode, `SEED=<n>` for another deal of styles and tyres, `CHAOS=0..1` for the chaos setting).
 
