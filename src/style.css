@@ -421,6 +421,9 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 .wing-ind { position: absolute; top: 0; left: 0; right: 0; height: 5px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
 .wing-ind i { border-radius: 2px; background: #3fa34d; }
 .wing-ind i.lost { background: transparent; outline: 1px dashed #ff2a2a; outline-offset: -1px; }
+/* brake temperature, one bar per axle, between that axle's tyres */
+.brake { position: absolute; left: 49px; top: 9px; width: 8px; height: 30px; border-radius: 3px; background: #4c8dff; }
+.brake.rear { top: 43px; }
 .tyre.slide { border-color: #fff; }
 .tyre.kerb { box-shadow: 0 0 0 2px #e10600; }
 .tyre.grass { box-shadow: 0 0 0 2px #3fa34d; }

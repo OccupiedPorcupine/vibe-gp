@@ -65,6 +65,8 @@ export class Hud {
       trackName: document.getElementById('track-name'),
       map: document.getElementById('minimap'),
       tyres: [0, 1, 2, 3].map((i) => document.getElementById(`tyre-${i}`)),
+      brakes: [0, 1].map((i) => document.getElementById(`brake-${i}`)),
+      fuel: document.getElementById('fuel'),
       tc: document.getElementById('aid-tc'),
       abs: document.getElementById('aid-abs'),
       fitted: document.getElementById('tyre-fitted'),
@@ -381,6 +383,8 @@ export class Hud {
       setStyle(el, '--dmg', `${Math.round(w.damage * 100)}%`);
       el.classList.toggle('damaged', w.damage > 0.5);
     });
+    car.brakeTemp.forEach((t, i) => setStyle(e.brakes[i], 'background', brakeColor(Math.round(t / 10) * 10)));
+    setText(e.fuel, `FUEL ${Math.round(car.fuel)} KG`);
     e.tc.classList.toggle('on', car.tc);
     e.tc.classList.toggle('active', car.tc && car.tcActive);
     e.abs.classList.toggle('on', car.abs);
@@ -464,9 +468,18 @@ function damageColor(d) {
   return `rgb(${stops[stops.length - 1][1]})`;
 }
 
+/** Brake temperature colour: blue cold, green working (BRAKES in physics.js), red fading. */
+function brakeColor(t) {
+  return rampColor(t, [[100, [76, 141, 255]], [250, [60, 200, 90]], [900, [60, 200, 90]], [1000, [250, 200, 40]], [1150, [240, 60, 50]]]);
+}
+
 /** Tread temperature colour: blue cold, green in the window (~100-115 °C), red hot. */
 function tyreColor(t) {
-  const stops = [[60, [76, 141, 255]], [90, [90, 200, 230]], [105, [60, 200, 90]], [118, [250, 200, 40]], [135, [240, 60, 50]]];
+  return rampColor(t, [[60, [76, 141, 255]], [90, [90, 200, 230]], [105, [60, 200, 90]], [118, [250, 200, 40]], [135, [240, 60, 50]]]);
+}
+
+/** The colour at `t` along `stops` ([value, [r, g, b]], rising), held past either end. */
+function rampColor(t, stops) {
   if (t <= stops[0][0]) return `rgb(${stops[0][1]})`;
   for (let i = 1; i < stops.length; i++) {
     const [t1, c1] = stops[i];
