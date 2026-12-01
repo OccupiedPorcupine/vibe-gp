@@ -14,10 +14,13 @@
 //     wheelspin and lock-ups emerge on their own.
 //  4. Sum forces and the yaw moment on the chassis and integrate.
 // Tyre tread temperature and grass contamination are tracked per wheel.
-// Elevation: the car rides the track's height profile. Gravity pulls along the slope
-// (split into the car's forward and sideways directions), and vertical curvature adds
-// or removes load: a dip like Eau Rouge compresses the car (v²·κ extra), a crest
-// unloads it.
+// Elevation: each wheel reads the ground under itself (the road's height there, and a
+// kerb's or sausage kerb's own profile on top: KERB), and the car sits on the plane through
+// the four (height, gradeF, gradeL): a wheel on a kerb lifts its corner and rolls the car,
+// a change of grade within the wheelbase pitches it. Gravity pulls along the road's slope
+// (split into the car's forward and sideways directions; the kerbs' tilt pushes nothing),
+// and each axle feels the road's vertical curvature under it: a dip like Eau Rouge
+// compresses the car (v²·κ extra), a crest unloads it, the front axle first.
 // Damage (damage.js): wall impacts can hurt every part of the car. A bent or missing
 // front wing half costs that side's front downforce (understeer, and a pull to one side);
 // a broken rear wing costs rear downforce (oversteer) but also drag; a damaged floor
@@ -25,7 +28,7 @@
 // hurt power unit / gearbox loses power; bent suspension knocks a wheel out of line
 // (toe-out pulls the car, camber costs grip); damaged tyres grip less and drag.
 import { CAR_DIMS, WHEELS } from './car.js';
-import { KERB_WIDTH, PIT } from './trackPath.js';
+import { KERB_WIDTH, PIT, SAUSAGE } from './trackPath.js';
 import { SURFACES, TYRE, COMPOUNDS, tyreForce, tempGrip, wearGrip, peakForce, rollingCoef } from './tyres.js';
 import { CarDamage, DAMAGE } from './damage.js';
 import { carBoxes, boxGone, GROUND } from './carShape.js';
@@ -158,6 +161,14 @@ export const WALL = {
   //             second hit, and pins them, far more often than real ones)
 };
 
+// Kerbs as heights under a wheel (on top of the road; see classifyWheels). A painted kerb
+// rises to `height` over `rise` from its inside edge, with ridges across it (`ridge` high,
+// SURFACES.kerb.bumpWavelength apart along the track). A sausage kerb is SAUSAGE's hump on
+// a 2 cm base (as drawn, track.js); a tyre is lifted to the highest part under its tread
+// (`tyreHalf` either side of its centre). The ridges' load ripple (SURFACES.bump) stays: the
+// tyre's own give smooths what reaches the car.
+export const KERB = { height: 0.02, rise: 0.2, ridge: 0.012, base: 0.02, tyreHalf: 0.17 };
+
 export const GEARS = [0, 23, 35, 46, 56, 65, 74, 83, 999]; // m/s upshift points per gear 1..8
 
 export class CarPhysics {
@@ -203,9 +214,14 @@ export class CarPhysics {
     this.landPush = [0, 0, 0, 0]; // each tyre's push from the road over the last landWindow (N·s)
     this.landDone = [0, 0, 0, 0]; // ... and the share of it its damage has been charged for
     this.height = pose.y ?? 0; // world height of the road under the car
+    // the plane the car sits on: through the ground under its four wheels (kerbs included)
     this.gradeF = 0; // slope along the car's heading (+ = uphill)
     this.gradeL = 0; // slope to the car's left (+ = left side higher)
+    // the road's own slope under the car (no kerbs): what gravity pulls along
+    this.slopeF = 0;
+    this.slopeL = 0;
     this.vcurv = 0; // vertical curvature under the car (1/m, + = dip)
+    this.vcurvBank = 0; // the banking's share of it (a banked turn presses the car down)
     this.surface = 'asphalt';
     this.gear = 1;
     this.rpm = 0;
@@ -238,6 +254,8 @@ export class CarPhysics {
       susp: 0, // suspension damage at this corner
       toe: 0, // rad of toe from bent suspension
       dist: 0, // rolled distance, drives the kerb-ridge phase
+      ground: 0, // world height of the ground under this wheel (road + kerb)
+      vcurv: 0, // the road's vertical curvature under it (1/m, + = dip)
     }));
     this.compound ??= COMPOUNDS.medium; // a reset keeps the compound, on a fresh set
     this.wearScale ??= 1; // tyre wear rate multiplier (a race sets it from the race distance)
@@ -415,7 +433,7 @@ export class CarPhysics {
     // it leaves with its tyres on the road (the suspension's tilt dips one end a little)
     const sp = Math.sin(this.pitch), sr = Math.sin(this.roll);
     let air = 0;
-    for (const g of GROUND) if (g.wheel !== null) air = Math.max(air, -(g.h - sp * g.x + sr * g.y - 0.5 * this.vcurv * g.x * g.x));
+    for (const g of GROUND) if (g.wheel !== null) air = Math.max(air, -(g.h - sp * g.x + sr * g.y + this.below(g)));
     this.air = air + 1e-6;
     this.contacts = 0;
     this.landHit = this.firstHit = null;
@@ -461,9 +479,9 @@ export class CarPhysics {
     const pRel = this.pitch + Math.atan(this.gradeF), rRel = this.roll - Math.atan(this.gradeL);
     const sp = Math.sin(pRel), sr = Math.sin(rRel), cp = Math.cos(this.pitch), cr = Math.cos(this.roll);
     const vRoad = vx * this.gradeF + (this.vel.x * cos - this.vel.z * sin) * this.gradeL;
-    // the road under a point: along the slope, and curving up ahead and behind in a dip
-    // (vcurv > 0) or away over a crest
-    const height = (g) => this.air + g.h - sp * g.x + sr * g.y - 0.5 * this.vcurv * g.x * g.x;
+    // the road under a point: the plane through the ground under the wheels, and how far the
+    // road under the point drops below it (below())
+    const height = (g) => this.air + g.h - sp * g.x + sr * g.y + this.below(g);
     const speed = (g) => this.vy - cp * this.pitchRate * g.x + cr * this.rollRate * g.y - vRoad; // + = up
     const touching = (this.touching ??= []);
     touching.length = 0;
@@ -571,6 +589,21 @@ export class CarPhysics {
     }
   }
 
+  /**
+   * How far the road under GROUND point g lies below the plane the car sits on (m; − = above
+   * it). A wheel: the ground under it (sampled each step). Elsewhere (the diffuser's tail, the
+   * front wing's feet): the road's curve through the two axles, falling away beyond them over
+   * a crest (vcurv < 0) and rising in a dip.
+   */
+  below(g) {
+    if (g.wheel !== null) {
+      const w = this.wheels[g.wheel];
+      return this.height + this.gradeF * w.x + this.gradeL * w.y - w.ground;
+    }
+    const xf = this.wheels[0].x, xr = this.wheels[2].x;
+    return -0.5 * this.vcurv * (g.x - xf) * (g.x - xr);
+  }
+
   /** A sub-step in the air: ballistic, with drag and aero, and no tyre forces. */
   substepAir(h) {
     const P = PARAMS, A = AIR;
@@ -657,21 +690,24 @@ export class CarPhysics {
     const drag = qd * P.CdA * da.drag * Math.sign(vx);
     this.downforce = aeroR + aeroFL + aeroFR;
 
-    // vertical loads: weight (less on a slope, more in a dip, less over a crest)
+    // vertical loads: weight (less on a slope, more in a dip, less over a crest: each axle
+    // by the road's curvature under it, so the front goes light first over a brow)
     // + aero + load transfer (from last step's accelerations)
-    const g = this.gradeF * this.gradeF + this.gradeL * this.gradeL;
-    const gN = Math.max(0, G / Math.sqrt(1 + g) + (vx * vx + vy * vy) * this.vcurv);
+    const W = this.wheels;
+    const cosSlope = 1 / Math.sqrt(1 + this.slopeF * this.slopeF + this.slopeL * this.slopeL);
+    const v2 = vx * vx + vy * vy;
+    const gNF = Math.max(0, G * cosSlope + v2 * ((W[0].vcurv + W[1].vcurv) / 2 + this.vcurvBank));
+    const gNR = Math.max(0, G * cosSlope + v2 * ((W[2].vcurv + W[3].vcurv) / 2 + this.vcurvBank));
     const ax = this.longAccel, ay = this.latAccel;
     const longT = (m * ax * P.cgHeight) / L; // + = onto the rear
     const latT = (m * ay * P.cgHeight) / (2 * D.track); // + = onto the right
-    const front = (m * gN * B_REAR) / L - longT; // mechanical; aero added per side below
-    const rear = (m * gN * A_FRONT) / L + aeroR + longT;
+    const front = (m * gNF * B_REAR) / L - longT; // mechanical; aero added per side below
+    const rear = (m * gNR * A_FRONT) / L + aeroR + longT;
     const latF = latT * P.rollStiffFront, latR = latT * (1 - P.rollStiffFront);
     const loads = [front / 2 + aeroFL - latF, front / 2 + aeroFR + latF, rear / 2 - latR, rear / 2 + latR];
 
     // per-wheel load and grip; also what each tyre can take longitudinally,
     // given the cornering force it is already making (friction ellipse)
-    const W = this.wheels;
     for (let i = 0; i < 4; i++) {
       const w = W[i];
       const S = w.surface;
@@ -708,8 +744,8 @@ export class CarPhysics {
     }
     const lsd = P.lsdLock * (W[2].omega - W[3].omega);
 
-    // gravity along the slope
-    let FX = -drag - m * G * this.gradeF, FY = -m * G * this.gradeL, MZ = 0;
+    // gravity along the road's slope (its sine: the slope's tangent overstated it, by 1.5% at 17%)
+    let FX = -drag - m * G * this.slopeF * cosSlope, FY = -m * G * this.slopeL * cosSlope, MZ = 0;
     let spin = 0;
     for (let i = 0; i < 4; i++) {
       const w = W[i];
@@ -841,22 +877,66 @@ export class CarPhysics {
     this.lateral = q.lateral;
   }
 
-  /** Road height and slope under the car, along the track and across any banking. */
+  /**
+   * The road's slope under the car (along the track and across any banking: what gravity
+   * pulls along), and the plane the car sits on: the least-squares plane through the ground
+   * under its four wheels (classifyWheels), which takes in kerbs and a change of grade or
+   * banking within the wheelbase.
+   */
   sampleSlope() {
     const T = this.track;
     const s = this.trackS;
-    this.height = T.heightAt(s, this.lateral);
     const grade = T.gradeAt(s), bank = T.bankAt(s, this.lateral);
     const i = this.trackIndex;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     // the slope: along the track tangent, plus the banking across it; onto the car's axes
     const gx = grade * T.tx[i] + bank * T.leftX(i), gz = grade * T.tz[i] + bank * T.leftZ(i);
-    this.gradeF = sin * gx + cos * gz;
-    this.gradeL = cos * gx - sin * gz;
+    this.slopeF = sin * gx + cos * gz;
+    this.slopeL = cos * gx - sin * gz;
     // a banked turn presses the car into the road: v² k sin(bank) of extra load, like a dip
-    // (the down-slope pull of gradeL supplies the rest of what makes banking fast)
+    // (the down-slope pull of slopeL supplies the rest of what makes banking fast)
     const k = T.curvature[i];
-    this.vcurv = T.vcurvAt(s) + (-Math.sign(bank * k) * Math.abs(bank * k)) / Math.hypot(1, bank);
+    this.vcurvBank = (-Math.sign(bank * k) * Math.abs(bank * k)) / Math.hypot(1, bank);
+    this.vcurv = T.vcurvAt(s) + this.vcurvBank;
+    // the plane z = height + gradeF·x + gradeL·y through the four contact points (x forward, y
+    // left, from the CoG): the wheels sit symmetrically either side, so roll and the
+    // height/pitch pair separate
+    const W = this.wheels;
+    let sx = 0, sxx = 0, sz = 0, sxz = 0, syy = 0, syz = 0;
+    for (const w of W) {
+      sx += w.x; sxx += w.x * w.x; sz += w.ground; sxz += w.x * w.ground;
+      syy += w.y * w.y; syz += w.y * w.ground;
+    }
+    const det = 4 * sxx - sx * sx;
+    this.gradeF = (4 * sxz - sx * sz) / det;
+    this.height = (sz - this.gradeF * sx) / 4;
+    this.gradeL = syz / syy;
+  }
+
+  /**
+   * The ground under one wheel (world position wx, wz; nearest centreline sample i at lateral
+   * offset lat, lap distance s): the road's height there, a kerb's profile on top (KERB), and
+   * the road's vertical curvature.
+   */
+  groundUnder(w, i, lat, s, surface) {
+    const T = this.track;
+    let h = T.heightAt(s, lat);
+    const off = Math.abs(lat), left = lat > 0;
+    if (surface === 'kerb') {
+      const into = off - T.hw;
+      h += KERB.height * Math.min(1, Math.max(0, into / KERB.rise))
+        + KERB.ridge * 0.5 * (1 - Math.cos((s / SURFACES.kerb.bumpWavelength) * Math.PI * 2));
+    }
+    // a sausage kerb: lifted onto the highest part of the hump under the tread
+    if ((left ? T.sausageL : T.sausageR)?.[i]) {
+      const half = SAUSAGE.width / 2, d = Math.abs(off - (T.sausageLat + half)) - KERB.tyreHalf;
+      if (d < half) {
+        const u = Math.max(0, d) / half;
+        h += KERB.base + SAUSAGE.height * Math.cos((u * Math.PI) / 2) ** 2;
+      }
+    }
+    w.ground = h;
+    w.vcurv = T.vcurvAt(s);
   }
 
   /** Which surface each tyre's contact patch is on. */
@@ -881,6 +961,9 @@ export class CarPhysics {
       }
       w.surface = SURFACES[s];
       counts[s]++;
+      // the ground under it: at its own distance along the lap (from sample i0, which the
+      // CoG is nearest: the wheels' own nearest samples can lie either side of the start line)
+      this.groundUnder(w, i, lat, i0 * T.ds + along, s);
     }
     // the car's overall surface: whatever most wheels are on, the worse one on a tie
     this.surface = counts.gravel >= 2 ? 'gravel' : counts.grass + counts.gravel >= 2 ? 'grass'

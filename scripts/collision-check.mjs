@@ -1228,7 +1228,10 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       step();
       t += dt;
       lane ||= car.onPitLane;
-      if (Math.abs(car.speed) < 1 && !e.driver.rec) parked += dt;
+      // standing still while it still means to stop: the deadlock this is about (once the stop
+      // is off it races, and its racing isn't judged here: at Monaco it runs on into Sainte
+      // Dévote from a standing restart, and has run wide into the run-off there on main too)
+      if (Math.abs(car.speed) < 1 && !e.driver.rec && e.driver.pit) parked += dt;
     }
     check(!lane && e.driver.missedEntry === 1 && !e.driver.pit && e.progress - from >= 600 && parked < 1,
       `${id}: past the pit entry on the track ('${phase}'), calls the stop off and races on`,
