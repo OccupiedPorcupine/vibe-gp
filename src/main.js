@@ -1,11 +1,11 @@
 import * as THREE from 'three/webgpu';
 import { Track } from './track.js';
 import { TRACKS } from './tracks/index.js';
-import { Car, MIRROR_LAYER, PARKED } from './car.js';
+import { Car, MIRROR_LAYER, SHADOW_LAYER, PARKED, setLodScale } from './car.js';
 import { CarPhysics } from './physics.js';
 import { Input } from './input.js';
 import { bindTouch } from './touch.js';
-import { MOBILE, TOUCH, GRAPHICS, AdaptiveResolution } from './quality.js';
+import { MOBILE, TOUCH, GRAPHICS, QualityGovernor } from './quality.js';
 import { CameraRig } from './camera.js';
 import { LapTimer, StartLights, formatTime } from './race.js';
 import { Hud, MAP_MODES } from './hud.js';
@@ -29,6 +29,7 @@ import { IncidentMonitor } from './incidents.js';
 import { Director } from './director.js';
 import { stepDebris } from './debris.js';
 import { PauseMenu } from './pause.js';
+import { createPerf } from './perf.js';
 
 const SUN_DIR = [0.45, 0.8, 0.35];
 // Night races: the key light is the floodlights, nearly overhead (short shadows under the
@@ -88,17 +89,27 @@ function saveBest(id, t) {
 async function start() {
   const renderer = new THREE.WebGPURenderer({ antialias: true });
   // Graphics (Settings): High draws at the screen's resolution (up to 2x); Auto does too but
-  // steps the resolution down while the frame rate is low; Low starts at 1x and adapts as well
+  // steps quality down while frames stutter (the governor below); Low starts at 1x and its
+  // lighter profile, and steps down as well
   const maxRatio = Math.min(devicePixelRatio, GRAPHICS === 'low' ? 1 : 2);
+  const minRatio = Math.min(maxRatio, GRAPHICS === 'low' ? 0.5 : 0.6);
   renderer.setPixelRatio(maxRatio);
   renderer.setSize(innerWidth, innerHeight);
-  const adaptive = GRAPHICS === 'high' ? null : new AdaptiveResolution(renderer, maxRatio, GRAPHICS === 'low' ? 0.5 : 0.6);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
   document.getElementById('app').appendChild(renderer.domElement);
   await renderer.init();
+
+  // ?perf=1: frame / render-call / draw-call overlay and window.__perfReport (src/perf.js)
+  // (the governor is declared below; this only runs once frames are drawn)
+  const perf = createPerf(renderer, {
+    quality: () => {
+      const st = quality?.status;
+      return st ? `${GRAPHICS} step ${st.level}${st.bottom ? ' (lowest)' : ''}${st.rungs.length ? `: ${st.rungs.at(-1)}` : ''}` : GRAPHICS;
+    },
+  });
 
   const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (fallback)';
   document.getElementById('backend').textContent = backend;
@@ -143,12 +154,41 @@ async function start() {
 
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
   sun.castShadow = true;
-  sun.shadow.mapSize.setScalar(MOBILE ? 1024 : 2048);
+  const SHADOW_SIZE = MOBILE ? 1024 : 2048;
+  sun.shadow.mapSize.setScalar(SHADOW_SIZE);
   const sc = sun.shadow.camera;
   sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 300;
+  // the shadow pass draws the AI cars' low-poly stand-ins (car.js) as well as layer 0; with
+  // a layer of its own enabled it no longer copies the main camera's layers
+  sc.layers.enable(SHADOW_LAYER);
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
+
+  // ---- the quality governor (Graphics on Auto or Low; quality.js): when frames stutter it
+  // steps down this ladder, cheapest visible change first, and never back up until the next
+  // track is loaded. Every rung is a setting the shaders don't depend on: nothing recompiles.
+  // (Turning shadows off would recompile every lit material, so it isn't a rung.)
+  let mirrorEvery = 1; // frames per mirror redraw (the two mirrors take turns)
+  let mirrorsOn = true;
+  let previewEvery = 1; // frames per redraw of the incident monitor and director mode's tiles
+  const ratio = (k) => () => renderer.setPixelRatio(Math.max(minRatio, maxRatio * k));
+  const quality = GRAPHICS === 'high' ? null : new QualityGovernor([
+    // a mirror redraw is the whole scene again (135-175 draws); at half rate it's hard to see
+    { name: 'mirrors at half rate', available: () => !MOBILE, apply: () => (mirrorEvery = 2), undo: () => (mirrorEvery = 1) },
+    { name: 'resolution 85%', available: () => maxRatio * 0.85 > minRatio, apply: ratio(0.85), undo: ratio(1) },
+    { name: 'shadow map 1024', available: () => SHADOW_SIZE > 1024, apply: () => sun.shadow.mapSize.setScalar(1024), undo: () => sun.shadow.mapSize.setScalar(SHADOW_SIZE) },
+    { name: 'resolution 70%', available: () => maxRatio * 0.7 > minRatio, apply: ratio(0.7), undo: ratio(0.85) },
+    { name: 'mirrors off', available: () => !MOBILE, apply: () => { mirrorsOn = false; car.clearMirrors(renderer); }, undo: () => (mirrorsOn = true) },
+    { name: 'monitors at half rate', apply: () => (previewEvery = 2), undo: () => (previewEvery = 1) },
+    { name: 'nearer detail cut-offs', apply: () => setLodScale(0.6), undo: () => setLodScale(1) },
+  ], {
+    onStep: (rung, note) => {
+      if (import.meta.env.DEV) console.info(`quality: ${rung.name}`);
+      if (note) timer.flash = { text: 'GRAPHICS SCALED DOWN', until: timer.time + 2 };
+    },
+  });
+  let frameNo = 0, previewTurn = 0, previewDt = 0;
   let keyDir = SUN_DIR;
   // point lights at the floodlight towers nearest the camera (night races only)
   const floods = new FloodlightPool();
@@ -440,6 +480,7 @@ async function start() {
       if (mc) dist = Math.min(dist, Math.hypot(p.position.x - mc.position.x, p.position.z - mc.position.z));
       for (const v of director.viewpoints ?? []) if (v !== p.position) dist = Math.min(dist, Math.hypot(p.position.x - v.x, p.position.z - v.z));
       c.setLod(dist);
+      c.setFullShadow(e === watching); // the car being watched casts its real shadow
       c.update(p, dt, out?.lift ?? 0);
       c.setWing(p.damage, 'car', p);
       c.setDamage(p.damage, p, dt);
@@ -528,7 +569,9 @@ async function start() {
   async function loadTrack(def) {
     const token = ++loadToken;
     compiling = true;
+    quality?.reset(); // a new session: back to the player's settings
     loading.show(def.name);
+    perf?.trackLoading();
     await nextFrame();
     setPaused(false);
     if (track) {
@@ -591,6 +634,7 @@ async function start() {
     if (token !== loadToken) return;
     loading.progress(1);
     loading.hide();
+    perf?.trackLoaded();
   }
 
   function resetCar() {
@@ -700,6 +744,7 @@ async function start() {
     const now = performance.now();
     const dt = Math.min((now - last) / 1000, 0.1);
     last = now;
+    perf?.frame(now, !!track && !compiling && !menu.visible && !paused);
     if (compiling || upright.matches) return; // loading behind the loading screen, or paused
     // Settings open: Esc closes it, and the keys don't reach the menus underneath
     const inSettings = settings.open;
@@ -840,7 +885,7 @@ async function start() {
     hud.updateRace(now / 1000);
     sound.update(viewed, { camera, mode: camMode, racing: !menu.visible && !paused });
     if (import.meta.env.DEV) {
-      window.__game = { shapes, rig, freecam, monitor, race, physics, timer, startLights, track, pitStop, crews, loadTrack, TRACKS, menu, car, setTeam, TEAMS, scene, sun, floods, renderer, sound };
+      window.__game = { quality, shapes, rig, freecam, monitor, race, physics, timer, startLights, track, pitStop, crews, loadTrack, TRACKS, menu, car, setTeam, TEAMS, scene, sun, floods, renderer, sound };
       // automated screenshots can pin the camera: window.__fixedCam = { x, y, z, tx, ty, tz }
       const fc = window.__fixedCam;
       if (fc) {
@@ -852,17 +897,21 @@ async function start() {
     // map), then the view
     if (menu.visible && director.on) director.toggle(false);
     director.update(race, now / 1000, watching ?? race?.player, freecam.active ? 'free cam' : rig.mode);
-    if (monitor.shown || director.on) {
+    frameNo++;
+    previewDt = monitor.shown || director.on ? previewDt + (paused || menu.visible ? 0 : dt) : 0;
+    if ((monitor.shown || director.on) && ++previewTurn >= previewEvery) {
+      previewTurn = 0;
       sun.shadow.autoUpdate = false;
-      monitor.render(renderer, scene, race ? race.entries.map(carOf) : [car], paused || menu.visible ? 0 : dt);
+      monitor.render(renderer, scene, race ? race.entries.map(carOf) : [car], previewDt);
       director.render(renderer, scene, carOf);
       sun.shadow.autoUpdate = true;
+      previewDt = 0;
     }
-    adaptive?.update(paused || menu.visible ? 0 : dt);
+    quality?.update(dt, paused || menu.visible || compiling || document.hidden);
     renderer.render(scene, camera);
     // mirrors show up next frame; skip them when the view is too far away to see them.
     // The shadow map was just drawn for this frame, so reuse it instead of redrawing per mirror.
-    if (!MOBILE && camera.position.distanceTo(car.group.position) < 40) {
+    if (!MOBILE && mirrorsOn && frameNo % mirrorEvery === 0 && camera.position.distanceTo(car.group.position) < 40) {
       sun.shadow.autoUpdate = false;
       car.renderMirrors(renderer, scene);
       sun.shadow.autoUpdate = true;
