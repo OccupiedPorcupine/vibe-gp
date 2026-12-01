@@ -1329,13 +1329,6 @@ export class Entry {
   }
 }
 
-/** Pace ladder: the 2025 constructors' order (TEAMS order), quickest first. */
-/**
- * Difficulty levels: the leading team's share of the learned speed profile, how much each
- * team down the 2025 constructors' order gives away, and the range of reaction times at
- * the start. The profile itself is near the car's limit (scripts/ai-learn.mjs learns it at
- * 1.02 of it, so even Expert keeps a little margin in traffic).
- */
 /**
  * Laps for the race-length setting: on a long lap (over 10 km: the Nordschleife's 25 km) it
  * counts laps of a ~5 km circuit, so a race is about as long as elsewhere (3 or 5 -> 1 lap,
@@ -1345,6 +1338,13 @@ export function raceLaps(laps, lapLength) {
   return lapLength > 10000 ? Math.max(1, Math.round((laps * 5000) / lapLength)) : laps;
 }
 
+/** Pace ladder: the 2025 constructors' order (TEAMS order), quickest first. */
+/**
+ * Difficulty levels: the leading team's share of the learned speed profile, how much each
+ * team down the 2025 constructors' order gives away, and the range of reaction times at
+ * the start. The profile itself is near the car's limit (scripts/ai-learn.mjs learns it at
+ * 1.02 of it, so even Expert keeps a little margin in traffic).
+ */
 export const LEVELS = {
   easy: { top: 0.86, spread: 0.005, reaction: [0.3, 0.6] },
   normal: { top: 0.885, spread: 0.005, reaction: [0.2, 0.45] },

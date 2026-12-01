@@ -427,8 +427,37 @@ export const CIRCUITS = {
     kerb: [RED, WHITE],
     scenery: { trees: 0.5, conifer: 0.7 },
     // ~290-300 m (German Wikipedia; nuerburgring.de: ~300 m, lowest 320 m at Breidscheid), highest at
-    // the start and Hohe Acht. Provisional profile, compared with that figure but not scaled (#41
-    // regenerates every track with a curvature-capped method; the crests go in as features then)
-    elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, checkRange: 295 },
+    // the start and Hohe Acht; compared with that figure, not scaled to it. Steepest climb 17-18%
+    // (Karussell to Hohe Acht: the capped profile has 17.6% there), steepest drop ~11% (quoted for
+    // the Fuchsröhre). Features, lap metres:
+    //  - Quiddelbacher Höhe: the blind brow before Flugplatz, ~420 m radius in the DEM itself; the
+    //    1500 m cap alone left the profile up to 10 m under the data over 600 m. Made a 500 m crest.
+    //  - Flugplatz: the brow at the top of the climb (+8% to -13% in the data). GT3 cars fly there
+    //    at ~220-240 km/h, so a ~400 m vertical radius: the weight lifts off from ~230 km/h (the
+    //    game's downforce keeps the car on the road; it goes light).
+    //  - Pflanzgarten: the compression at the foot of the drop, then the jump over the brow after it.
+    //  - Wehrseifen: the DEM has the drop into Wehrseifen at -17% (-21% unsmoothed), steeper than the
+    //    circuit's published steepest (11%): spread out to that over the same 650 m. (Its window ends
+    //    where the data has eased: ending it on the steep part left the cap 17 m off the data after it.)
+    //  - The Sprunghügel (Pflanzgarten 2, ~19 760): the DEM has only a soft brow there (-1% to -6%,
+    //    R ~900 m); made a 500 m crest, so cars go light over it. Not sharper: it sits in a ~220 m
+    //    bend, where a car that flew would leave the road.
+    //  - Brünnchen is a dip in the data (-6% to +6%), which the cap already rounds; there's no
+    //    documented figure to shape it to, so it's left as the data has it.
+    elevation: {
+      dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, checkRange: 295,
+      // a little under the default cap (1/1500): the fit on this long lap lands a hair past it otherwise
+      maxCurv: 1 / 1550,
+      features: [
+        { name: 'Quiddelbacher Höhe', from: 6250, to: 6540, crest: { at: 6405, radius: 500 } },
+        { name: 'Flugplatz', from: 6560, to: 6990, crest: { at: 6790, radius: 400 } },
+        { name: 'Wehrseifen', from: 10550, to: 11200, peakGrade: 0.11 },
+        { name: 'Pflanzgarten (compression)', from: 19120, to: 19455, dip: { at: 19275, radius: 500 } },
+        // the jump's window starts after the fast right-hander before it (19 380-19 450), so the car
+        // isn't going light in that corner
+        { name: 'Pflanzgarten (jump)', from: 19460, to: 19640, crest: { at: 19575, radius: 350 } },
+        { name: 'Sprunghügel', from: 19650, to: 19900, crest: { at: 19760, radius: 500 } },
+      ],
+    },
   },
 };
