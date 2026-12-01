@@ -134,6 +134,8 @@ The HUD shows your position and laps, and a timing tower with gaps to the leader
 
 `node scripts/ai-check.mjs <track> [laps] [opponents] [level]` runs a whole race headless (every car AI-driven) and prints the result, each car's style and tyres (every stint's compound and the lap it pitted on), best laps, wall contacts, time off track, respawns, mistakes and car-to-car contacts (`NORESETS=1` for no-resets mode, `SEED=<n>` for another deal of styles and tyres, `CHAOS=0..1` for the chaos setting).
 
+`node scripts/physics-report.mjs [--track <id>[,<id>...]] [--seeds <n>] [--json <file>] [--no-bench]` measures the car, to compare before and after a physics change: 0–100/200/300 km/h, top speed and 200–0/300–0 km/h braking on a flat strip, peak lateral g near 100, 200 and 300 km/h on flat skidpads, and per circuit the expert AI's best of 2 laps alone on track (median of a few seeds) next to a real pole lap, with speeds at named points. Each lap is run again with the slopes switched off (`gradeAt` and `vcurvAt` stubbed to 0) to show what the elevation does. It ends with the physics + AI cost per step for 11 cars. Deterministic apart from that timing; about a minute for every circuit.
+
 ## Damage
 
 Hitting a wall can damage every part of the car except the survival cell (monocoque and halo) (`src/damage.js`). Switch damage off and on in Settings; switching it off also repairs the car.
