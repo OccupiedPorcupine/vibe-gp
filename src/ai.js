@@ -20,7 +20,7 @@
 //   rejoins. A badly damaged front wing brings it in for a new one too.
 // - Race: the whole field (player + AI): grid, progress along the lap, positions, laps and
 //   the chequered flag.
-import { CarPhysics, PARAMS } from './physics.js';
+import { CarPhysics, PARAMS, raceFuel } from './physics.js';
 import { TYRE, COMPOUNDS, COMPOUND_LIST, tempGrip, wearGrip } from './tyres.js';
 import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
 import { PitStop } from './pitStop.js';
@@ -1290,9 +1290,10 @@ export function putBack(car, line, field = [], entry = null) {
   }
   const pose = P.poseAt(s, line ? line.latAt(s) : 0);
   entry?.respawned(s); // before the reset, which forgets where the car was
-  const keep = { compound: car.compound, wear: car.wheels.map((w) => w.wear) };
+  const keep = { compound: car.compound, wear: car.wheels.map((w) => w.wear), fuel: car.fuel };
   car.reset(pose);
-  car.compound = keep.compound; // and the same tyres, as worn as they were
+  car.compound = keep.compound; // and the same tyres, as worn as they were, and the fuel left
+  car.setFuel(keep.fuel);
   car.wheels.forEach((w, i) => (w.wear = keep.wear[i]));
   return s;
 }
@@ -1373,6 +1374,9 @@ export class Race {
     const raceKm = (laps * path.length) / 1000;
     this.wearScale = Math.min(8, Math.max(0.5, TYRE.cliff[0] / (COMPOUNDS.medium.wear * PIT_SCRUB * MEDIUM_LIFE * raceKm)));
     playerPhysics.wearScale = this.wearScale;
+    // fuel for the race distance: a GP's load, burnt over it (see FUEL in physics.js)
+    this.fuel = raceFuel(raceKm);
+    Object.assign(playerPhysics, this.fuel);
     this.time = 0;
     this.sinceGreen = 0;
     const rivals = teams.filter((t) => t.id !== playerTeam.id).slice(0, opponents);
@@ -1405,6 +1409,7 @@ export class Race {
       e.style = STYLES[deck[k - 1] ?? 'balanced'];
       physics.compound = pickTyre(e.style.tyres); // kept through resets and respawns
       physics.wearScale = this.wearScale;
+      Object.assign(physics, this.fuel);
       e.pitStop = new PitStop();
       e.pitStop.setBox(path.pit, teams.findIndex((t) => t.id === team.id)); // the team's own box
       e.retire = () => {

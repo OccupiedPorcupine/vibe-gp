@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Track } from './track.js';
 import { TRACKS } from './tracks/index.js';
 import { Car, MIRROR_LAYER, PARKED } from './car.js';
-import { CarPhysics } from './physics.js';
+import { CarPhysics, FUEL } from './physics.js';
 import { Input } from './input.js';
 import { bindTouch } from './touch.js';
 import { MOBILE, TOUCH, GRAPHICS, AdaptiveResolution } from './quality.js';
@@ -411,6 +411,7 @@ async function start() {
       };
     }
     physics.wearScale = race?.wearScale ?? 1; // tyre wear for the race distance; normal alone
+    Object.assign(physics, race?.fuel ?? { startFuel: FUEL.ref, fuelScale: 0 }); // fuel for it; alone, none burnt
     hud.setRace(race);
   }
 

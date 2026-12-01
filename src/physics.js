@@ -37,7 +37,8 @@ const G = 9.81;
 const RHO = 1.225; // air density, kg/m^3
 
 export const PARAMS = {
-  mass: 850, // kg: 798 kg minimum incl. driver + ~50 kg fuel
+  mass: 850, // kg: the mass the handling is tuned at: dryMass + FUEL.ref (the car's own: CarPhysics.mass)
+  dryMass: 800, // kg: the minimum, incl. driver
   yawInertia: 1300, // kg·m^2
   pitchInertia: 1200, // kg·m^2 (in the air: pivots and landings)
   rollInertia: 250, // kg·m^2
@@ -218,6 +219,32 @@ export function engineTorque(rpm) {
   return (enginePower(rpm) * cut) / (Math.max(rpm, 1000) * (Math.PI / 30));
 }
 
+// Fuel (#70): the car burns what the engine's fuel flow says (ENGINE: 100 kg/h at full throttle
+// from 10,500 rpm, less below), and gets lighter and quicker. A race compresses a Grand Prix's
+// fuel into its distance, as wear (wearScale) does a set of tyres': it starts with `race` kg and
+// burns it at fuelScale times the real rate, so it finishes near `min` (the FIA's sample).
+// No refuelling at pit stops. Driving alone the car keeps `ref` kg, unburnt: the load the
+// handling (PARAMS.mass) is tuned at. The fuel sits in a cell at the centre of gravity, so it
+// adds little yaw inertia.
+export const FUEL = {
+  ref: 50, // kg
+  race: 100, // kg at a race's start (a GP allows 110 kg: https://en.wikipedia.org/wiki/Formula_One_engines; teams start a little under)
+  min: 1, // kg: the car never burns below this
+  perKm: 0.41, // kg per km an AI car burns racing at the real rate (measured: 0.39 Spa to 0.49 Monaco)
+  maxScale: 25, // at most this many times the real rate (a very short race starts lighter)
+  inertia: 0.074, // kg·m² of yaw inertia per kg (a cell about 0.5 m long and 0.8 m wide)
+};
+
+/** Fuel flow at full throttle (kg/s) at `rpm`: the rules' limit (see ENGINE). */
+export const fuelFlow = (rpm) => Math.min(100, 0.009 * rpm + 5.5) / 3600;
+
+/** Starting fuel and burn rate for a race of `raceKm`: { startFuel, fuelScale }. */
+export function raceFuel(raceKm) {
+  const real = FUEL.perKm * Math.max(raceKm, 0.1); // kg the race would burn at the real rate
+  const startFuel = Math.min(FUEL.race, FUEL.min + real * FUEL.maxScale);
+  return { startFuel, fuelScale: (startFuel - FUEL.min) / real };
+}
+
 export class CarPhysics {
   /** track: a TrackPath (centreline, kerbs, wall offsets). */
   constructor(track, pose) {
@@ -310,9 +337,20 @@ export class CarPhysics {
     }));
     this.compound ??= COMPOUNDS.medium; // a reset keeps the compound, on a fresh set
     this.wearScale ??= 1; // tyre wear rate multiplier (a race sets it from the race distance)
+    this.startFuel ??= FUEL.ref; // kg after a reset (a race sets it, and fuelScale, from its distance)
+    this.fuelScale ??= 0; // fuel burn rate multiplier: 0 = none (alone)
+    this.setFuel(this.startFuel);
     this.damage ??= new CarDamage();
     this.damage.reset(); // a reset is a fresh car
     this.damageOn ??= true; // tools (track-check's autopilot) can turn damage off
+  }
+
+  /** Fuel load in kg: the car's mass and yaw inertia follow it. */
+  setFuel(kg) {
+    const P = PARAMS;
+    this.fuel = kg;
+    this.mass = P.dryMass + kg;
+    this.yawInertia = P.yawInertia + (kg - FUEL.ref) * FUEL.inertia;
   }
 
   /** A fresh set of `compound` tyres, warm from the blankets (pit stop). */
@@ -408,6 +446,9 @@ export class CarPhysics {
 
     this.collideWalls(yaw0);
     this.updateTyreState(dt);
+    if (this.fuelScale > 0 && this.throttle > 0 && this.fuel > FUEL.min) {
+      this.setFuel(Math.max(FUEL.min, this.fuel - this.throttle * fuelFlow(this.revs) * this.fuelScale * dt));
+    }
 
     // --- derived values for HUD / visuals ---
     const f = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) };
@@ -718,7 +759,7 @@ export class CarPhysics {
 
   substep(h) {
     const P = PARAMS;
-    const m = P.mass;
+    const m = this.mass;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     // car frame: f = forward, l = left
     const vx = this.vel.x * sin + this.vel.z * cos;
@@ -890,7 +931,7 @@ export class CarPhysics {
     const ex = FX / m, ey = FY / m;
     this.vel.x += (sin * ex + cos * ey) * h;
     this.vel.z += (cos * ex - sin * ey) * h;
-    this.yawRate += (MZ / P.yawInertia) * h;
+    this.yawRate += (MZ / this.yawInertia) * h;
     this.yaw += this.yawRate * h;
     this.position.x += this.vel.x * h;
     this.position.z += this.vel.z * h;
@@ -1115,7 +1156,7 @@ export class CarPhysics {
       this.impactSide = nx * Math.cos(this.yaw) - nz * Math.sin(this.yaw);
     }
     this.yawRate *= 1 - (1 - WALL.damp) * Math.min(1, close / WALL.dampSpeed); // a hard hit kills most of the rotation
-    const im = 1 / P.mass, ii = WALL.spin / P.yawInertia;
+    const im = 1 / this.mass, ii = WALL.spin / this.yawInertia;
     const apply = (dx, dz, j) => {
       this.vel.x += dx * j * im;
       this.vel.z += dz * j * im;
