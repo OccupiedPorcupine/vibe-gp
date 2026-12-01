@@ -25,7 +25,7 @@
 //    caps and the learned profile in src/tracks/aipace.js) is the same in both, so this
 //    measures what the slopes do to the car, not to the AI's plan.
 //  - Step cost: physics + AI for 11 cars (Suzuka, expert) over 60 s of racing, per 120 Hz step,
-//    mean and p99. Machine dependent: compare runs on the same machine.
+//    mean and p99, the quickest of 3 runs. Machine dependent: compare runs on the same machine.
 //
 // --json <file> writes everything as JSON too. Nothing is fetched at runtime.
 import { writeFileSync } from 'node:fs';
@@ -150,7 +150,11 @@ const median = (xs) => {
   return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
 };
 const fmt = (x, d = 1) => (x === null || x === undefined || !Number.isFinite(x) ? '--' : x.toFixed(d));
-const signed = (x, d = 2) => (x === null || !Number.isFinite(x) ? '--' : `${x >= 0 ? '+' : ''}${x.toFixed(d)}`);
+const signed = (x, d = 2) => {
+  if (x === null || !Number.isFinite(x)) return '--';
+  const t = x.toFixed(d);
+  return +t === 0 ? (0).toFixed(d) : `${x > 0 ? '+' : ''}${t}`;
+};
 const out = { meta: {}, straight: {}, skidpad: [], tracks: [], bench: null };
 const tStart = performance.now();
 
@@ -508,9 +512,12 @@ if (defs.length) {
 }
 
 if (opt.bench) {
-  out.bench = bench();
+  // wall-clock time is at the mercy of whatever else the machine is doing: the quickest of 3
+  const runs = [bench(), bench(), bench()];
+  out.bench = runs.reduce((a, b) => (b.mean < a.mean ? b : a));
+  out.bench.runs = runs.map((r) => ({ mean: r.mean, p99: r.p99 }));
   const b = out.bench;
-  console.log(`\n### Step cost (Suzuka, ${b.cars} cars, expert, 60 s of racing; wall-clock, machine dependent)\n`);
+  console.log(`\n### Step cost (Suzuka, ${b.cars} cars, expert, 60 s of racing; quickest of 3 runs; wall-clock, machine dependent)\n`);
   console.log(`physics + AI per 120 Hz step: mean ${b.mean.toFixed(3)} ms, p99 ${b.p99.toFixed(3)} ms, max ${b.max.toFixed(2)} ms (${b.steps} steps)`);
 }
 out.meta.seconds = (performance.now() - tStart) / 1000;
