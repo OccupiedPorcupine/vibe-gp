@@ -235,6 +235,40 @@ export const FUEL = {
   inertia: 0.074, // kg·m² of yaw inertia per kg (a cell about 0.5 m long and 0.8 m wide)
 };
 
+// Brake temperature (#70): one per axle (two carbon discs and their pads). Braking heats them
+// by the work the brakes do (torque × wheel speed); the airflow cools them, faster the faster
+// the car goes. Carbon grips poorly cold: below about 200 °C it hardly bites, and it works from
+// about 250 °C up to about 1,000 °C (Brembo, in https://www.motogp.com/en/news/2017/03/13/why-do-motogp-bikes-use-carbon-brakes/1020533
+// and https://the-race.com/promoted/how-brembo-tailors-brakes-for-all-11-f1-teams). So the brake
+// torque is scaled by brakeMu: coldMu at `cold` and below, rising to 1 at `window`, and fading
+// past `fade` to fadeMu at `hot`. The full pedal (maxBrakeForce) is more than the tyres can
+// take when the brakes are warm, so cool brakes only cost stopping power at high speed (or
+// when they are properly cold: the start, a long run on the straights).
+export const BRAKES = {
+  start: 150, // °C after a reset: warmed on the way to the grid, not yet in the window
+  capacity: [4200, 3600], // J/K: front, rear axle
+  coolBase: 0.004, // 1/s of the excess over ambient lost standing still ...
+  coolSpeed: 0.0009, // ... plus this per m/s of speed (about 13 s to shed two thirds at 300 km/h)
+  cold: 50, // °C
+  window: 250,
+  fade: 1000,
+  hot: 1300,
+  coldMu: 0.4,
+  fadeMu: 0.5,
+};
+
+/** Brake friction (share of the warm brakes') at temperature `t` (°C). */
+export function brakeMu(t) {
+  const B = BRAKES;
+  if (t < B.window) {
+    const u = clamp((t - B.cold) / (B.window - B.cold), 0, 1);
+    return B.coldMu + (1 - B.coldMu) * u * u * (3 - 2 * u);
+  }
+  if (t <= B.fade) return 1;
+  const u = clamp((t - B.fade) / (B.hot - B.fade), 0, 1);
+  return 1 - (1 - B.fadeMu) * u * u * (3 - 2 * u);
+}
+
 /** Fuel flow at full throttle (kg/s) at `rpm`: the rules' limit (see ENGINE). */
 export const fuelFlow = (rpm) => Math.min(100, 0.009 * rpm + 5.5) / 3600;
 
@@ -340,6 +374,9 @@ export class CarPhysics {
     this.startFuel ??= FUEL.ref; // kg after a reset (a race sets it, and fuelScale, from its distance)
     this.fuelScale ??= 0; // fuel burn rate multiplier: 0 = none (alone)
     this.setFuel(this.startFuel);
+    this.brakeTemp = [BRAKES.start, BRAKES.start]; // °C: front, rear axle
+    this.brakeMu = this.brakeTemp.map(brakeMu);
+    this.brakeHeat = [0, 0]; // J put in since the last step
     this.damage ??= new CarDamage();
     this.damage.reset(); // a reset is a fresh car
     this.damageOn ??= true; // tools (track-check's autopilot) can turn damage off
@@ -446,6 +483,7 @@ export class CarPhysics {
 
     this.collideWalls(yaw0);
     this.updateTyreState(dt);
+    this.updateBrakes(dt);
     if (this.fuelScale > 0 && this.throttle > 0 && this.fuel > FUEL.min) {
       this.setFuel(Math.max(FUEL.min, this.fuel - this.throttle * fuelFlow(this.revs) * this.fuelScale * dt));
     }
@@ -861,7 +899,8 @@ export class CarPhysics {
       let tDrive = 0;
       if (!w.front) tDrive = axleTorque / 2 + (i === 2 ? -lsd : lsd);
       const brakeShare = w.front ? P.brakeBias : 1 - P.brakeBias;
-      let tBrake = (brakeForce * brakeShare * w.r) / 2;
+      const axle = w.front ? 0 : 1;
+      let tBrake = (brakeForce * brakeShare * w.r * this.brakeMu[axle]) / 2;
       // anti-lock brakes: cap pressure at what this tyre can take,
       // keeping some grip in reserve for cornering while the driver steers
       if (this.abs && tBrake > 0) {
@@ -896,6 +935,7 @@ export class CarPhysics {
           this.absActive = true;
         }
       }
+      this.brakeHeat[axle] += tBrake * 0.5 * (Math.abs(w.omega) + Math.abs(om)) * h; // the brakes' work
       w.omega = om;
 
       // final tyre forces at the new wheel speed
@@ -1064,6 +1104,18 @@ export class CarPhysics {
     // the car's overall surface: whatever most wheels are on, the worse one on a tie
     this.surface = counts.gravel >= 2 ? 'gravel' : counts.grass + counts.gravel >= 2 ? 'grass'
       : counts.sausage >= 1 ? 'sausage' : counts.runoff >= 2 ? 'runoff' : counts.kerb >= 2 ? 'kerb' : 'asphalt';
+  }
+
+  /** Brake temperatures: heated by the brakes' work, cooled by the airflow (see BRAKES). */
+  updateBrakes(dt) {
+    const B = BRAKES;
+    const cool = (B.coolBase + B.coolSpeed * Math.abs(this.speed)) * dt;
+    for (let a = 0; a < 2; a++) {
+      const t = this.brakeTemp[a] + this.brakeHeat[a] / B.capacity[a];
+      this.brakeTemp[a] = t - (t - TYRE.tAmbient) * Math.min(1, cool);
+      this.brakeMu[a] = brakeMu(this.brakeTemp[a]);
+      this.brakeHeat[a] = 0;
+    }
   }
 
   /** Tread temperature and grass contamination, per wheel. */
