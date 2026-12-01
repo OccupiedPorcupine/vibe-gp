@@ -47,9 +47,9 @@ export const PARAMS = {
   CdA: 1.27, // drag coefficient × area, m^2
   aeroBalance: 0.45, // share of downforce on the front axle
   rearGrip: 1.05, // rear tyres are wider (405 mm vs 305 mm front): more grip, a stable rear
-  power: 735000, // W: ICE + ERS
+  // the power unit and gearbox: ENGINE below
   drivetrainEff: 0.92,
-  maxAxleTorque: 4700, // N·m at the rear axle (first-gear torque limit)
+  maxAxleTorque: 4700, // N·m at the rear axle: the engine map's torque limit (the low gears; see ENGINE)
   engineBrake: 250, // N·m at the axle with the throttle closed (incl. ERS harvest)
   lsdLock: 45, // N·m per rad/s of left/right wheel-speed difference
   maxBrakeForce: 80000, // N at full pedal (≈ 9.6 g; the tyres set the real limit)
@@ -169,7 +169,54 @@ export const WALL = {
 // tyre's own give smooths what reaches the car.
 export const KERB = { height: 0.02, rise: 0.2, ridge: 0.012, base: 0.02, tyreHalf: 0.17 };
 
-export const GEARS = [0, 23, 35, 46, 56, 65, 74, 83, 999]; // m/s upshift points per gear 1..8
+// The power unit and gearbox. Engine revs come from the rear wheels through the gear and the
+// final drive, and the engine's torque at those revs, times the overall ratio, drives the
+// rear axle (up to maxAxleTorque, the engine map's limit in the low gears, and what traction
+// control allows).
+// Power: a 2014-2025 hybrid V6. The ICE's fuel flow is capped at 100 kg/h from 10,500 rpm and
+// at 0.009·rpm + 5.5 kg/h below it, so its power climbs about with the revs to 10,500 and then
+// stays flat; the MGU-K adds 120 kW at any revs (FIA rules, as summarised at
+// https://en.wikipedia.org/wiki/Formula_One_engines: "(0.009 × rpm) + 5.5 up to 100 kg/h",
+// "120 kW"; ICE about 630 kW). Past peakEnd friction wins and the power falls off toward the
+// limiter. ICE + MGU-K = 735 kW, the power this car had as a flat figure before.
+// Gearbox: 8 speeds, seamless, automatic: up at `upshift` rpm, down as soon as the lower gear
+// would be under `downshift` (so the engine stays high in its band), at most one shift per
+// shiftTime. An upshift cuts the torque to shiftCut for cutTime (a seamless shift barely
+// interrupts the drive: the next gear engages as the last one lets go). Real ratios aren't
+// published; these give about 100 / 140 / 175 / 205 / 235 / 265 / 300 / 340 km/h at the
+// upshift, and the top speed (about 324 km/h, set by drag) at about 11,800 rpm in 8th, on the
+// power plateau. From a standstill the clutch slips: the engine runs between idle and
+// `launch` revs with the throttle until 1st gear catches up with it.
+export const ENGINE = {
+  icePower: 615000, // W from 10,500 rpm (the full fuel flow) to peakEnd
+  ersPower: 120000, // W: MGU-K
+  peakEnd: 12000, // rpm: the end of the power plateau
+  limiterPower: 0.93, // share of the ICE's power left at the limiter
+  idle: 5800, // rpm
+  launch: 9000, // rpm: the clutch slips at these revs on full throttle from a standstill
+  limiter: 13000, // rpm: no drive at all above it
+  upshift: 12300, // rpm
+  downshift: 11300, // rpm in the lower gear
+  ratios: [4.22, 3.01, 2.41, 2.03, 1.77, 1.57, 1.39, 1.23], // gearbox, 1st to 8th
+  finalDrive: 4.0,
+  shiftTime: 0.04, // s
+  cutTime: 0.025, // s
+  shiftCut: 0.6, // share of the drive torque during an upshift
+};
+
+/** Engine power (W) at `rpm`, full throttle (ICE + MGU-K). */
+export function enginePower(rpm) {
+  const E = ENGINE;
+  const fuel = Math.min(1, (0.009 * rpm + 5.5) / 100);
+  const over = Math.max(0, (rpm - E.peakEnd) / (E.limiter - E.peakEnd));
+  return E.icePower * fuel * (1 - (1 - E.limiterPower) * over * over) + E.ersPower;
+}
+
+/** Engine torque (N·m at the crank) at `rpm`, full throttle; nothing past the limiter. */
+export function engineTorque(rpm) {
+  const cut = clamp((ENGINE.limiter - rpm) / 100, 0, 1); // the limiter, over its last 100 rpm
+  return (enginePower(rpm) * cut) / (Math.max(rpm, 1000) * (Math.PI / 30));
+}
 
 export class CarPhysics {
   /** track: a TrackPath (centreline, kerbs, wall offsets). */
@@ -223,8 +270,12 @@ export class CarPhysics {
     this.vcurv = 0; // vertical curvature under the car (1/m, + = dip)
     this.vcurvBank = 0; // the banking's share of it (a banked turn presses the car down)
     this.surface = 'asphalt';
-    this.gear = 1;
-    this.rpm = 0;
+    this.gear = 1; // for display: 1..8, or 'R' while reversing
+    this.gearIdx = 1; // the gearbox's forward gear, 1..8
+    this.revs = ENGINE.idle; // engine speed, rev/min
+    this.rpm = ENGINE.idle / ENGINE.limiter; // the same as a share of the limiter (HUD, sound)
+    this.shiftTimer = 0; // s until the gearbox can shift again
+    this.shiftCutTimer = 0; // s of upshift torque cut left
     this.wallHit = 0; // how hard it last hit a wall (0..1); holds while the car stays touching
     this.wallTouch = false; // touching a wall this step
     this.impact = 0; // hardest hit since the sound last read it (m/s into the wall)
@@ -393,7 +444,7 @@ export class CarPhysics {
       this.position.z = this.prevPos.z;
       this.yaw = yaw0;
     }
-    this.updateGearbox();
+    this.updateGearbox(dt);
   }
 
   /** Stop all motion (car held stationary, e.g. on the jacks during a pit stop). */
@@ -732,9 +783,13 @@ export class CarPhysics {
     let brakeForce = P.maxBrakeForce * this.brake;
     if (this.throttle > 0) {
       if (vx >= -0.5) {
-        const wheelV = Math.max(wRear * D.rearRadius, 5);
+        const E = ENGINE;
+        const ratio = E.ratios[this.gearIdx - 1] * E.finalDrive;
+        // revs from the rear wheels; below the clutch's slip revs the clutch slips
+        const revs = Math.max((wRear * ratio * 30) / Math.PI, E.idle + (E.launch - E.idle) * this.throttle);
         const pw = da.power; // engine / gearbox damage, overheating from crushed sidepods
-        axleTorque = this.throttle * pw * Math.min(P.maxAxleTorque, (P.power * P.drivetrainEff * D.rearRadius) / wheelV);
+        const cut = this.shiftCutTimer > 0 ? E.shiftCut : 1;
+        axleTorque = this.throttle * pw * cut * Math.min(P.maxAxleTorque, engineTorque(revs) * ratio * P.drivetrainEff);
         if (this.tc) axleTorque = Math.min(axleTorque, (W[2].capX + W[3].capX) * D.rearRadius) * this.tcGain;
       } else brakeForce = Math.max(brakeForce, P.maxBrakeForce * 0.5 * this.throttle); // throttle while rolling back = brake
     } else if (wRear > 1) axleTorque = -P.engineBrake;
@@ -1095,16 +1150,27 @@ export class CarPhysics {
     }
   }
 
-  updateGearbox() {
-    const v = Math.max(0, this.speed);
-    let g = 1;
-    while (g < 8 && v > GEARS[g]) g++;
+  /** The automatic gearbox (see ENGINE), and the engine's revs for the HUD and the sound. */
+  updateGearbox(dt) {
+    const E = ENGINE;
+    this.shiftTimer = Math.max(0, this.shiftTimer - dt);
+    this.shiftCutTimer = Math.max(0, this.shiftCutTimer - dt);
+    // engine revs per unit of gearbox ratio, from the driven wheels (wheelspin shows on the revs)
+    const k = (Math.max(0, (this.wheels[2].omega + this.wheels[3].omega) / 2) * E.finalDrive * 30) / Math.PI;
+    let g = this.gearIdx;
+    if (this.shiftTimer === 0) {
+      if (g < 8 && k * E.ratios[g - 1] >= E.upshift) {
+        g++;
+        this.shiftCutTimer = E.cutTime;
+      } else if (g > 1 && k * E.ratios[g - 2] < E.downshift) g--;
+      if (g !== this.gearIdx) {
+        this.gearIdx = g;
+        this.shiftTimer = E.shiftTime;
+      }
+    }
     this.gear = this.speed < -0.5 ? 'R' : g;
-    // engine speed follows the driven wheels, so wheelspin shows on the rev counter
-    const wv = Math.max(0, ((this.wheels[2].omega + this.wheels[3].omega) / 2) * D.rearRadius);
-    const lo = GEARS[g - 1] * 0.82, hi = GEARS[g];
-    const t = g === 8 ? wv / 92 : (wv - lo) / (hi - lo);
-    this.rpm = Math.max(0.18, Math.min(1, 0.45 + 0.55 * t));
+    this.revs = Math.min(E.limiter, Math.max(k * E.ratios[g - 1], E.idle + (E.launch - E.idle) * this.throttle));
+    this.rpm = this.revs / E.limiter;
   }
 }
 
