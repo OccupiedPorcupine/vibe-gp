@@ -956,7 +956,7 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
   // wrecked in a race is damage, never attitude: a car rolled past the cap that lands with
   // little damage races on; one with broken suspension is put back with resets on, and
   // pulls over and retires without
-  const raceScene = (resets, setup, secs) => {
+  const raceScene = (resets, setup, secs, at = 8) => {
     const player = new CarPhysics(P, P.gridPose(0));
     const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: 3, laps: 3, level: 'normal', seed: 1, chaos: 0 });
     player.reset(race.playerGrid());
@@ -967,7 +967,7 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       race.stepAI(hold, dt, { resets });
       t += dt;
     };
-    while (t < 8) tick();
+    while (t < at) tick();
     const e = race.entries.find((x) => !x.isPlayer && !x.retired);
     let respawned = false;
     const own = e.respawned.bind(e);
@@ -975,21 +975,24 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       respawned = true;
       own(s);
     };
-    const r = { e, capped: false, get respawned() { return respawned; } };
+    const r = { e, capped: false, wrecked: false, get respawned() { return respawned; } };
     setup(e.physics);
     for (let i = 0; i < 120 * secs && !respawned && !e.retired; i++) {
       tick();
       r.capped ||= Math.abs(e.physics.roll) >= 1.05 - 1e-9;
+      r.wrecked ||= e.physics.damage.undrivable; // (a reset repairs it)
     }
     return r;
   };
   for (const resets of [true, false]) {
     const on = resets ? 'on' : 'off';
-    const r = raceScene(resets, (p) => p.launch({ vy: 4, rollRate: 10 }), 4); // under the 5 s a stuck car waits
-    const d = r.e.physics.damage;
-    check(r.capped && !d.undrivable && !r.respawned && !r.e.retired,
+    // whether the landing breaks the suspension turns on a few km/h either way, so the kick
+    // comes at several moments: every one that lands drivable must race on (and at least two do)
+    const rs = [7.8, 7.9, 8, 8.1, 8.2].map((at) => raceScene(resets, (p) => p.launch({ vy: 4, rollRate: 10 }), 4, at)); // 4 s: under the 5 s a stuck car waits
+    const fine = rs.filter((r) => !r.wrecked);
+    check(rs.every((r) => r.capped) && fine.length >= 2 && fine.every((r) => !r.respawned && !r.e.retired),
       `rolled past 60° in a race with little damage, resets ${on}: races on (not reset, not retired)`,
-      `capped ${r.capped}; suspension ${fmt2(d.suspension)}, engine ${d.engine.toFixed(2)}; respawned ${r.respawned}, retired ${r.e.retired}`);
+      `capped ${rs.filter((r) => r.capped).length}/${rs.length}; landed drivable ${fine.length}/${rs.length}, of those reset ${fine.filter((r) => r.respawned).length}, retired ${fine.filter((r) => r.e.retired).length}`);
     const w = raceScene(resets, (p) => (p.damage.suspension[0] = 0.65), 15);
     check(resets ? w.respawned && !w.e.retired && !w.e.physics.damage.undrivable : w.e.retired && !w.respawned,
       `suspension at 0.65 in a race, resets ${on}: ${resets ? 'put back on the line, repaired' : 'pulls over and retires'}`,
