@@ -421,7 +421,8 @@ export class AIDriver {
       }
     }
     // the target a little ahead: the brake pedal takes a moment to come on
-    let vt = this.line.vAt(s + 3 + v * 0.08) * (this.pace + this.wobble);
+    const vLine = this.line.vAt(s + 3 + v * 0.08);
+    let vt = vLine * (this.pace + this.wobble) * massSpeed(car.mass, vLine);
     // mistakes: now and then, heading into a braking zone, the driver gets the corner wrong.
     // 'wide': misses the braking point, carries too much speed in and misses the apex
     // (less steering through the corner), running wide, often across the grass or into the
@@ -1352,6 +1353,20 @@ export const LEVELS = {
   hard: { top: 0.95, spread: 0.004, reaction: [0.15, 0.35] },
   expert: { top: 0.98, spread: 0.0025, reaction: [0.1, 0.22] },
 };
+
+/**
+ * The share of the speed plan a car of `mass` kg can use around `v` m/s. The plan (and the
+ * learned profile) is for PARAMS.mass; a car heavier with fuel grips less per kg, a lighter one
+ * more. Downforce's grip per kg goes as 1 / mass, so its corner and braking speeds as
+ * mass^-1/2; the tyres' own grip per kg as mass^-0.15 (load sensitivity, peak force ∝
+ * load^0.85), so mass^-0.075. Blended by downforce's share of the grip at that speed.
+ */
+export function massSpeed(mass, v) {
+  if (!mass || mass === MASS) return 1;
+  const aero = PARAMS.downforceGrip * v * v;
+  const share = aero / (PARAMS.baseGrip + aero);
+  return (MASS / mass) ** (0.5 * share + 0.075 * (1 - share));
+}
 
 /** Pace ladder: the team at `index` in TEAMS order (quickest first) at difficulty `level`. */
 export function teamPace(index, level = 'normal') {
