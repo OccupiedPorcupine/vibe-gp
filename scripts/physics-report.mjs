@@ -8,22 +8,25 @@
 //  - Straight line, on a flat synthetic strip (two 12 km straights): 0-100 and 0-200 km/h,
 //    top speed, and 200-0 and 300-0 km/h braking distances (pedal applied at the speed, the
 //    pedal's ramp included; stopped = under 0.5 m/s). Traction control and ABS on, as in the
-//    game's defaults.
+//    game's defaults. The brakes are put at 500 °C as the pedal goes down (working temperature,
+//    BRAKES in physics.js); the cold-brake stops start at 25 °C. The reference fuel load (50 kg).
 //  - Cornering, on flat circles (skidpads): the radius is fixed, the target speed rises slowly
 //    and the car follows the circle until it can't hold it. Peak steady lateral g (0.5 s
 //    average) near 100, 200 and 300 km/h. The radius is searched so the limit falls near the
 //    speed asked for. Traction control off (it trims the throttle on body slip), ABS on.
 //  - Per track: the AI at `expert` pace (the quickest team's: teamPace(0, 'expert')), alone on
-//    track, from a standing start on the pole slot for 2 timed laps (the first starts at the
-//    line, from the grid; the best is the flying second). Driving mistakes off (they're
-//    random by design; the pace wobble stays), damage on, mediums. The median over `--seeds`
-//    driver seeds (default 3; one Nordschleife run came out 36 s slow from an AI mishap), next
-//    to a real-life pole lap (REAL_POLE below, with sources), and speeds at named points
-//    (POINTS below).
+//    track with the reference 50 kg of fuel, unburnt, from a standing start on the pole slot for
+//    2 timed laps (the first starts at the line, from the grid; the best is the flying second).
+//    Driving mistakes off (they're random by design; the pace wobble stays), damage on,
+//    mediums. The median over `--seeds` driver seeds (default 3; one Nordschleife run came out
+//    36 s slow from an AI mishap), next to a real-life pole lap (REAL_POLE below, with
+//    sources), and speeds at named points (POINTS below).
 //  - Slope sensitivity: the same laps with TrackPath.gradeAt and vcurvAt stubbed to 0 on that
 //    track (physics sees a flat road; banking stays). The AI's speed plan (racingLine's crest
 //    caps and the learned profile in src/tracks/aipace.js) is the same in both, so this
 //    measures what the slopes do to the car, not to the AI's plan.
+//  - Fuel: the same lone expert laps (real slopes) on a few tracks with 100 kg (a race's start),
+//    50 kg (the reference the car is tuned at) and 1 kg (the end) on board, unburnt.
 //  - Step cost: physics + AI for 11 cars (Suzuka, expert) over 60 s of racing, per 120 Hz step,
 //    mean and p99, the quickest of 3 runs. Machine dependent: compare runs on the same machine.
 //
@@ -35,7 +38,7 @@ globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo() {} bezierCurveTo() {} quadraticCurveTo() {} arc() {} ellipse() {} rect() {} closePath() {} };
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath, angleDiff } = await import('../src/trackPath.js');
-const { CarPhysics, PARAMS } = await import('../src/physics.js');
+const { CarPhysics, PARAMS, FUEL } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
 const { Race, AIDriver, teamPace } = await import('../src/ai.js');
 const { formatTime } = await import('../src/race.js');
@@ -210,8 +213,8 @@ function straightLine(S) {
     res.topSpeed = vTop * KMH;
     res.topSpeedAt = sTop; // m from the start where it stopped gaining (by 0.01 m/s)
   }
-  // braking: up to speed, then off the throttle and full brake, to a stop
-  for (const v0 of [200, 300]) {
+  // braking: up to speed, then off the throttle and full brake, to a stop; warm brakes, and cold
+  for (const [v0, key, temp] of [[200, 'brake200', 500], [300, 'brake300', 500], [200, 'brake200cold', 25], [300, 'brake300cold', 25]]) {
     const car = stripCar(S);
     let t = 0;
     while (car.speed * KMH < v0 && t < 60) {
@@ -219,6 +222,7 @@ function straightLine(S) {
       t += dt;
     }
     const vStart = car.speed * KMH;
+    car.brakeTemp?.fill(temp);
     let dist = 0, tb = 0, peak = 0;
     let x = car.position.x, z = car.position.z;
     while (car.speed > 0.5 && tb < 20) {
@@ -230,7 +234,7 @@ function straightLine(S) {
       x = car.position.x;
       z = car.position.z;
     }
-    res[`brake${v0}`] = { dist, time: tb, from: vStart, peakG: peak };
+    res[key] = { dist, time: tb, from: vStart, peakG: peak, brakeTemp: car.brakeTemp ? [...car.brakeTemp] : null };
   }
   return res;
 }
@@ -331,9 +335,10 @@ function setFlat(P, flat) {
 }
 
 /** Standing start, 2 timed laps; returns both lap times and the best lap's speed trace. */
-function aiLaps(P, seed) {
+function aiLaps(P, seed, fuel = FUEL?.ref) {
   const player = new CarPhysics(P, P.gridPose(0));
   const race = new Race(P, TEAMS[0], player, TEAMS, { opponents: 0, laps: 3, level: 'expert', seed, chaos: 0 });
+  Object.assign(player, { startFuel: fuel, fuelScale: 0 }); // not the race's load: this much, unburnt
   player.reset(race.playerGrid());
   const e = race.player;
   const drv = new AIDriver(e, race.line, { pace: teamPace(0, 'expert'), reaction: 0.1, seed });
@@ -433,6 +438,13 @@ function trackReport(def) {
   };
 }
 
+/** The AI's best lap (median of seeds) with `kg` of fuel on board, for each load. */
+function fuelReport(def, loads) {
+  const P = new TrackPath(def);
+  const seeds = Array.from({ length: opt.seeds }, (_, k) => k + 1);
+  return { id: def.id, name: def.name, laps: loads.map((kg) => median(seeds.map((seed) => aiLaps(P, seed, kg).best))) };
+}
+
 // ---------------------------------------------------------------------------
 // Step cost: physics + AI for 11 cars, per 120 Hz step
 // ---------------------------------------------------------------------------
@@ -481,6 +493,10 @@ console.log('| 0-100 km/h | 0-200 km/h | 0-300 km/h | top speed | 200-0 km/h | 3
 console.log('|---|---|---|---|---|---|');
 const brk = (b) => `${fmt(b.dist)} m, ${fmt(b.time, 2)} s (peak ${fmt(b.peakG, 1)} g)`;
 console.log(`| ${fmt(st.t0_100, 2)} s | ${fmt(st.t0_200, 2)} s | ${fmt(st.t0_300, 2)} s | ${fmt(st.topSpeed)} km/h (reached after ${fmt(st.topSpeedAt / 1000, 1)} km) | ${brk(st.brake200)} | ${brk(st.brake300)} |`);
+if (st.brake200cold.brakeTemp) {
+  const t = (b) => b.brakeTemp.map((x) => x.toFixed(0)).join(' / ');
+  console.log(`\nCold brakes (25 °C as the pedal goes down): 200-0 km/h ${brk(st.brake200cold)}, ending at ${t(st.brake200cold)} °C front / rear; 300-0 km/h ${brk(st.brake300cold)} (warm, from 500 °C: ending at ${t(st.brake300)} °C).`);
+}
 console.log('\n### Cornering (flat skidpad, constant radius, speed rising; TC off)\n');
 console.log('| near | peak lateral g | at | radius |');
 console.log('|---|---|---|---|');
@@ -509,6 +525,20 @@ if (pointRows.length) {
 if (defs.length) {
   console.log('\nReal poles (Q3, dry):');
   for (const r of out.tracks) if (r.pole) console.log(`- ${r.name}: ${formatTime(r.pole.time)}, ${r.pole.who}: ${r.pole.src}`);
+}
+
+const fuelDefs = defs.filter((d) => ['suzuka', 'monaco', 'spa'].includes(d.id));
+if (fuelDefs.length && PARAMS.dryMass) {
+  const loads = [100, 50, 1];
+  console.log(`\n### Fuel: AI at expert, alone, best of 2 laps (median of ${opt.seeds} seeds), fuel unburnt\n`);
+  console.log(`| track | ${loads.map((kg) => `${kg} kg (${PARAMS.dryMass + kg} kg car)`).join(' | ')} | per 10 kg |`);
+  console.log(`|---|${loads.map(() => '---|').join('')}---|`);
+  for (const def of fuelDefs) {
+    const r = fuelReport(def, loads);
+    out.fuel = [...(out.fuel ?? []), r];
+    const per10 = ((r.laps[0] - r.laps[2]) / (loads[0] - loads[2])) * 10;
+    console.log(`| ${r.name} | ${r.laps.map((x) => formatTime(x)).join(' | ')} | ${fmt(per10, 3)} s |`);
+  }
 }
 
 if (opt.bench) {

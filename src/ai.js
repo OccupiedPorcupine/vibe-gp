@@ -20,7 +20,7 @@
 //   rejoins. A badly damaged front wing brings it in for a new one too.
 // - Race: the whole field (player + AI): grid, progress along the lap, positions, laps and
 //   the chequered flag.
-import { CarPhysics, PARAMS } from './physics.js';
+import { CarPhysics, PARAMS, raceFuel } from './physics.js';
 import { TYRE, COMPOUNDS, COMPOUND_LIST, tempGrip, wearGrip } from './tyres.js';
 import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
 import { PitStop } from './pitStop.js';
@@ -421,7 +421,8 @@ export class AIDriver {
       }
     }
     // the target a little ahead: the brake pedal takes a moment to come on
-    let vt = this.line.vAt(s + 3 + v * 0.08) * (this.pace + this.wobble);
+    const vLine = this.line.vAt(s + 3 + v * 0.08);
+    let vt = vLine * (this.pace + this.wobble) * massSpeed(car.mass, vLine);
     // mistakes: now and then, heading into a braking zone, the driver gets the corner wrong.
     // 'wide': misses the braking point, carries too much speed in and misses the apex
     // (less steering through the corner), running wide, often across the grass or into the
@@ -1290,9 +1291,10 @@ export function putBack(car, line, field = [], entry = null) {
   }
   const pose = P.poseAt(s, line ? line.latAt(s) : 0);
   entry?.respawned(s); // before the reset, which forgets where the car was
-  const keep = { compound: car.compound, wear: car.wheels.map((w) => w.wear) };
+  const keep = { compound: car.compound, wear: car.wheels.map((w) => w.wear), fuel: car.fuel };
   car.reset(pose);
-  car.compound = keep.compound; // and the same tyres, as worn as they were
+  car.compound = keep.compound; // and the same tyres, as worn as they were, and the fuel left
+  car.setFuel(keep.fuel);
   car.wheels.forEach((w, i) => (w.wear = keep.wear[i]));
   return s;
 }
@@ -1352,6 +1354,20 @@ export const LEVELS = {
   expert: { top: 0.98, spread: 0.0025, reaction: [0.1, 0.22] },
 };
 
+/**
+ * The share of the speed plan a car of `mass` kg can use around `v` m/s. The plan (and the
+ * learned profile) is for PARAMS.mass; a car heavier with fuel grips less per kg, a lighter one
+ * more. Downforce's grip per kg goes as 1 / mass, so its corner and braking speeds as
+ * mass^-1/2; the tyres' own grip per kg as mass^-0.15 (load sensitivity, peak force ∝
+ * load^0.85), so mass^-0.075. Blended by downforce's share of the grip at that speed.
+ */
+export function massSpeed(mass, v) {
+  if (!mass || mass === MASS) return 1;
+  const aero = PARAMS.downforceGrip * v * v;
+  const share = aero / (PARAMS.baseGrip + aero);
+  return (MASS / mass) ** (0.5 * share + 0.075 * (1 - share));
+}
+
 /** Pace ladder: the team at `index` in TEAMS order (quickest first) at difficulty `level`. */
 export function teamPace(index, level = 'normal') {
   const L = LEVELS[level] ?? LEVELS.normal;
@@ -1373,6 +1389,9 @@ export class Race {
     const raceKm = (laps * path.length) / 1000;
     this.wearScale = Math.min(8, Math.max(0.5, TYRE.cliff[0] / (COMPOUNDS.medium.wear * PIT_SCRUB * MEDIUM_LIFE * raceKm)));
     playerPhysics.wearScale = this.wearScale;
+    // fuel for the race distance: a GP's load, burnt over it (see FUEL in physics.js)
+    this.fuel = raceFuel(raceKm);
+    Object.assign(playerPhysics, this.fuel);
     this.time = 0;
     this.sinceGreen = 0;
     const rivals = teams.filter((t) => t.id !== playerTeam.id).slice(0, opponents);
@@ -1405,6 +1424,7 @@ export class Race {
       e.style = STYLES[deck[k - 1] ?? 'balanced'];
       physics.compound = pickTyre(e.style.tyres); // kept through resets and respawns
       physics.wearScale = this.wearScale;
+      Object.assign(physics, this.fuel);
       e.pitStop = new PitStop();
       e.pitStop.setBox(path.pit, teams.findIndex((t) => t.id === team.id)); // the team's own box
       e.retire = () => {
