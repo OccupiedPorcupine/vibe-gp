@@ -16,7 +16,7 @@ const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
 const { Race, AIDriver, teamPace } = await import('../src/ai.js');
-const { SC, queuedTo } = await import('../src/flags.js');
+const { SC, YELLOW, queuedTo } = await import('../src/flags.js');
 
 const id = process.argv[2] || 'monaco', seed = +(process.argv[3] ?? 1);
 const stopAt = +(process.argv[4] ?? 70), stopFor = +(process.argv[5] ?? 30);
@@ -34,6 +34,10 @@ let stopper = null, stopUntil = 0;
 const log = [];
 const at = {}; // race time of each phase
 let orderOut = null, stopsOut = null, queue = null, passes0 = 0, penalties0 = 0, orderGreen = [];
+// the flags' counts once the places taken under it have had their time to be given back after
+// the green (later yellows are yellow-check's business)
+let after = null;
+const counts = () => ({ passes: race.flags.stats.passes, givenBack: race.flags.stats.givenBack, penalties: race.flags.stats.penalties, owing: race.flags.owe.size });
 /** Running cars on the track in road order, from the leader on the road: the stopped car
  *  only once it's going again (as flags.js's queue counts it). */
 const running = () => race.order.filter((e) => !e.retired && !e.finished && !(e === stopper && (race.sinceGreen < stopUntil || e.still > 1)));
@@ -77,7 +81,9 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   const ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
   player.step(holding ? { ...ctl, hold: true } : ctl, dt);
   race.stepAI(holding, dt, { resets: false, safetyCar: true });
+  if (!after && at.green !== undefined && race.sinceGreen > at.green + YELLOW.giveBack + 0.5) after = counts();
 }
+after ??= counts();
 
 console.log(`${P.def.name}, seed ${seed}: a car stops at ${stopAt} s for ${stopFor} s`);
 for (const l of log) console.log(`  ${l}`);
@@ -93,7 +99,7 @@ const checks = [
   ['comes in', at.scIn !== undefined, at.scIn !== undefined ? `in at ${at.scIn.toFixed(1)} s, pulled off at ${at.restart?.toFixed(1)} s` : 'never'],
   ['queue formed', !!queue && queue[0]?.close && queue.filter((q) => q.close).length >= 0.7 * queue.length, queue ? `leader ${queue[0]?.gap.toFixed(0)} m behind it; ${queue.filter((q) => q.close).length} of ${queue.length} within ${SC.queue} m or ${SC.queueGap} s of the car ahead` : '-'],
   // a pass given back at once is allowed (cars side by side in a corner as the field bunches)
-  ['no overtakes kept under it', race.flags.stats.penalties === penalties0 && race.flags.owe.size === 0, `${race.flags.stats.passes - passes0} passes, ${race.flags.stats.givenBack} given back, ${race.flags.stats.penalties - penalties0} penalties during it`],
+  ['no overtakes kept under it', after.penalties === penalties0 && after.owing === 0, `${after.passes - passes0} passes, ${after.givenBack} given back, ${after.penalties - penalties0} penalties during it`],
   ['order kept', a.join() === b.join(), `out: ${a.join(' ')}\n      green: ${b.join(' ')}`],
   ['green', at.green !== undefined, at.green !== undefined ? `at ${at.green.toFixed(1)} s` : 'never'],
   ['finished', race.finishOrder.length > 0, `${race.finishOrder.length} finished, ${race.entries.filter((e) => e.retired).length} retired, in ${race.sinceGreen.toFixed(0)} s`],
