@@ -32,7 +32,15 @@ const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphal
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_BACK = 3; // m a recovering car backs off (from a wall, a car) before it drives away
-const STAMP = 20, STAMP_OFFSET = 400; // timing loops every 20 m, from 400 m behind the line
+const STAMP = 20, STAMP_OFFSET = 400;
+/**
+ * Marshals (no-resets mode): a retired car stopped where it's in the way (on the asphalt or
+ * its kerbs, within `reach` m of the edge, or in the pit lane) is craned away. After `wait`
+ * s standing there it stops colliding (a ghost: nobody steers round it or hits it any more),
+ * rises `height` m over `lift` s and is gone. It stays in the standings as retired (OUT).
+ * A car that stopped further out, clear of the track, is left where it is.
+ */
+export const MARSHAL = { wait: 4, lift: 3, height: 6, reach: 2.5 }; // timing loops every 20 m, from 400 m behind the line
 const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
 
 /** Minimum-curvature racing line and its speed profile for a TrackPath. */
@@ -464,7 +472,7 @@ export class AIDriver {
     // the first seconds after the start the pack is bunched: give everyone more room
     const startGap = sinceGreen < 8 ? 4 : 0;
     for (const o of field) {
-      if (o === this.entry) continue;
+      if (o === this.entry || o.physics.ghost) continue;
       const op = o.physics;
       const d = lapDelta(op.trackS, s, L);
       if (d <= -6 || d >= range) continue;
@@ -522,7 +530,7 @@ export class AIDriver {
     const offTrack = Math.abs(car.lateral) > P.hw + 0.5;
     if (this.rec || this.stuck > 0.5 || offTrack || (v < 15 && v < this.line.vAt(s) * 0.4)) {
       for (const o of field) {
-        if (o === this.entry) continue;
+        if (o === this.entry || o.physics.ghost) continue;
         const d = lapDelta(o.physics.trackS, s, L);
         if (d < -3 && d > -90 && o.physics.speed > v + 8) yieldTo = o;
       }
@@ -726,7 +734,7 @@ export class AIDriver {
         if (dOff <= 0) vt = Math.min(vt, g.vAt(car.pitS + 2 + v * 0.08));
         // cars ahead in the way: don't run into them
         for (const o of field) {
-          if (o === e) continue;
+          if (o === e || o.physics.ghost) continue;
           const d = lapDelta(o.physics.trackS, s, L);
           if (d > 3 && d < 70 && Math.abs(o.physics.lateral - latAt(Math.max(0, dOff - d))) < 2.6) vt = Math.min(vt, ahead(d, Math.max(0, o.physics.speed)));
         }
@@ -790,7 +798,7 @@ export class AIDriver {
       const me = pit.query(car.position.x, car.position.z, car.pitIndex);
       for (const o of field) {
         const op = o.physics;
-        if (o === e || !op.onPitLane) continue;
+        if (o === e || !op.onPitLane || op.ghost) continue;
         const q = pit.query(op.position.x, op.position.z, op.pitIndex);
         const d = q.s - sl;
         if (d > 0 && d < 45 && Math.abs(q.lateral - latAt(q.s)) < 2.6) vt = Math.min(vt, ahead(d, Math.max(0, op.speed)));
@@ -974,6 +982,13 @@ export class AIDriver {
   }
 }
 
+/** How high the marshals' crane has lifted race entry e (m), for drawing it; 0 if it hasn't. */
+export function marshalLift(e) {
+  if (!e.physics.ghost) return 0;
+  const k = Math.min(1, (e.marshal?.lift ?? 0) / MARSHAL.lift);
+  return MARSHAL.height * k * k * (3 - 2 * k);
+}
+
 /**
  * Car-to-car contacts so far (for scripts/ai-check.mjs): new touches closing at over 1 m/s,
  * and hard ones (> 5 m/s); parts: new touches by the pair of boxes that closed fastest
@@ -987,7 +1002,9 @@ let stepNo = 0;
 export function collideCars(field, dt = 1 / 120) {
   CONTACTS.step = ++stepNo;
   for (let a = 0; a < field.length; a++) {
+    if (field[a].physics.ghost) continue; // being lifted away by the marshals (Race.marshal)
     for (let b = a + 1; b < field.length; b++) {
+      if (field[b].physics.ghost) continue;
       const hit = collidePair(field[a].physics, field[b].physics, dt);
       if (!hit) continue;
       CONTACTS.touches++;
@@ -1285,7 +1302,7 @@ export function putBack(car, line, field = [], entry = null) {
   const P = car.track;
   let s = car.trackS - 10;
   for (let tries = 0; tries < 10; tries++) {
-    const clear = field.every((o) => o === entry || Math.abs(lapDelta(o.physics.trackS, s, P.length)) > 25);
+    const clear = field.every((o) => o === entry || o.physics.ghost || Math.abs(lapDelta(o.physics.trackS, s, P.length)) > 25);
     if (clear) break;
     s -= 20;
   }
@@ -1478,6 +1495,9 @@ export class Race {
       e.finishTime = null;
       e.flagAt = undefined;
       e.retired = false;
+      e.marshal = null;
+      e.cleared = false;
+      e.physics.ghost = false;
       e.stops = 0;
       e.pitStop?.reset();
       if (e.driver) {
@@ -1515,9 +1535,11 @@ export class Race {
       if (settings.damage !== undefined) p.damageOn = settings.damage;
       if (settings.resets !== undefined) e.driver.resets = settings.resets;
       // retired: abandoned where it stopped, brakes on and the engine off. Another car can
-      // still shove it (collideCars), and its tyres scrub it to a stop
+      // still shove it (collideCars), and its tyres scrub it to a stop. If it's in the way,
+      // the marshals take it away (MARSHAL)
       if (e.retired) {
-        p.step({ steer: 0, throttle: 0, brake: 1, parked: true }, dt);
+        if (!e.cleared) p.step({ steer: 0, throttle: 0, brake: 1, parked: true }, dt);
+        this.marshal(e, dt);
         continue;
       }
       // finished: cruise round at a gentle pace
@@ -1556,6 +1578,23 @@ export class Race {
       }
     }
     this.rank();
+  }
+
+  /** The marshals at a retired car (see MARSHAL). */
+  marshal(e, dt) {
+    const p = e.physics, m = (e.marshal ??= { still: 0, lift: 0 });
+    if (e.cleared) return;
+    if (p.ghost) {
+      m.lift += dt;
+      if (m.lift >= MARSHAL.lift) e.cleared = true;
+      return;
+    }
+    m.still = Math.abs(p.speed) < 0.5 ? m.still + dt : 0;
+    const inTheWay = p.onPitLane || Math.abs(p.lateral) < this.path.hw + MARSHAL.reach;
+    if (m.still > MARSHAL.wait && inTheWay) {
+      p.ghost = true;
+      this.onMarshal?.(e);
+    }
   }
 
   rank() {
