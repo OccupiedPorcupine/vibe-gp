@@ -51,6 +51,8 @@ export const YELLOW = {
   penalty: 5, // s: overtaking under yellow, or one speeding warning too many
   giveBack: 10, // s to give back a place taken under yellow before it's a penalty
   near: 40, // m: two cars closer than this are watched for passes
+  brake: 12, // m/s²: the cap allows for slowing to it at this rate (a car at yellow speeds has
+  brakeLook: 200, // little downforce), looking this far (m) up the road
 };
 
 export const SC = {
@@ -140,6 +142,19 @@ export class Flags {
 
   /** The most a car may carry at lap distance s where it's restricted (m/s). */
   capAt(s) {
+    // the line's braking zones are built for its full speed (with the downforce that brings):
+    // at a share of it the cap falls faster than a car at that speed can brake, so it's
+    // eased into, at YELLOW.brake, from up to YELLOW.brakeLook m ahead
+    let cap = Infinity;
+    for (let d = 0; d <= YELLOW.brakeLook; d += 10) {
+      const c = this.rawCap(s + d);
+      if (c < Infinity) cap = Math.min(cap, Math.sqrt(c * c + 2 * YELLOW.brake * d));
+    }
+    return cap;
+  }
+
+  /** The cap at lap distance s itself (capAt eases into it): a yellow there, the safety car. */
+  rawCap(s) {
     const v = this.race.line.vAt(s);
     let cap = this.yellowAt(s) >= 0 ? YELLOW.slow * v : Infinity;
     if (this.underSC) cap = Math.min(cap, SC.catchUp * v);
