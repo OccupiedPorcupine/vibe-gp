@@ -27,6 +27,7 @@ import { PitStop } from './pitStop.js';
 import { AI_PACE } from './tracks/aipace.js';
 import { BOXES, HULL, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
 import { DAMAGE } from './damage.js';
+import { Flags } from './flags.js';
 
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
@@ -508,6 +509,16 @@ export class AIDriver {
     if (m?.kind === 'wide' && into < m.apex) vt = Math.max(vt, this.line.vAt(s + 3 + v * 0.08) * m.boost);
     // the car's own damage: no point charging at the limit with half a front wing
     vt *= 1 - 0.12 * Math.min(1, car.damage.wing[0] + car.damage.wing[1]);
+    // a yellow here or just ahead: slow to the flag's speed, and no passing (src/flags.js)
+    const flags = this.race?.flags;
+    const yellow = !!flags && flags.yellowAt(s) >= 0;
+    if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08));
+    // a place taken under yellow: let that car back past (slow while it's close behind)
+    const owed = flags?.owes(this.entry);
+    if (owed) {
+      const d = lapDelta(owed.to.physics.trackS, s, L);
+      if (d < 0 && d > -80) vt = Math.min(vt, Math.max(4, owed.to.physics.speed - 4));
+    }
 
     // --- traffic ---
     const { left: limL, right: limR } = this.line.limits(s);
@@ -555,7 +566,7 @@ export class AIDriver {
         const safe = Math.sqrt(opV ** 2 + 2 * PARAMS.brakeDecel * 0.6 * Math.max(0, gap));
         if (Math.abs(opLat - planned) < width || d < 12) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
         // the nearest car we're catching is the one to pass
-        const needPass = closing > st.pass || (vt > opV + 2 && d < 20);
+        const needPass = (closing > st.pass || (vt > opV + 2 && d < 20)) && !(yellow && !flags.passable(o));
         if (needPass && d < blockerD) {
           blocker = op;
           blockerLat = opLat;
@@ -564,6 +575,8 @@ export class AIDriver {
           blockerExtra = extra;
         }
       } else if (Math.abs(d) <= 6 + startGap && Math.abs(dl) < 3.5 + extra && (!beside || Math.abs(dl) < Math.abs(besideDl))) {
+        // alongside under a yellow: whoever's ahead stays ahead
+        if (yellow && d > 0.5 && !flags.passable(o)) follow = Math.min(follow, Math.max(0, op.speed - 1));
         beside = op;
         besideLat = opLat;
         besideDl = dl;
@@ -1604,6 +1617,7 @@ export class Race {
       this.entries.push(e);
     }
     this.finishOrder = [];
+    this.flags = new Flags(this); // yellow flags (src/flags.js)
     this.setChaos(chaos);
     this.reset();
   }
@@ -1625,6 +1639,7 @@ export class Race {
     this.sinceGreen = 0;
     this.finishOrder = [];
     this.leaderDone = false;
+    this.flags?.reset();
     for (const e of this.entries) {
       const pose = this.path.gridPose(e.slot);
       if (!e.isPlayer) {
@@ -1641,6 +1656,7 @@ export class Race {
       e.retired = false;
       e.marshal = null;
       e.cleared = false;
+      e.penalty = 0; // s added to its race time (overtaking or speeding under yellow)
       e.physics.ghost = false;
       e.stops = 0;
       e.pitStop?.reset();
@@ -1704,6 +1720,7 @@ export class Race {
       p.step(holding ? { ...ctl, hold: true } : ctl, dt);
     }
     collideCars(this.entries, dt);
+    if (!holding) this.flags.step(dt);
     const L = this.path.length;
     for (const e of this.entries) {
       e.track(L, this.time);
@@ -1752,11 +1769,17 @@ export class Race {
     const dist = (e) => (e.finished ? (e.flagAt ?? this.laps * L) : e.progress);
     const sorted = [...this.entries].sort((a, b) => {
       if (a.retired !== b.retired) return a.retired ? 1 : -1; // retired cars at the bottom
-      if (a.finished && b.finished && dist(a) === dist(b)) return this.finishOrder.indexOf(a) - this.finishOrder.indexOf(b);
+      // on the same lap: by race time, penalties included (src/flags.js)
+      if (a.finished && b.finished && dist(a) === dist(b)) return this.raceTime(a) - this.raceTime(b) || this.finishOrder.indexOf(a) - this.finishOrder.indexOf(b);
       return dist(b) - dist(a);
     });
     sorted.forEach((e, i) => (e.position = i + 1));
     this.order = sorted;
+  }
+
+  /** A finished car's race time with its penalties (s). */
+  raceTime(e) {
+    return e.finishTime + (e.penalty ?? 0);
   }
 
   /** Time gap (s) from `e` back to `ahead`: how long ago `ahead` was where `e` is now. */
