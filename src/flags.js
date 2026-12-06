@@ -263,7 +263,7 @@ export class Flags {
     if (!leader) return;
     sc.t += dt;
     if (sc.phase === 'none') {
-      if (!this.scOn) return;
+      if (!this.scOn || race.leaderDone) return;
       const b = this.blockage();
       if (!(b.long || b.pile)) return;
       // onto the track ahead of the leader, where no car is close
