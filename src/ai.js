@@ -25,7 +25,8 @@ import { TYRE, COMPOUNDS, COMPOUND_LIST, tempGrip, wearGrip } from './tyres.js';
 import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
 import { PitStop } from './pitStop.js';
 import { AI_PACE } from './tracks/aipace.js';
-import { BOXES, HULL, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
+import { BOXES, HULL, GT_SHAPE, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
+import { roadCarLine } from './safetyCar.js';
 import { DAMAGE } from './damage.js';
 import { Flags, SC } from './flags.js';
 
@@ -1762,21 +1763,27 @@ export class Race {
 
   /**
    * The safety car (src/flags.js decides when): a car of its own on the racing line at lap
-   * distance s, driven at SC.pace of the line by an AI driver that pays no attention to
-   * traffic. It doesn't collide with anyone. this.sc is a race-entry-like { physics, driver,
+   * distance s, driven at SC.pace of a road car's speed profile (src/safetyCar.js: the GT's
+   * grip, power and brakes) by an AI driver that pays no attention to traffic. It doesn't
+   * collide with anyone, and its walls are met with the GT's shape (carShape.js GT_SHAPE). this.sc is a race-entry-like { physics, driver,
    * isSC, team }; this.scField: the entries and it, the traffic the AI drives in.
    */
   spawnSC(s) {
     const P = this.path, pose = P.poseAt(s, this.line.latAt(s));
     const sc = (this.scEntry ??= { isSC: true, team: { id: 'safetycar', name: 'Safety car', ui: { primary: '#ffd400' } }, retired: false, finished: false, respawned() {} });
-    sc.physics ??= new CarPhysics(P, pose);
+    if (!sc.physics) {
+      sc.physics = new CarPhysics(P, pose);
+      sc.physics.shape = GT_SHAPE;
+      sc.physics.prevPose = { position: null, yaw: 0, height: 0, shape: GT_SHAPE }; // (CarPhysics.collideWalls' swept pose)
+    }
     sc.physics.reset(pose);
+    const line = (this.scLine ??= roadCarLine(this.line, P));
     // at its pace from the start: the line's speed there, scaled
-    const v = SC.pace * this.line.vAt(s);
+    const v = SC.pace * line.vAt(s);
     sc.physics.vel = { x: Math.sin(pose.yaw) * v, z: Math.cos(pose.yaw) * v };
     sc.physics.speed = v;
     sc.physics.damageOn = false;
-    sc.driver = new AIDriver(sc, this.line, { pace: SC.pace, reaction: 0, seed: 7, style: { ...STYLES.smooth, mistakes: 0, wobble: 0 } });
+    sc.driver = new AIDriver(sc, line, { pace: SC.pace, reaction: 0, seed: 7, style: { ...STYLES.smooth, mistakes: 0, wobble: 0 } });
     this.sc = sc;
     this.scField = [...this.entries, sc];
   }

@@ -5,7 +5,8 @@
 //
 //   BOXES               the box table, in the car frame (x forward from the CoG, y left,
 //                       h above the road)
-//   carBoxes(car, out?) a car's boxes in world space (cached until the car moves)
+//   carBoxes(car, out?) a car's boxes in world space (cached until the car moves); a car
+//                       with a `shape` (GT_SHAPE: the safety car) has that shape's boxes
 //   HULL, carHull()     one box around them all, for a cheap first test
 //   boxOverlap(a, b)    separating-axis test of two world boxes: depth, normal and contact
 //                       point, or null
@@ -115,8 +116,32 @@ export const HULL = BOXES.reduce((h, d) => ({
 
 // each box's centre and half sizes in the car frame
 const local = (d) => ({ mx: (d.x0 + d.x1) / 2, my: (d.y0 + d.y1) / 2, hx: (d.x1 - d.x0) / 2, hy: (d.y1 - d.y0) / 2 });
-const LOCAL = BOXES.map(local);
-const HULL_LOCAL = local(HULL);
+const hullOf = (boxes) => boxes.reduce((h, d) => ({
+  ...h, x0: Math.min(h.x0, d.x0), x1: Math.max(h.x1, d.x1), y0: Math.min(h.y0, d.y0), y1: Math.max(h.y1, d.y1), h0: Math.min(h.h0, d.h0), h1: Math.max(h.h1, d.h1),
+}), { name: 'hull', part: null, i: null, kind: 'hull', x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity, h0: Infinity, h1: -Infinity });
+/** A shape: its box table, and each box's and the hull's centre and half sizes. */
+const shape = (boxes, hull = hullOf(boxes)) => ({ boxes, local: boxes.map(local), hull, hullLocal: local(hull) });
+const F1_SHAPE = shape(BOXES, HULL);
+
+/**
+ * The safety car's shape (src/safetyCar.js GT: a GT coupé, 4.73 × 1.98 × 1.35 m, 2.7 m
+ * wheelbase), for a car with `shape: GT_SHAPE`: the body from the splitter to the bumper,
+ * the cabin over it, the rear wing on its stalks and the four wheels in their arches. It
+ * takes no damage, so its parts are all 'body' (none of them break off).
+ */
+export const GT_SHAPE = (() => {
+  const L = 4.73, front = 2.33, wb = 2.7, fa = 1.33, tr = 0.83, r = 0.36, tw = 0.3;
+  const body = { part: 'body', i: null, kind: 'solid' };
+  return shape([
+    { name: 'body', ...body, x0: front - L, x1: front, y0: -0.97, y1: 0.97, h0: 0.1, h1: 0.98 },
+    { name: 'cabin', ...body, x0: -1.55, x1: 0.55, y0: -0.72, y1: 0.72, h0: 0.98, h1: 1.35 },
+    { name: 'rearWing', ...body, x0: front - L, x1: front - L + 0.42, y0: -0.86, y1: 0.86, h0: 0.98, h1: 1.42 },
+    ...[fa, fa, fa - wb, fa - wb].map((x, c) => {
+      const y = c % 2 ? -tr : tr;
+      return { name: `wheel${CORNER[c]}`, part: 'tyre', i: c, kind: 'wheel', x0: x - r, x1: x + r, y0: y - tw / 2, y1: y + tw / 2, h0: 0, h1: 2 * r };
+    }),
+  ]);
+})();
 
 const cache = new WeakMap(); // car → { x, z, yaw, h, gf, gl, air, pitch, roll, boxes }
 
@@ -148,14 +173,16 @@ export function carBoxes(car, out) {
     c.air = air; c.pitch = pitch; c.roll = roll; c.heave = heave;
     out = c.boxes;
   }
-  for (let k = 0; k < BOXES.length; k++) place((out[k] ??= {}), car, BOXES[k], LOCAL[k]);
-  out.length = BOXES.length;
+  const sh = car.shape ?? F1_SHAPE;
+  for (let k = 0; k < sh.boxes.length; k++) place((out[k] ??= {}), car, sh.boxes[k], sh.local[k]);
+  out.length = sh.boxes.length;
   return out;
 }
 
 /** The car's HULL in world space (same format as carBoxes), into `out`. */
 export function carHull(car, out = {}) {
-  return place(out, car, HULL, HULL_LOCAL);
+  const sh = car.shape ?? F1_SHAPE;
+  return place(out, car, sh.hull, sh.hullLocal);
 }
 
 function place(b, car, def, l) {

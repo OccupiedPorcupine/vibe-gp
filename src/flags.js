@@ -15,7 +15,8 @@
 // The safety car (SC, if the setting is on): when the track is blocked, by a car stopped on
 // it for SC.after s (one the marshals don't take: still trying to get going, or a wreck
 // waiting for its driver) or SC.pile cars stopped at once, it joins the track ahead of the
-// leader and leads the field round at SC.pace of the line's speed. The whole circuit is
+// leader and leads the field round at SC.pace of what it can do (it's a road car: see
+// src/safetyCar.js). The whole circuit is
 // then under the yellow rules: no overtaking (it included), and no more than SC.catchUp of
 // the line's speed, so the cars behind close up into a queue. The pit lane stays open.
 // Once the track has been clear for SC.clear s (and it has been out SC.minOut s, with the
@@ -58,8 +59,8 @@ export const SC = {
   pile: 2, // ... or this many stopped at once ...
   pileFor: 4, // ... each for this long (s)
   onTrack: 1, // m past the asphalt edge that still counts as on the track
-  pace: 0.5, // its speed: share of the AI line's ...
-  inPace: 0.7, // ... and on its way in to the pit lane (the queue formed, it doesn't hold it up)
+  pace: 0.9, // its speed: share of a road car's limit (src/safetyCar.js, the GT's speed profile) ...
+  inPace: 1, // ... and on its way in to the pit lane (the queue formed, it doesn't hold it up)
   catchUp: 0.85, // the most the field may carry behind it, catching up: share of the line's speed
   ahead: 150, // m ahead of the leader where it joins the track (clear of other cars)
   minOut: 40, // s out at least
