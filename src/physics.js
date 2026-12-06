@@ -179,6 +179,29 @@ export const SUSPENSION = {
   SUSPENSION.arbFront = Math.max(0, (share * Kr) / (1 - share) - Kf) / (4 * y2);
 }
 
+// Downforce and balance depend on ride height (#68). The floor makes AIR.floorShare of the
+// downforce, and its share on each axle follows that axle's ride height: it gains as the floor
+// nears the road (RIDE.exp, a power law: a few % per mm of the ~35 mm front ride height) up to
+// a stall, where the flow chokes and it falls away to nothing; the wings make the rest and
+// don't care. The ride height that counts is measured from where the car sits at that speed
+// on a flat road (the nominal downforce held by the springs: floorFactor is 1 there), so a
+// flat, level road makes exactly the downforce it did before, at every speed, and handling on
+// it is unchanged. It differs as the ride height does: compressions and dips (more), crests
+// (less), kerbs, braking dive (the front lower and the rear higher: more front, less rear).
+export const RIDE = {
+  front: 0.035, // m: the front floor's ride height at its flat-road rest at speed
+  rear: 0.05, // m: the rear floor's (the rake)
+  exp: 0.65, // floor downforce ∝ ride height^-exp
+  stall: 0.012, // m: the front floor chokes below this ... (rear: scaled by rear/front)
+  max: 1.6, // ... and no axle's floor makes more than this multiple
+};
+/** The floor's downforce multiple at ride height h (m) against its reference href. */
+function floorFactor(h, href) {
+  const R = RIDE, stall = R.stall * (href / R.front);
+  const g = Math.min(R.max, Math.pow(href / Math.max(h, stall), R.exp));
+  return h >= stall ? g : g * Math.max(0, h / stall) ** 2;
+}
+
 // Wall hits (wallImpact): impulses at the contact point.
 export const WALL = {
   bounce: 0.3, // the contact point comes off the wall at this share of its closing speed; the
@@ -853,9 +876,20 @@ export class CarPhysics {
     const da = this.dmgAero;
     const downforce = qd * P.ClA * (1 - aeroLoss) * da.floor;
     const lossL = dmg.wingLoss(0) * DAMAGE.wingAeroShare, lossR = dmg.wingLoss(1) * DAMAGE.wingAeroShare;
-    const aeroF = (downforce * P.aeroBalance) / 2;
+    // each axle's floor against its ride height: the nominal downforce held by the springs is
+    // the ride height's reference (the one this speed has on a flat road), and the body's heave,
+    // pitch and the ground under the wheels (the previous substep's compressions) move it
+    const Wh = this.wheels, SUR = SUSPENSION, RD = RIDE;
+    const nomF = (qd * P.ClA * P.aeroBalance) / 2, nomR = (qd * P.ClA * (1 - P.aeroBalance)) / 2; // per wheel
+    const rhF = RD.front + nomF / SUR.kFront - ((Wh[0].c ?? 0) + (Wh[1].c ?? 0)) / 2;
+    const rhR = RD.rear + nomR / SUR.kRear - ((Wh[2].c ?? 0) + (Wh[3].c ?? 0)) / 2;
+    const fs = AIR.floorShare;
+    const kF = 1 - fs + fs * floorFactor(rhF, RD.front), kR = 1 - fs + fs * floorFactor(rhR, RD.rear);
+    this.rideF = rhF;
+    this.rideR = rhR;
+    const aeroF = (downforce * P.aeroBalance * kF) / 2;
     const aeroFL = aeroF * (1 - lossL), aeroFR = aeroF * (1 - lossR);
-    const aeroR = downforce * (1 - P.aeroBalance) * da.rear;
+    const aeroR = downforce * (1 - P.aeroBalance) * da.rear * kR;
     const drag = qd * P.CdA * da.drag * Math.sign(vx);
     this.downforce = aeroR + aeroFL + aeroFR;
 
