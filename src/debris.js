@@ -130,6 +130,7 @@ function move(p, path, dt) {
 /** A car running into the piece: the piece is knocked away, and the part it hit is damaged. */
 function hitBy(p, car, dt) {
   if (car === p.owner && p.age < DEBRIS.grace) return;
+  if (car.ghost) return; // a retired car the marshals are lifting away (ai.js MARSHAL)
   const o = p.obj;
   const dx = o.position.x - car.position.x, dz = o.position.z - car.position.z;
   if (dx * dx + dz * dz > 36) return;

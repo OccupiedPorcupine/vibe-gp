@@ -32,7 +32,15 @@ const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphal
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_BACK = 3; // m a recovering car backs off (from a wall, a car) before it drives away
-const STAMP = 20, STAMP_OFFSET = 400; // timing loops every 20 m, from 400 m behind the line
+const STAMP = 20, STAMP_OFFSET = 400;
+/**
+ * Marshals (no-resets mode): a retired car stopped where it's in the way (on the asphalt or
+ * its kerbs, within `reach` m of the edge, or in the pit lane) is craned away. After `wait`
+ * s standing there it stops colliding (a ghost: nobody steers round it or hits it any more),
+ * rises `height` m over `lift` s and is gone. It stays in the standings as retired (OUT).
+ * A car that stopped further out, clear of the track, is left where it is.
+ */
+export const MARSHAL = { wait: 4, lift: 3, height: 6, reach: 2.5 }; // timing loops every 20 m, from 400 m behind the line
 const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
 
 /** Minimum-curvature racing line and its speed profile for a TrackPath. */
@@ -255,6 +263,16 @@ const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
 const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (see Race)
 const PIT_SCRUB = 1.2; // tyre wear in racing against the compound's clean-driving rate (sliding)
+// Pit exit: the lane's last REJOIN_SEEN m (past the limit line) count as already on the track,
+// at the merge point (rejoinLat), so traffic sees a car coming out before it is in the way.
+// The car rejoining holds that side of the track until it's up to speed (REJOIN_PACE of the
+// line's), for at most REJOIN_HOLD m, instead of cutting across to the line in front of
+// cars arriving at full speed
+const REJOIN_SEEN = 80, REJOIN_PACE = 0.85, REJOIN_HOLD = 500;
+/** Where a car leaving the pit lane rejoins the track: its pit-side edge (lateral, m). */
+const rejoinLat = (P) => P.pit.side * (P.hw - LINE_MARGIN);
+/** A car on the last stretch of the pit lane, about to rejoin: true. */
+const rejoining = (op) => op.onPitLane && op.pitS > op.track.pit.length - REJOIN_SEEN;
 const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -347,6 +365,7 @@ export class AIDriver {
     this.pit = null;
     this.planLap = null;
     this.mistake = null;
+    this.rejoin = null;
     this.rec = null;
     this.stuck = 0;
     this.tries = 0;
@@ -460,22 +479,23 @@ export class AIDriver {
     let urgent = false; // something is closing fast: move across quicker
     this.closeBehind = null; // { d, lat } of a car we're about to hit
     const range = 40 + v * 2.2; // look further up the road the faster we go
-    let blocker = null, blockerD = Infinity, blockerLine = 0, blockerExtra = 0, beside = null, besideDl = 0, besideExtra = 0;
+    let blocker = null, blockerLat = 0, blockerD = Infinity, blockerLine = 0, blockerExtra = 0, beside = null, besideLat = 0, besideDl = 0, besideExtra = 0;
     // the first seconds after the start the pack is bunched: give everyone more room
     const startGap = sinceGreen < 8 ? 4 : 0;
     for (const o of field) {
-      if (o === this.entry) continue;
+      if (o === this.entry || o.physics.ghost) continue;
       const op = o.physics;
       const d = lapDelta(op.trackS, s, L);
       if (d <= -6 || d >= range) continue;
-      const dl = op.lateral - car.lateral;
+      const opLat = rejoining(op) && !car.onPitLane ? rejoinLat(P) : op.lateral;
+      const dl = opLat - car.lateral;
       // a human driver can brake or swerve without warning: more room around the player
       const extra = (o.isPlayer ? 0.4 : 0) + st.room;
       // where our (offset) line will be when we get to it: the line can swing across the
       // road between here and there (Eau Rouge), so judge it there, not here
       const planned = this.line.latAt(s + d) + this.offset;
       const width = 2.6 + extra; // centre to centre: closer than this and we'd touch
-      const inPath = (d < 15 && Math.abs(dl) < width) || Math.abs(op.lateral - planned) < width;
+      const inPath = (d < 15 && Math.abs(dl) < width) || Math.abs(opLat - planned) < width;
       if (d > 4 && inPath) {
         // the speed it's about to slow to: a car ahead brakes for the corner too, and
         // following its present speed is how you run into the back of it
@@ -487,23 +507,25 @@ export class AIDriver {
         // about to hit it: closer than a car's length plus the distance to shed the closing
         // speed (at ~2 g) and a moment to react. Brake, and swerve to the side with room.
         if (Math.abs(dl) < 2.4 && closing > 2 && d < (5.5 + (closing * closing) / 40 + closing * 0.15) * st.late && (!this.closeBehind || d < this.closeBehind.d)) {
-          this.closeBehind = { d, lat: op.lateral };
+          this.closeBehind = { d, lat: opLat };
         }
         // don't run into it: be at its speed by the time we're a following gap behind,
         // unless we'll already be clear of it by the time we get there
         const gap = d - ((7 + v * 0.15) * st.gap + startGap + (o.isPlayer ? 3 : 0));
         const safe = Math.sqrt(opV ** 2 + 2 * PARAMS.brakeDecel * 0.6 * Math.max(0, gap));
-        if (Math.abs(op.lateral - planned) < width || d < 12) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
+        if (Math.abs(opLat - planned) < width || d < 12) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
         // the nearest car we're catching is the one to pass
         const needPass = closing > st.pass || (vt > opV + 2 && d < 20);
         if (needPass && d < blockerD) {
           blocker = op;
+          blockerLat = opLat;
           blockerD = d;
           blockerLine = planned - this.offset;
           blockerExtra = extra;
         }
       } else if (Math.abs(d) <= 6 + startGap && Math.abs(dl) < 3.5 + extra && (!beside || Math.abs(dl) < Math.abs(besideDl))) {
         beside = op;
+        besideLat = opLat;
         besideDl = dl;
         besideExtra = extra;
       }
@@ -522,7 +544,7 @@ export class AIDriver {
     const offTrack = Math.abs(car.lateral) > P.hw + 0.5;
     if (this.rec || this.stuck > 0.5 || offTrack || (v < 15 && v < this.line.vAt(s) * 0.4)) {
       for (const o of field) {
-        if (o === this.entry) continue;
+        if (o === this.entry || o.physics.ghost) continue;
         const d = lapDelta(o.physics.trackS, s, L);
         if (d < -3 && d > -90 && o.physics.speed > v + 8) yieldTo = o;
       }
@@ -535,22 +557,28 @@ export class AIDriver {
       // anyone alongside
       if (beside) {
         const side = besideDl > 0 ? -1 : 1;
-        const apart = clampLat(beside.lateral + side * (3.3 + besideExtra)) - lineLat;
+        const apart = clampLat(besideLat + side * (3.3 + besideExtra)) - lineLat;
         if (side > 0 ? apart > want : apart < want) want = apart;
       }
     } else if (blocker) {
       // pass on the side with more room, but never across a car alongside us
       // (room and offsets measured where the other car is)
       const there = this.line.limits(s + blockerD);
-      const roomL = there.left - blocker.lateral, roomR = blocker.lateral - there.right;
+      const roomL = there.left - blockerLat, roomR = blockerLat - there.right;
       let side = roomL > roomR ? 1 : -1;
       if (beside) side = besideDl > 0 ? -1 : 1;
       if ((side > 0 ? roomL : roomR) < 3) side = -side; // no room that side after all
-      want = Math.max(there.right, Math.min(there.left, blocker.lateral + side * (3.2 + blockerExtra))) - blockerLine;
+      want = Math.max(there.right, Math.min(there.left, blockerLat + side * (3.2 + blockerExtra))) - blockerLine;
     } else if (beside) {
       // alongside: hold our side, give each other a car's width
       const side = besideDl > 0 ? -1 : 1; // the other car is left of us: lean right
-      want = clampLat(beside.lateral + side * (3.3 + besideExtra)) - lineLat;
+      want = clampLat(besideLat + side * (3.3 + besideExtra)) - lineLat;
+    }
+    // just out of the pit lane: keep to the pit side of the track until up to speed
+    if (this.rejoin) {
+      this.rejoin.dist += v * dt;
+      if (this.rejoin.dist > REJOIN_HOLD || v > this.line.vAt(s) * this.pace * REJOIN_PACE) this.rejoin = null;
+      else want = clampLat(rejoinLat(P)) - lineLat;
     }
     vt = Math.min(vt, follow);
     // emergency: about to run into the back of someone, whatever the plan
@@ -726,7 +754,7 @@ export class AIDriver {
         if (dOff <= 0) vt = Math.min(vt, g.vAt(car.pitS + 2 + v * 0.08));
         // cars ahead in the way: don't run into them
         for (const o of field) {
-          if (o === e) continue;
+          if (o === e || o.physics.ghost) continue;
           const d = lapDelta(o.physics.trackS, s, L);
           if (d > 3 && d < 70 && Math.abs(o.physics.lateral - latAt(Math.max(0, dOff - d))) < 2.6) vt = Math.min(vt, ahead(d, Math.max(0, o.physics.speed)));
         }
@@ -744,11 +772,13 @@ export class AIDriver {
       const onTrack = !car.onPitLane && Math.abs(car.lateral) < P.hw + 1 && walledHere && !this.rec;
       pt.offLane = onTrack && !pt.served ? (pt.offLane ?? 0) + dt : 0;
       if (pt.offLane > PIT_LOST) return this.abandonPit('missedEntry');
-      // back out on the track at the far end: race from here, merging onto the line gently
+      // back out on the track at the far end: race from here, holding the pit side of the
+      // track until up to speed (see REJOIN_SEEN), then merging onto the line gently
       if (sl >= pit.length - 3 || (sl > pit.limitEnd && !car.onPitLane && Math.abs(car.lateral) < P.hw)) {
         this.pit = null;
         const { left, right } = this.line.limits(s);
         this.offset = this.offsetTarget = Math.max(right, Math.min(left, car.lateral)) - lineLat;
+        this.rejoin = { dist: 0 };
         return null;
       }
       const box = ps.box;
@@ -769,7 +799,7 @@ export class AIDriver {
         const l = latAt(x);
         return l * pit.outer > 0 ? pit.outer * Math.min(Math.abs(l), room(sl), room(x)) : l;
       };
-      tgt = a <= pit.length ? pit.poseAt(a, aimLat(a)) : P.poseAt(pit.exitS + a - pit.length, Math.max(-P.hw + 2, Math.min(P.hw - 2, pit.mainLat[pit.N - 1])));
+      tgt = a <= pit.length ? pit.poseAt(a, aimLat(a)) : P.poseAt(pit.exitS + a - pit.length, rejoinLat(P));
       vt = g.vAt(sl + 2 + v * 0.08);
       const dB = box.s - sl;
       if (!pt.served) {
@@ -790,7 +820,7 @@ export class AIDriver {
       const me = pit.query(car.position.x, car.position.z, car.pitIndex);
       for (const o of field) {
         const op = o.physics;
-        if (o === e || !op.onPitLane) continue;
+        if (o === e || !op.onPitLane || op.ghost) continue;
         const q = pit.query(op.position.x, op.position.z, op.pitIndex);
         const d = q.s - sl;
         if (d > 0 && d < 45 && Math.abs(q.lateral - latAt(q.s)) < 2.6) vt = Math.min(vt, ahead(d, Math.max(0, op.speed)));
@@ -967,11 +997,19 @@ export class AIDriver {
   respawn(field) {
     putBack(this.entry.physics, this.line, field, this.entry);
     this.offset = this.offsetTarget = 0;
+    this.rejoin = null;
     this.mistake = null; // or it's put back inside the same mistake and repeats it
     this.pit = null; // a stop under way is off; the next lap decides again
     this.planLap = null;
     this.entry.pitStop?.reset();
   }
+}
+
+/** How high the marshals' crane has lifted race entry e (m), for drawing it; 0 if it hasn't. */
+export function marshalLift(e) {
+  if (!e.physics.ghost) return 0;
+  const k = Math.min(1, (e.marshal?.lift ?? 0) / MARSHAL.lift);
+  return MARSHAL.height * k * k * (3 - 2 * k);
 }
 
 /**
@@ -987,7 +1025,9 @@ let stepNo = 0;
 export function collideCars(field, dt = 1 / 120) {
   CONTACTS.step = ++stepNo;
   for (let a = 0; a < field.length; a++) {
+    if (field[a].physics.ghost) continue; // being lifted away by the marshals (Race.marshal)
     for (let b = a + 1; b < field.length; b++) {
+      if (field[b].physics.ghost) continue;
       const hit = collidePair(field[a].physics, field[b].physics, dt);
       if (!hit) continue;
       CONTACTS.touches++;
@@ -1285,7 +1325,7 @@ export function putBack(car, line, field = [], entry = null) {
   const P = car.track;
   let s = car.trackS - 10;
   for (let tries = 0; tries < 10; tries++) {
-    const clear = field.every((o) => o === entry || Math.abs(lapDelta(o.physics.trackS, s, P.length)) > 25);
+    const clear = field.every((o) => o === entry || o.physics.ghost || Math.abs(lapDelta(o.physics.trackS, s, P.length)) > 25);
     if (clear) break;
     s -= 20;
   }
@@ -1478,6 +1518,9 @@ export class Race {
       e.finishTime = null;
       e.flagAt = undefined;
       e.retired = false;
+      e.marshal = null;
+      e.cleared = false;
+      e.physics.ghost = false;
       e.stops = 0;
       e.pitStop?.reset();
       if (e.driver) {
@@ -1490,6 +1533,7 @@ export class Race {
         e.driver.rec = null;
         e.driver.tries = 0;
         e.driver.parking = null;
+        e.driver.rejoin = null;
         e.driver.mistake = null;
       }
     }
@@ -1515,9 +1559,11 @@ export class Race {
       if (settings.damage !== undefined) p.damageOn = settings.damage;
       if (settings.resets !== undefined) e.driver.resets = settings.resets;
       // retired: abandoned where it stopped, brakes on and the engine off. Another car can
-      // still shove it (collideCars), and its tyres scrub it to a stop
+      // still shove it (collideCars), and its tyres scrub it to a stop. If it's in the way,
+      // the marshals take it away (MARSHAL)
       if (e.retired) {
-        p.step({ steer: 0, throttle: 0, brake: 1, parked: true }, dt);
+        if (!e.cleared) p.step({ steer: 0, throttle: 0, brake: 1, parked: true }, dt);
+        this.marshal(e, dt);
         continue;
       }
       // finished: cruise round at a gentle pace
@@ -1556,6 +1602,23 @@ export class Race {
       }
     }
     this.rank();
+  }
+
+  /** The marshals at a retired car (see MARSHAL). */
+  marshal(e, dt) {
+    const p = e.physics, m = (e.marshal ??= { still: 0, lift: 0 });
+    if (e.cleared) return;
+    if (p.ghost) {
+      m.lift += dt;
+      if (m.lift >= MARSHAL.lift) e.cleared = true;
+      return;
+    }
+    m.still = Math.abs(p.speed) < 0.5 ? m.still + dt : 0;
+    const inTheWay = p.onPitLane || Math.abs(p.lateral) < this.path.hw + MARSHAL.reach;
+    if (m.still > MARSHAL.wait && inTheWay) {
+      p.ghost = true;
+      this.onMarshal?.(e);
+    }
   }
 
   rank() {

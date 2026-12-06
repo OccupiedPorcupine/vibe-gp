@@ -23,7 +23,8 @@ import { PitCrews } from './pitCrew.js';
 import { COMPOUND_LIST } from './tyres.js';
 import { DAMAGE } from './damage.js';
 import { Sound } from './sound.js';
-import { Race, LEVELS as AI_LEVELS, AIDriver, Entry, racingLine, STYLES, raceLaps } from './ai.js';
+import { Race, LEVELS as AI_LEVELS, AIDriver, Entry, racingLine, STYLES, raceLaps, marshalLift } from './ai.js';
+import { MarshalCrane } from './marshals.js';
 import { FreeCam } from './freecam.js';
 import { IncidentMonitor } from './incidents.js';
 import { Director } from './director.js';
@@ -288,6 +289,7 @@ async function start() {
   const pitStop = new PitStop();
   const boxMarker = new BoxMarker(); // big green arrow in the pit lane beside the player's box
   scene.add(boxMarker.group);
+  const crane = new MarshalCrane(scene); // lifts retired cars off the track (no-resets mode)
   const shapes = new ShapeOverlay(scene); // the cars' collision boxes (key O), off to start with
 
   let track = null;
@@ -441,12 +443,14 @@ async function start() {
       if (mc) dist = Math.min(dist, Math.hypot(p.position.x - mc.position.x, p.position.z - mc.position.z));
       for (const v of director.viewpoints ?? []) if (v !== p.position) dist = Math.min(dist, Math.hypot(p.position.x - v.x, p.position.z - v.z));
       c.setLod(dist);
-      c.update(p, dt, out?.lift ?? 0);
+      c.update(p, dt, (out?.lift ?? 0) + marshalLift(e)); // on the jacks, or the marshals' crane
+      c.group.visible = !e.cleared;
       c.setWing(p.damage, 'car', p);
       c.setDamage(p.damage, p, dt);
       c.setCompound(out?.compound ?? p.compound);
       for (let i = 0; i < 4; i++) c.setWheelVisible(i, out ? out.wheelOn[i] : true);
     }
+    crane.update(race?.entries, carOf);
   }
 
   /**

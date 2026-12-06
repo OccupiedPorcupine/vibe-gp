@@ -232,7 +232,7 @@ export class Hud {
     if (this.gpsBox && this.box) place(this.gpsBox, this.box.x, this.box.z);
     for (const d of this.aiDots ?? []) {
       place(d.g, d.e.physics.position.x, d.e.physics.position.z);
-      setAttr(d.g, 'opacity', d.e.retired ? '0.35' : '1');
+      setAttr(d.g, 'opacity', d.e.cleared ? '0' : d.e.retired ? '0.35' : '1');
     }
     // the next corner ahead, its name and how far
     const L = path.length;
@@ -278,7 +278,7 @@ export class Hud {
     for (const { e, c } of this.mapMode === 'full' ? this.aiDots : []) {
       setAttr(c, 'cx', e.physics.position.x.toFixed(1));
       setAttr(c, 'cy', e.physics.position.z.toFixed(1));
-      setAttr(c, 'opacity', e.retired ? '0.35' : '1');
+      setAttr(c, 'opacity', e.cleared ? '0' : e.retired ? '0.35' : '1');
     }
     const me = race.player;
     setText(this.el.pos ??= document.getElementById('pos'), `${me.position} / ${race.entries.length}`);
