@@ -16,7 +16,7 @@ const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
 const { Race, AIDriver, teamPace } = await import('../src/ai.js');
-const { SC } = await import('../src/flags.js');
+const { SC, queuedTo } = await import('../src/flags.js');
 
 const id = process.argv[2] || 'monaco', seed = +(process.argv[3] ?? 1);
 const stopAt = +(process.argv[4] ?? 70), stopFor = +(process.argv[5] ?? 30);
@@ -52,7 +52,8 @@ race.flags.onEvent = (e, kind, info) => {
       // the queue behind the safety car: each running car's gap to the car in front on the road
       const sc = race.sc.physics;
       const cars = running().filter((x) => !x.physics.onPitLane).map((x) => ({ x, d: lapDelta(sc.trackS, x.physics.trackS) })).sort((a, b) => a.d - b.d);
-      queue = cars.map((c, i) => ({ name: name(c.x), gap: c.d - (i ? cars[i - 1].d : 0) }));
+      queue = cars.map((c, i) => ({ name: name(c.x), gap: c.d - (i ? cars[i - 1].d : 0), v: c.x.physics.speed }));
+      queue.forEach((q) => (q.close = queuedTo(q.gap, q.v)));
     }
     return;
   }
@@ -79,7 +80,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
 
 console.log(`${P.def.name}, seed ${seed}: a car stops at ${stopAt} s for ${stopFor} s`);
 for (const l of log) console.log(`  ${l}`);
-if (queue) console.log(`  queue as it came in (gap to the car in front, m): ${queue.map((q) => `${q.name} ${q.gap.toFixed(0)}`).join(', ')}`);
+if (queue) console.log(`  queue as it came in (gap to the car in front, m and s): ${queue.map((q) => `${q.name} ${q.gap.toFixed(0)} m ${(q.gap / Math.max(q.v, 1)).toFixed(1)} s`).join(', ')}`);
 // the order kept: the cars that neither pitted nor dropped out under it, in the same order
 const kept = (list) => list.filter((n) => {
   const e = race.entries.find((x) => name(x) === n);
@@ -89,7 +90,7 @@ const a = kept(orderOut ?? []), b = kept(orderGreen).filter((n) => a.includes(n)
 const checks = [
   ['deploys', at.sc !== undefined, at.sc !== undefined ? `out at ${at.sc.toFixed(1)} s (${(at.sc - stopAt).toFixed(1)} s after the stop; trigger ${SC.after} s)` : 'never'],
   ['comes in', at.scIn !== undefined, at.scIn !== undefined ? `in at ${at.scIn.toFixed(1)} s, pulled off at ${at.restart?.toFixed(1)} s` : 'never'],
-  ['queue formed', !!queue && queue[0]?.gap < SC.queue && queue.filter((q) => q.gap < 60).length >= 0.7 * queue.length, queue ? `leader ${queue[0]?.gap.toFixed(0)} m behind it; ${queue.filter((q) => q.gap < 60).length} of ${queue.length} within 60 m of the car ahead` : '-'],
+  ['queue formed', !!queue && queue[0]?.close && queue.filter((q) => q.close).length >= 0.7 * queue.length, queue ? `leader ${queue[0]?.gap.toFixed(0)} m behind it; ${queue.filter((q) => q.close).length} of ${queue.length} within ${SC.queue} m or ${SC.queueGap} s of the car ahead` : '-'],
   // a pass given back at once is allowed (cars side by side in a corner as the field bunches)
   ['no overtakes kept under it', race.flags.stats.penalties === penalties0 && race.flags.owe.size === 0, `${race.flags.stats.passes - passes0} passes, ${race.flags.stats.givenBack} given back, ${race.flags.stats.penalties - penalties0} penalties during it`],
   ['order kept', a.join() === b.join(), `out: ${a.join(' ')}\n      green: ${b.join(' ')}`],

@@ -19,8 +19,9 @@
 // then under the yellow rules: no overtaking (it included), and no more than SC.catchUp of
 // the line's speed, so the cars behind close up into a queue. The pit lane stays open.
 // Once the track has been clear for SC.clear s (and it has been out SC.minOut s, with the
-// queue formed: SC.queued of the running cars within SC.queue m of the car ahead) it's in this lap: it pulls off into the pit lane's mouth, the leader sets
-// the pace, and racing resumes as the leader crosses the line. Race (src/ai.js) drives the
+// queue formed: SC.queued of the running cars within SC.queue m or SC.queueGap s of the
+// car ahead) it's in this lap: it speeds up to SC.inPace, pulls off into the pit lane's
+// mouth, the queue holds station, and racing resumes as the first of it crosses the line. Race (src/ai.js) drives the
 // car itself: spawnSC, removeSC, sc, scPeelS.
 
 /** How far the car is sliding: the angle between where it points and where it's going (rad). */
@@ -57,15 +58,20 @@ export const SC = {
   pile: 2, // ... or this many stopped at once ...
   pileFor: 4, // ... each for this long (s)
   onTrack: 1, // m past the asphalt edge that still counts as on the track
-  pace: 0.6, // its speed: share of the AI line's
+  pace: 0.5, // its speed: share of the AI line's ...
+  inPace: 0.7, // ... and on its way in to the pit lane (the queue formed, it doesn't hold it up)
   catchUp: 0.85, // the most the field may carry behind it, catching up: share of the line's speed
   ahead: 150, // m ahead of the leader where it joins the track (clear of other cars)
   minOut: 40, // s out at least
   clear: 5, // s with nothing stopped on the track before it comes in
-  queue: 60, // m: the queue has formed when the cars running are this close to the one in front (most of them)
-  queued: 0.8,
+  queue: 60, // m: the queue has formed when the cars running are this close to the one in front ...
+  queueGap: 2, // ... or this many seconds behind it at their speed (a queue stretches at speed) ...
+  queued: 0.7, // ... most of them
   restartFor: 90, // s at most from pulling off to the green (the leader not reaching the line)
 };
+
+/** Is a car gap m behind the one in front, going v m/s, in the queue behind the safety car? */
+export const queuedTo = (gap, v) => gap < Math.max(SC.queue, SC.queueGap * v);
 
 const lapDelta = (s1, s0, L) => {
   let d = s1 - s0;
@@ -223,9 +229,9 @@ export class Flags {
   queued(L) {
     const s0 = this.race.sc.physics.trackS;
     const d = this.race.entries.filter((e) => !e.retired && !e.finished && !e.physics.onPitLane && !(e.still > 1))
-      .map((e) => lapDelta(s0, e.physics.trackS, L)).sort((a, b) => a - b);
+      .map((e) => ({ d: lapDelta(s0, e.physics.trackS, L), v: e.physics.speed })).sort((a, b) => a.d - b.d);
     let close = 0;
-    d.forEach((x, i) => (close += x - (i ? d[i - 1] : 0) < SC.queue ? 1 : 0));
+    d.forEach((x, i) => (close += queuedTo(x.d - (i ? d[i - 1].d : 0), x.v) ? 1 : 0));
     return d.length > 0 && close >= SC.queued * d.length;
   }
 
@@ -257,13 +263,14 @@ export class Flags {
       if (sc.t > SC.minOut && sc.clear > SC.clear && (this.queued(L) || sc.t > 4 * SC.minOut)) {
         sc.phase = 'in';
         sc.t = 0;
+        race.sc.driver.pace = SC.inPace;
         this.onEvent?.(null, 'scIn');
       }
     } else if (sc.phase === 'in') {
       // into the pit lane's mouth, up to a lap away (or anywhere, if it hasn't got there in
       // the time a lap at its pace takes)
       const d = lapDelta(race.scPeelS, race.sc.physics.trackS, L);
-      if ((d <= 0 && d > -60) || sc.t > 30 + L / 20) {
+      if ((d <= 0 && d > -60) || sc.t > 30 + L / (20 * SC.inPace)) {
         // the queue (the cars close behind it) races from the line: the first of them to
         // cross it on the track (not one that has peeled off into the pits) brings the green
         const s0 = race.sc.physics.trackS;
