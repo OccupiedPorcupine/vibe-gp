@@ -47,14 +47,15 @@ const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
  * Squeezing past stopped cars (a wreck, a car the marshals haven't reached, one getting
  * itself going): the AI finds the widest gap beside them, between the walls (or a little
  * past the kerbs where there's no wall), and creeps through it rather than driving into the
- * back of them. still: m/s under which a car counts as stopped; range: m ahead it plans for;
+ * back of them. still: m/s under which a car counts as stopped, once it has been for
+ * stillFor s (Race keeps the time: a car pulling away from the grid isn't a wreck); range: m ahead it plans for;
  * cluster: m along the track that stopped cars count as one blockage; edge: m it keeps from
  * a wall face; open: m past the kerbs it uses where there's no wall; margin: m of clearance
  * beside its own width; v0 / perM: its speed through the gap, m/s, and the extra per m of
  * room to spare; wait: s it waits, stopped, behind a blockage with no gap before trying its
  * own way out (recover).
  */
-const SQUEEZE = { still: 2.5, range: 160, cluster: 9, edge: 0.35, open: 1.5, margin: 0.5, v0: 4, perM: 7, wait: 20 };
+const SQUEEZE = { still: 2.5, stillFor: 1, range: 160, cluster: 9, edge: 0.35, open: 1.5, margin: 0.5, v0: 4, perM: 7, wait: 20 };
 const HALF_W = Math.max(HULL.y1, -HULL.y0); // the car's half width (m)
 
 /**
@@ -710,7 +711,7 @@ export class AIDriver {
     for (const o of field) {
       if (o === this.entry) continue;
       const op = o.physics;
-      if (op.ghost || Math.abs(op.speed) > SQUEEZE.still || op.onPitLane !== car.onPitLane) continue;
+      if (op.ghost || !((o.still ?? 0) > SQUEEZE.stillFor) || op.onPitLane !== car.onPitLane) continue;
       const d = lapDelta(op.trackS, s, L);
       if (d < -12 || d > Math.min(range, SQUEEZE.range)) continue;
       const ext = extentOn(P, P.wrap(op.trackIndex < 0 ? 0 : op.trackIndex), op);
@@ -868,11 +869,15 @@ export class AIDriver {
           vt = Math.min(vt, Math.sqrt(u * u + 2 * pitDecel(u) * Math.max(0, d - 3 - v * 0.08)));
         }
         if (dOff <= 0) vt = Math.min(vt, g.vAt(car.pitS + 2 + v * 0.08));
-        // cars ahead in the way: don't run into them
+        // cars ahead in the way: don't run into them. One stopped there (a wreck in the lane's
+        // mouth): the stop is off, and the car races on round it (squeezePlan)
         for (const o of field) {
           if (o === e || o.physics.ghost) continue;
           const d = lapDelta(o.physics.trackS, s, L);
-          if (d > 3 && d < 70 && Math.abs(o.physics.lateral - latAt(Math.max(0, dOff - d))) < 2.6) vt = Math.min(vt, ahead(d, Math.max(0, o.physics.speed)));
+          if (d > 3 && d < 70 && Math.abs(o.physics.lateral - latAt(Math.max(0, dOff - d))) < 2.6) {
+            if ((o.still ?? 0) > SQUEEZE.stillFor && !o.physics.onPitLane) return this.abandonPit('blockedEntry');
+            vt = Math.min(vt, ahead(d, Math.max(0, o.physics.speed)));
+          }
         }
       }
     }
@@ -1702,6 +1707,8 @@ export class Race {
     const L = this.path.length;
     for (const e of this.entries) {
       e.track(L, this.time);
+      // how long it has stood still (squeezePlan: a stopped car, not one just pulling away)
+      e.still = !holding && Math.abs(e.physics.speed) < SQUEEZE.still ? (e.still ?? 0) + dt : 0;
       const lap = Math.floor(e.progress / L) + 1; // lap 1 starts at the line
       if (lap > e.lap && e.progress >= 0) e.lap = lap;
       if (!e.finished && !e.retired && e.progress >= (e.flagAt ?? this.laps * L)) {
