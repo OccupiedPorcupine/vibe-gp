@@ -209,6 +209,7 @@ async function start() {
         race, physics, path: track.path, field: race?.entries ?? [entry],
         driver: new AIDriver(entry, race?.line ?? soloLine.line, { pace: 0.9, reaction: 0, seed: 4242, style: { ...STYLES.smooth, mistakes: 0 } }),
       };
+      autopilot.driver.race = race; // it keeps to the flags (src/flags.js) for you
     }
     return autopilot.driver.drive(autopilot.field, race ? race.sinceGreen : startLights.holding ? 0 : 99, dt);
   }
@@ -406,6 +407,18 @@ async function start() {
       race.onFinish = (e, place) => {
         if (e.isPlayer) timer.flash = { text: place === 1 ? 'YOU WIN!' : `FINISHED P${place}`, until: timer.time + 6, best: place === 1 };
         else if (place === 1 && !race.player.finished) timer.flash = { text: `CHEQUERED FLAG · ${e.team.name.toUpperCase()} WINS`, until: timer.time + 3 };
+      };
+      // yellow flags (src/flags.js): what the stewards say to the car you're driving
+      race.flags.onEvent = (e, kind, info) => {
+        if (e !== (driving ? watching : race.player)) return;
+        const other = info.other ? (info.other.isPlayer ? 'YOUR CAR' : info.other.team.name.toUpperCase()) : '';
+        const text = {
+          owe: `OVERTAKING UNDER YELLOW · LET ${other} BY`,
+          given: 'PLACE GIVEN BACK',
+          speeding: `SPEEDING UNDER YELLOW · WARNING ${info.warnings}`,
+          penalty: `+${info.seconds} S PENALTY · ${info.why === 'overtake' ? 'OVERTAKING' : 'SPEEDING'} UNDER YELLOW`,
+        }[kind];
+        timer.flash = { text, until: timer.time + (kind === 'given' ? 1.5 : 3), warn: kind !== 'given' };
       };
       race.onRetire = (e) => {
         monitor.retired(e, freecam.active);
@@ -843,6 +856,7 @@ async function start() {
     const label = watching ? `${camMode} · ${watching.team.name}${driving ? ' · YOU' : ''}` : camMode;
     hud.update(viewed, timer, label, driving ? watching.pitStop : watching ? null : pitStop, paused ? 0 : dt);
     hud.updateRace(now / 1000);
+    hud.updateFlag(race, driving ? watching : watching ? null : race?.player);
     sound.update(viewed, { camera, mode: camMode, racing: !menu.visible && !paused });
     if (import.meta.env.DEV) {
       window.__game = { shapes, rig, freecam, monitor, race, physics, timer, startLights, track, pitStop, crews, loadTrack, TRACKS, menu, car, setTeam, TEAMS, scene, sun, floods, renderer, sound };
