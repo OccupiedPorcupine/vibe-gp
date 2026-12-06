@@ -671,19 +671,26 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
     check(f.t > 0.4 && f.peak > 0.6 && f.pitchUp > 0.17 && f.landed !== null,
       'key L at 50 m/s: a nose-up hop that lands', `airtime ${f.tFirst.toFixed(2)} s, peak ${f.peak.toFixed(2)} m, nose up ${(f.pitchUp * 57.3).toFixed(0)}°, first touch ${f.first?.toFixed(2)} m/s, hardest ${f.landed?.toFixed(2)} m/s`);
     const yaw0 = coast.yaw;
-    let load = Infinity;
+    // (a wheel can skip over a kerb's edge on its springs: the longest it stays light is what counts)
+    let load = Infinity, light = 0, lightest = 0;
+    const lightFor = [0, 0, 0, 0];
     for (let i = 0; i < 120; i++) {
       car.step({ throttle: 1, brake: 0, steer: 0 }, dt);
       steer.step({ throttle: 0, brake: 0, steer: 0.4 }, dt);
       coast.step({ throttle: 0, brake: 0, steer: 0 }, dt);
       if (![car, steer, coast].every(finite)) nan++;
       load = Math.min(load, ...car.wheels.map((w) => w.load));
+      car.wheels.forEach((w, k) => {
+        lightFor[k] = w.load < 1000 ? lightFor[k] + dt : 0;
+        lightest = Math.max(lightest, lightFor[k]);
+      });
     }
+    light = lightest;
     const v = (c) => Math.hypot(c.vel.x, c.vel.z);
     const turn = (c) => Math.abs(c.yaw - yaw0);
-    check(v(car) > v(coast) + 1 && turn(steer) > turn(coast) + 0.05 && load > 1000 && Math.abs(car.pitch) < 0.05,
+    check(v(car) > v(coast) + 1 && turn(steer) > turn(coast) + 0.05 && light < 0.1 && Math.abs(car.pitch) < 0.05,
       'after landing it drives on: tyres loaded, throttle and steering work',
-      `1 s on throttle ${v(car).toFixed(1)} m/s vs coasting ${v(coast).toFixed(1)} m/s; steering turned ${(turn(steer) * 57.3).toFixed(0)}° vs ${(turn(coast) * 57.3).toFixed(0)}°; least wheel load ${load.toFixed(0)} N`);
+      `1 s on throttle ${v(car).toFixed(1)} m/s vs coasting ${v(coast).toFixed(1)} m/s; steering turned ${(turn(steer) * 57.3).toFixed(0)}° vs ${(turn(coast) * 57.3).toFixed(0)}°; least wheel load ${load.toFixed(0)} N, longest any wheel was under 1 kN ${(light * 1000).toFixed(0)} ms`);
   }
 
   // mid-corner: on the ground the car turns; in the air it goes straight on, still yawing
@@ -787,13 +794,28 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       `hit ${car.impact.toFixed(1)} m/s at ${hitAir.toFixed(2)} m up, pen ${pen.toFixed(2)} m`);
   }
 
-  // box heights: in the air they rise with `air` and tilt with pitch and roll
+  // box heights: on the ground they follow the sprung body's heave, pitch and roll; in the air
+  // they rise with `air` and tilt with pitch and roll
   {
     const car = rolling(0);
+    const rest = { pitch: car.pitch, roll: car.roll, heave: car.heave };
+    car.pitch = car.roll = car.heave = 0;
     const ground = carBoxes(car).map((b) => [b.h0, b.h1]);
-    car.pitch = 0.03; // the suspension's tilt on the ground doesn't move the boxes
-    const same = carBoxes(car).every((b, k) => b.h0 === ground[k][0] && b.h1 === ground[k][1]);
-    check(same, 'on the ground: box heights ignore the suspension tilt');
+    car.pitch = 0.03; // nose down on its springs: the boxes ahead of the CoG drop, those behind rise
+    car.roll = 0.02;
+    car.heave = 0.01;
+    let spring = 0;
+    {
+      const sp = Math.sin(car.pitch), sr = Math.sin(car.roll);
+      const boxes = carBoxes(car);
+      for (let k = 0; k < boxes.length; k++) {
+        const b = boxes[k], d = b.def, mx = (d.x0 + d.x1) / 2, my = (d.y0 + d.y1) / 2;
+        const off = car.heave - sp * mx + sr * my, ext = Math.abs(sp) * b.hx + Math.abs(sr) * b.hy;
+        spring = Math.max(spring, Math.abs(b.h0 - (ground[k][0] + off - ext)), Math.abs(b.h1 - (ground[k][1] + off + ext)));
+      }
+    }
+    check(spring < 1e-9, 'on the ground: boxes follow the sprung body (heave, pitch, roll)', `worst ${spring.toExponential(1)} m`);
+    car.pitch = rest.pitch; car.roll = rest.roll; car.heave = rest.heave;
     car.airborne = true;
     car.air = 1.2;
     car.pitch = -0.3; // nose up
