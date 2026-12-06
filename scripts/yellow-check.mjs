@@ -57,7 +57,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   }
   const ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
   player.step(holding ? { ...ctl, hold: true } : ctl, dt);
-  race.stepAI(holding, dt, { resets: false });
+  race.stepAI(holding, dt, { resets: false, safetyCar: false }); // (a stop this long brings the safety car out: sc-check)
   if (!stopper || inAt !== undefined) continue;
   const sp = stopper.physics;
   if (outAt === undefined && Math.abs(sp.speed) < YELLOW.stopped) {
