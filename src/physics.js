@@ -5,9 +5,11 @@
 // Per sub-step:
 //  1. Aerodynamics: downforce and drag ∝ v² (ClA, CdA), downforce split
 //     front/rear by aero balance. Kerbs and grass upset the floor and cut it.
-//  2. Vertical loads: static weight + downforce + longitudinal and lateral load
-//     transfer (from CoG height and measured accelerations), split per axle by
-//     roll stiffness. Ridged kerbs and rough grass modulate the load.
+//  2. Vertical loads: the sprung body (heave, pitch and roll: SUSPENSION) rides on four
+//     spring-damper corners over the ground under each wheel (kerbs, crests and dips
+//     compress or extend them), and the springs' forces are the wheels' loads: weight,
+//     downforce and the load transfer, with its real timing. Ridged kerbs and rough grass
+//     modulate the load.
 //  3. Each wheel: contact-patch velocity → slip angle and slip ratio → combined
 //     Magic-Formula force on that wheel's own surface. Wheel spin is integrated
 //     semi-implicitly from drive/brake torque against the tyre force, so
@@ -79,6 +81,7 @@ export const PARAMS = {
 };
 
 const D = CAR_DIMS;
+const D_TRACK = D.track;
 const A_FRONT = D.frontAxle; // CoG → front axle
 const B_REAR = -D.rearAxle; // CoG → rear axle
 const L = A_FRONT + B_REAR;
@@ -145,6 +148,36 @@ export const AIR = {
   settleSpeed: 1, // ... moving up or down slower than this (m/s) ...
   settleRate: 0.5, // ... and turning slower than this (rad/s)
 };
+
+// The sprung body on the ground (#67): heave, pitch and roll over four corners, each a spring
+// and a damper (plus an anti-roll bar per axle and a bump stop), with the tyres taking the
+// ground's height as it comes (a first-order lag: the tyre's give and the wheel's own mass
+// smooth a kerb's edge and its ridges). The spring rates are chosen for the ride
+// frequencies in the issue (heave about 5 Hz at the reference mass; pitch and roll 7-8 Hz,
+// stiff and well damped, as a ground-effect car must be) and the front anti-roll bar so that
+// steady-state lateral load transfer splits front and rear as PARAMS.rollStiffFront says: the
+// handling balance stays as it was, and only the transients (and the road's own shape) change.
+// Load transfer under braking or acceleration is exact whatever the rates (statics).
+export const SUSPENSION = {
+  kFront: 200000, // N/m per corner (a wheel rate: motion ratio included)
+  kRear: 230000,
+  cFront: 8000, // N·s/m per corner
+  cRear: 8800,
+  travel: 0.075, // m of compression past rest (with downforce) before the bump stops (the plank)
+  stopK: 2e6, // N/m: the bump stop
+  stopC: 2e4, // N·s/m
+  lag: 0.012, // s: the tyre's response to the ground's height
+  stopDamage: 2, // m/s into the bump stop that starts to hurt (a hard landing's quarter-car speed scale)
+};
+{
+  // front anti-roll bar: whatever makes the front axle's share of the roll stiffness
+  // PARAMS.rollStiffFront. Springs give 2·k·y² per axle; a bar a (N/m, force per difference of
+  // the two wheels' compression) 4·a·y².
+  const y2 = D_TRACK * D_TRACK;
+  const Kf = 2 * SUSPENSION.kFront * y2, Kr = 2 * SUSPENSION.kRear * y2;
+  const share = PARAMS.rollStiffFront;
+  SUSPENSION.arbFront = Math.max(0, (share * Kr) / (1 - share) - Kf) / (4 * y2);
+}
 
 // Wall hits (wallImpact): impulses at the contact point.
 export const WALL = {
@@ -309,7 +342,10 @@ export class CarPhysics {
     // road. In the air: the car's real attitude, measured from the horizon.
     this.pitch = 0;
     this.roll = 0;
-    this.heave = 0;
+    this.heave = 0; // the body's heave (m, + up), without the steady sink under downforce
+    this.z = 0; // the sprung body's heave from rest at the reference ride (m, + up) ...
+    this.zv = 0; // ... and its speed
+    this.groundInit = false; // the wheels' ground lag starts from the ground as it is
     this.air = 0; // m: the car's reference point above the road (0 on the ground)
     this.vy = 0; // m/s: vertical speed, + = up
     this.airborne = false; // from launch() to touchdown
@@ -367,6 +403,9 @@ export class CarPhysics {
       toe: 0, // rad of toe from bent suspension
       dist: 0, // rolled distance, drives the kerb-ridge phase
       ground: 0, // world height of the ground under this wheel (road + kerb)
+      e: 0, // ... and above the road plane under the car (m)
+      eF: 0, // ... as the tyre follows it (lagged), and its speed
+      eFv: 0,
       vcurv: 0, // the road's vertical curvature under it (1/m, + = dip)
     }));
     this.compound ??= COMPOUNDS.medium; // a reset keeps the compound, on a fresh set
@@ -491,17 +530,10 @@ export class CarPhysics {
     // --- derived values for HUD / visuals ---
     const f = { x: Math.sin(this.yaw), z: Math.cos(this.yaw) };
     this.speed = this.vel.x * f.x + this.vel.z * f.z;
-    const kf = 1 - Math.exp(-6 * dt);
-    let bump = 0;
-    for (const w of this.wheels) {
-      if (w.surface.bump) bump += Math.sin((w.dist / w.surface.bumpWavelength) * Math.PI * 2) * 0.004 * w.surface.bump;
-    }
-    if (!this.airborne) {
-      // on the ground: the suspension's tilt against the road
-      this.pitch += (this.tiltPitch() - this.pitch) * kf;
-      this.roll += (this.tiltRoll() - this.roll) * kf;
-    }
-    this.heave = this.airborne ? 0 : bump * Math.min(absV / 20, 1);
+    // on the ground pitch, roll and heave are the sprung body's own (substep); the heave drawn
+    // leaves out the steady sink under downforce (the car is drawn at its ride height)
+    const sink = this.downforce / (2 * (SUSPENSION.kFront + SUSPENSION.kRear));
+    this.heave = this.airborne ? 0 : clamp(this.z + sink, -0.06, 0.06);
     // parked, or held on the brakes, and all but stopped: static friction holds it, even on
     // a steep slope
     const onBrakes = this.parked || (!this.reverseArmed && this.brake > 0 && this.throttle === 0);
@@ -535,16 +567,6 @@ export class CarPhysics {
     for (const w of this.wheels) w.omega = 0;
   }
 
-  /** The suspension's tilt on the ground (+ = nose down), from the braking or acceleration. */
-  tiltPitch() {
-    return clamp(-this.longAccel * 0.0012, -0.035, 0.035);
-  }
-
-  /** The suspension's roll on the ground (+ = left side up), from the cornering. */
-  tiltRoll() {
-    return clamp(this.latAccel * 0.0012, -0.04, 0.04);
-  }
-
   /**
    * Leave the ground: vy (m/s, + up), pitchRate and rollRate (rad/s, + = nose down, left side
    * up). The single way a car takes off. While already in the air, adds to the current speed
@@ -560,6 +582,7 @@ export class CarPhysics {
     this.vy = vy;
     this.pitchRate = pitchRate;
     this.rollRate = rollRate;
+    this.z = this.zv = 0;
     // it leaves with its tyres on the road (the suspension's tilt dips one end a little)
     const sp = Math.sin(this.pitch), sr = Math.sin(this.roll);
     let air = 0;
@@ -585,14 +608,17 @@ export class CarPhysics {
    * pitchRel, rollRel: the car's attitude against the road at that hit.
    */
   onLand(vyImpact, pitchRel, rollRel) {
+    // pitch and roll are the sprung body's attitude against the road again (the road's slope
+    // back in), with the rates it landed with, and heave starts from rest: the springs take it
+    // from here without a jump in attitude
+    this.pitch += Math.atan(this.gradeF);
+    this.roll -= Math.atan(this.gradeL);
+    this.z = 0;
+    this.zv = clamp(this.vy, -2, 2);
+    this.groundInit = false;
     this.airborne = false;
     this.air = 0;
     this.vy = 0;
-    this.pitchRate = 0;
-    this.rollRate = 0;
-    // pitch and roll are the suspension's tilt against the road again
-    this.pitch = this.tiltPitch();
-    this.roll = this.tiltRoll();
   }
 
   /**
@@ -604,7 +630,7 @@ export class CarPhysics {
    * the pushes (at a launch: no hits, no damage, no settling).
    */
   groundContact(h, vx, sin, cos, quiet = false) {
-    const P = PARAMS, A = AIR, m = P.mass;
+    const P = PARAMS, A = AIR, m = this.mass;
     // the attitude against the road, and how fast the road under the car rises or falls
     const pRel = this.pitch + Math.atan(this.gradeF), rRel = this.roll - Math.atan(this.gradeL);
     const sp = Math.sin(pRel), sr = Math.sin(rRel), cp = Math.cos(this.pitch), cr = Math.cos(this.roll);
@@ -737,7 +763,7 @@ export class CarPhysics {
   /** A sub-step in the air: ballistic, with drag and aero, and no tyre forces. */
   substepAir(h) {
     const P = PARAMS, A = AIR;
-    const m = P.mass;
+    const m = this.mass;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     const vx = this.vel.x * sin + this.vel.z * cos;
     const qd = 0.5 * RHO * vx * vx;
@@ -820,21 +846,44 @@ export class CarPhysics {
     const drag = qd * P.CdA * da.drag * Math.sign(vx);
     this.downforce = aeroR + aeroFL + aeroFR;
 
-    // vertical loads: weight (less on a slope, more in a dip, less over a crest: each axle
-    // by the road's curvature under it, so the front goes light first over a brow)
-    // + aero + load transfer (from last step's accelerations)
-    const W = this.wheels;
+    // vertical loads: the springs' and dampers' forces (SUSPENSION). Each corner's compression
+    // is the ground under its wheel (lagged: the tyre's give) against the body's corner, from
+    // the body's heave, pitch and roll; the static weight on it (less on a slope) is the
+    // preload, and the load transfer comes out of the body's motion, with its real timing.
+    const W = this.wheels, SU = SUSPENSION;
     const cosSlope = 1 / Math.sqrt(1 + this.slopeF * this.slopeF + this.slopeL * this.slopeL);
+    const mg = m * G * cosSlope;
     const v2 = vx * vx + vy * vy;
-    const gNF = Math.max(0, G * cosSlope + v2 * ((W[0].vcurv + W[1].vcurv) / 2 + this.vcurvBank));
-    const gNR = Math.max(0, G * cosSlope + v2 * ((W[2].vcurv + W[3].vcurv) / 2 + this.vcurvBank));
-    const ax = this.longAccel, ay = this.latAccel;
-    const longT = (m * ax * P.cgHeight) / L; // + = onto the rear
-    const latT = (m * ay * P.cgHeight) / (2 * D.track); // + = onto the right
-    const front = (m * gNF * B_REAR) / L - longT; // mechanical; aero added per side below
-    const rear = (m * gNR * A_FRONT) / L + aeroR + longT;
-    const latF = latT * P.rollStiffFront, latR = latT * (1 - P.rollStiffFront);
-    const loads = [front / 2 + aeroFL - latF, front / 2 + aeroFR + latF, rear / 2 - latR, rear / 2 + latR];
+    const kLag = this.groundInit ? 1 - Math.exp(-h / SU.lag) : 1;
+    const F = (this.cornerF ??= [0, 0, 0, 0]);
+    const aeroW = [aeroFL, aeroFR, aeroR / 2, aeroR / 2]; // the downforce on the body at each wheel
+    const th = this.pitch, ph = this.roll, thv = this.pitchRate, phv = this.rollRate;
+    for (let i = 0; i < 4; i++) {
+      const w = W[i];
+      const d = (w.e - w.eF) * kLag;
+      w.eFv = this.groundInit ? d / h : 0; // the ground's speed under the tyre
+      w.eF += d;
+      // compression: the ground up (or the body corner down) squeezes the spring
+      w.c = w.eF - (this.z - th * w.x + ph * w.y);
+      w.cv = w.eFv - (this.zv - thv * w.x + phv * w.y);
+      const k = w.front ? SU.kFront : SU.kRear, cc = w.front ? SU.cFront : SU.cRear;
+      let f = (w.front ? B_REAR : A_FRONT) / L / 2 * mg + k * w.c + cc * w.cv;
+      if (w.c > SU.travel) {
+        f += SU.stopK * (w.c - SU.travel) + SU.stopC * Math.max(0, w.cv);
+        if (!w.stopped && w.cv > SU.stopDamage && this.damageOn) this.damage.landing(GROUND[i], w.cv, 0);
+        w.stopped = true;
+      } else w.stopped = false;
+      F[i] = f;
+    }
+    this.groundInit = true;
+    // the anti-roll bars: a force in proportion to the difference of the two wheels' compression
+    for (let a = 0; a < 4; a += 2) {
+      const bar = (a === 0 ? SU.arbFront : 0) * (W[a].c - W[a + 1].c);
+      F[a] += bar;
+      F[a + 1] -= bar;
+    }
+    for (let i = 0; i < 4; i++) F[i] = Math.max(0, F[i]);
+    const loads = F;
 
     // per-wheel load and grip; also what each tyre can take longitudinally,
     // given the cornering force it is already making (friction ellipse)
@@ -982,6 +1031,31 @@ export class CarPhysics {
     const ks = 1 - Math.exp(-h / 0.04);
     this.longAccel += (ex - this.longAccel) * ks;
     this.latAccel += (ey - this.latAccel) * ks;
+
+    // the sprung body: heave, pitch and roll from the springs' forces, the downforce on it, the
+    // road's curvature under each axle (a dip presses the car down, a crest lets it rise: the
+    // pull of the curve's frame, v²κ of each axle's share of the weight), and the
+    // accelerations of the chassis at the height of the centre of gravity
+    {
+      let fz = 0, mPitch = 0, mRoll = 0;
+      for (let i = 0; i < 4; i++) {
+        const w = W[i], net = F[i] - aeroW[i];
+        fz += net;
+        mPitch += -net * w.x; // + = nose down
+        mRoll += net * w.y; // + = left up
+      }
+      const kF = (W[0].vcurv + W[1].vcurv) / 2 + this.vcurvBank, kR = (W[2].vcurv + W[3].vcurv) / 2 + this.vcurvBank;
+      const fcF = ((m * B_REAR) / L) * v2 * kF, fcR = ((m * A_FRONT) / L) * v2 * kR;
+      fz -= mg + fcF + fcR;
+      mPitch += fcF * A_FRONT - fcR * B_REAR - m * ex * P.cgHeight;
+      mRoll += m * ey * P.cgHeight;
+      this.zv = clamp(this.zv + (fz / m) * h, -8, 8);
+      this.z = clamp(this.z + this.zv * h, -0.25, 0.25);
+      this.pitchRate = clamp(this.pitchRate + (mPitch / P.pitchInertia) * h, -8, 8);
+      this.pitch = clamp(this.pitch + this.pitchRate * h, -0.15, 0.15);
+      this.rollRate = clamp(this.rollRate + (mRoll / P.rollInertia) * h, -8, 8);
+      this.roll = clamp(this.roll + this.rollRate * h, -0.15, 0.15);
+    }
   }
 
   /**
@@ -1015,9 +1089,8 @@ export class CarPhysics {
 
   /**
    * The road's slope under the car (along the track and across any banking: what gravity
-   * pulls along), and the plane the car sits on: the least-squares plane through the ground
-   * under its four wheels (classifyWheels), which takes in kerbs and a change of grade or
-   * banking within the wheelbase.
+   * pulls along) and the plane the car sits on, which is the same; the ground under each wheel
+   * (classifyWheels) against that plane.
    */
   sampleSlope() {
     const T = this.track;
@@ -1034,19 +1107,13 @@ export class CarPhysics {
     const k = T.curvature[i];
     this.vcurvBank = (-Math.sign(bank * k) * Math.abs(bank * k)) / Math.hypot(1, bank);
     this.vcurv = T.vcurvAt(s) + this.vcurvBank;
-    // the plane z = height + gradeF·x + gradeL·y through the four contact points (x forward, y
-    // left, from the CoG): the wheels sit symmetrically either side, so roll and the
-    // height/pitch pair separate
-    const W = this.wheels;
-    let sx = 0, sxx = 0, sz = 0, sxz = 0, syy = 0, syz = 0;
-    for (const w of W) {
-      sx += w.x; sxx += w.x * w.x; sz += w.ground; sxz += w.x * w.ground;
-      syy += w.y * w.y; syz += w.y * w.ground;
-    }
-    const det = 4 * sxx - sx * sx;
-    this.gradeF = (4 * sxz - sx * sz) / det;
-    this.height = (sz - this.gradeF * sx) / 4;
-    this.gradeL = syz / syy;
+    // the car sits on the road's own plane under it (height at the centre, its slope); what
+    // lies above or below that plane under each wheel (a kerb, a crest or dip within the
+    // wheelbase, a bank's edge) goes through the springs
+    this.height = T.heightAt(s, this.lateral);
+    this.gradeF = this.slopeF;
+    this.gradeL = this.slopeL;
+    for (const w of this.wheels) w.e = w.ground - (this.height + this.slopeF * w.x + this.slopeL * w.y);
   }
 
   /**
