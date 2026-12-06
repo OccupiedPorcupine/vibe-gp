@@ -427,12 +427,14 @@ async function start() {
           return;
         }
         if (e !== (driving ? watching : race.player)) return;
-        const other = info.other ? (info.other.isPlayer ? 'YOUR CAR' : info.other.team.name.toUpperCase()) : '';
+        const other = info.other ? (info.other.isSC ? 'THE SAFETY CAR' : info.other.isPlayer ? 'YOUR CAR' : info.other.team.name.toUpperCase()) : '';
+        // (under the safety car or a local yellow: as it was when the place was taken)
+        const under = info.sc ?? race.flags.underSC ? 'THE SAFETY CAR' : 'YELLOW';
         const text = {
-          owe: `OVERTAKING UNDER YELLOW · LET ${other} BY`,
+          owe: `OVERTAKING UNDER ${under} · LET ${other} BY`,
           given: 'PLACE GIVEN BACK',
-          speeding: `SPEEDING UNDER ${race.flags.underSC ? 'THE SAFETY CAR' : 'YELLOW'} · WARNING ${info.warnings}`,
-          penalty: `+${info.seconds} S PENALTY · ${info.why === 'overtake' ? 'OVERTAKING' : 'SPEEDING'} UNDER ${race.flags.underSC ? 'THE SAFETY CAR' : 'YELLOW'}`,
+          speeding: `SPEEDING UNDER ${under} · WARNING ${info.warnings}`,
+          penalty: `+${info.seconds} S PENALTY · ${info.why === 'overtake' ? 'OVERTAKING' : 'SPEEDING'} UNDER ${under}`,
         }[kind];
         timer.flash = { text, until: timer.time + (kind === 'given' ? 1.5 : 3), warn: kind !== 'given' };
       };

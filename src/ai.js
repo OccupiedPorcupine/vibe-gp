@@ -1758,6 +1758,8 @@ export class Race {
       const sc = this.sc;
       sc.physics.step(sc.driver.drive([sc], this.sinceGreen, dt), dt);
     }
+    // (not the safety car: it's in the AI's traffic, but its driver doesn't see traffic itself,
+    // so it would drive into the wreck it came out for; nothing touches it)
     collideCars(this.entries, dt);
     if (settings.safetyCar !== undefined) this.flags.scOn = settings.safetyCar;
     if (!holding) this.flags.step(dt);

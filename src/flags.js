@@ -82,6 +82,12 @@ export const SC = {
   queueGap: 2, // ... or this many seconds behind it at their speed (a queue stretches at speed) ...
   queued: 0.7, // ... most of them
   restartFor: 90, // s at most from pulling off to the green (the leader not reaching the line)
+  abandon: 60, // s: a car stopped on the track this long (one the marshals don't take: the player's, or an
+  // AI car still trying to get going) no longer holds the safety car out or brings it out
+  // again; the field goes round it under the local yellow
+  inMax: 3000, // m: in this lap pulls it off into the pit lane's mouth if that's this close, or else
+  inAt: 1500, // ... this far up the road (a long lap: the Nordschleife), off the track at a marshal post
+  warnAfter: 8, // s after it's deployed before speeding under it is warned (the whole circuit capped at once)
 };
 
 /** Is a car gap m behind the one in front, going v m/s, in the queue behind the safety car? */
@@ -287,7 +293,7 @@ export class Flags {
       else if (this.time > o.until || e.finished) {
         this.owe.settle(e, to);
         this.stats.overtakes++;
-        this.penalise(e, 'overtake', to);
+        this.penalise(e, 'overtake', to, o.sc);
       }
     }
   }
@@ -308,6 +314,7 @@ export class Flags {
       }
       if (Math.abs(p.lateral) > P.hw + SC.onTrack) continue;
       const still = e.still ?? 0;
+      if (still > SC.abandon) continue; // given up on (SC.abandon)
       if (still > 1) any = true;
       if (still > SC.pileFor) pile++;
       if (still > SC.after) long = true;
@@ -353,14 +360,19 @@ export class Flags {
       if (sc.t > SC.minOut && sc.clear > SC.clear && (this.queued(L) || sc.t > 4 * SC.minOut)) {
         sc.phase = 'in';
         sc.t = 0;
+        // where it pulls off: the pit lane's mouth, or on a long lap a marshal post up the road
+        const toPit = lapDelta(race.scPeelS, race.sc.physics.trackS, L);
+        const ahead = toPit > 0 ? toPit : toPit + L;
+        sc.peelS = ahead < SC.inMax ? race.scPeelS : race.sc.physics.trackS + SC.inAt;
+        sc.inDist = ahead < SC.inMax ? ahead : SC.inAt;
         race.sc.driver.pace = SC.inPace;
         this.onEvent?.(null, 'scIn');
       }
     } else if (sc.phase === 'in') {
-      // into the pit lane's mouth, up to a lap away (or anywhere, if it hasn't got there in
-      // the time a lap at its pace takes)
-      const d = lapDelta(race.scPeelS, race.sc.physics.trackS, L);
-      if ((d <= 0 && d > -60) || sc.t > 30 + L / (20 * SC.inPace)) {
+      // pulling off where it was going to (sc.peelS), or anywhere if it hasn't got there in
+      // the time that should take
+      const d = lapDelta(sc.peelS, race.sc.physics.trackS, L);
+      if ((d <= 0 && d > -60) || sc.t > 30 + sc.inDist / 15) {
         // the queue (the cars close behind it) races from the line: the first of them to
         // cross it on the track (not one that has peeled off into the pits) brings the green
         const s0 = race.sc.physics.trackS;
@@ -370,12 +382,18 @@ export class Flags {
           if (!e.retired && !e.finished && behind > 0 && behind < 400) queue.set(e, e.lap);
         }
         race.removeSC();
-        Object.assign(sc, { phase: 'restart', t: 0, queue });
+        // (pulled off at a marshal post on a long lap: racing resumes there, not at the line)
+        const post = sc.peelS === race.scPeelS ? null : sc.peelS;
+        Object.assign(sc, { phase: 'restart', t: 0, queue, post });
         this.onEvent?.(null, 'restart');
       }
     } else if (sc.phase === 'restart') {
       let green = sc.t > SC.restartFor || sc.queue.size === 0;
-      for (const [e, lap] of sc.queue) if (e.lap > lap && !e.physics.onPitLane) green = true;
+      for (const [e, lap] of sc.queue) {
+        if (e.physics.onPitLane) continue;
+        const past = sc.post === null ? e.lap > lap : lapDelta(e.physics.trackS, sc.post, L);
+        if (sc.post === null ? past : past > 0 && past < 200) green = true;
+      }
       if (green) end();
     }
   }
@@ -448,8 +466,8 @@ export class Flags {
         // A car on its way into the pit lane (really heading in: AIDriver.pitBound) isn't racing for the place
         if (by.isSC || by.driver?.pitBound?.() || !this.restricted(by.physics.trackS) || this.passable(of) || this.causing(by) || this.owesTo(by, of)) continue;
         this.stats.passes++;
-        this.owe.set(by, { to: of, until: this.time + YELLOW.giveBack });
-        this.onEvent?.(by, 'owe', { other: of, seconds: YELLOW.giveBack });
+        this.owe.set(by, { to: of, until: this.time + YELLOW.giveBack, sc: this.underSC });
+        this.onEvent?.(by, 'owe', { other: of, seconds: YELLOW.giveBack, sc: this.underSC });
       }
     }
   }
@@ -458,7 +476,10 @@ export class Flags {
   watchSpeed(dt) {
     this.race.entries.forEach((e, i) => {
       const p = e.physics, w = this.watch[i];
-      const fast = !e.finished && !e.retired && !p.onPitLane && this.restricted(p.trackS) && p.speed > this.capAt(p.trackS) + YELLOW.tolerance;
+      // (the safety car just deployed caps the whole circuit at once: a few seconds to slow,
+      // except in a local yellow)
+      const settling = this.sc.phase === 'out' && this.sc.t < SC.warnAfter && this.yellowAt(p.trackS) < 0;
+      const fast = !e.finished && !e.retired && !p.onPitLane && !settling && this.restricted(p.trackS) && p.speed > this.capAt(p.trackS) + YELLOW.tolerance;
       if (!fast) {
         w.speeding = 0;
         return;
@@ -469,14 +490,15 @@ export class Flags {
       w.warnings++;
       if (w.warnings >= YELLOW.warnings) {
         w.warnings = 0;
-        this.penalise(e, 'speeding');
+        this.penalise(e, 'speeding', null, this.underSC);
       } else this.onEvent?.(e, 'speeding', { warnings: w.warnings });
     });
   }
 
-  penalise(e, why, other = null) {
+  /** sc: it was under the safety car (not a local yellow), for what the stewards say. */
+  penalise(e, why, other = null, sc = false) {
     e.penalty = (e.penalty ?? 0) + YELLOW.penalty;
     this.stats.penalties++;
-    this.onEvent?.(e, 'penalty', { why, other, seconds: YELLOW.penalty });
+    this.onEvent?.(e, 'penalty', { why, other, seconds: YELLOW.penalty, sc });
   }
 }
