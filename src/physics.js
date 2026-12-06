@@ -1102,8 +1102,8 @@ export class CarPhysics {
 
   /**
    * The road's slope under the car (along the track and across any banking: what gravity
-   * pulls along) and the plane the car sits on, which is the same; the ground under each wheel
-   * (classifyWheels) against that plane.
+   * pulls along), and the plane the car sits on: the plane through the road under its four
+   * wheels (classifyWheels); the ground under each wheel (kerbs on top) against that plane.
    */
   sampleSlope() {
     const T = this.track;
@@ -1120,13 +1120,24 @@ export class CarPhysics {
     const k = T.curvature[i];
     this.vcurvBank = (-Math.sign(bank * k) * Math.abs(bank * k)) / Math.hypot(1, bank);
     this.vcurv = T.vcurvAt(s) + this.vcurvBank;
-    // the car sits on the road's own plane under it (height at the centre, its slope); what
-    // lies above or below that plane under each wheel (a kerb, a crest or dip within the
-    // wheelbase, a bank's edge) goes through the springs
-    this.height = T.heightAt(s, this.lateral);
-    this.gradeF = this.slopeF;
-    this.gradeL = this.slopeL;
-    for (const w of this.wheels) w.e = w.ground - (this.height + this.slopeF * w.x + this.slopeL * w.y);
+    // the car sits on the road's own plane under its wheels (a least-squares fit through the
+    // road's height under each of the four: x forward, y left, from the CoG), so a change of
+    // grade or banking within the wheelbase pitches or rolls it rigidly; what lies on top of
+    // the road under each wheel (a kerb, a sausage kerb) and the little the four don't
+    // share goes through the springs
+    const W = this.wheels;
+    let sx = 0, sxx = 0, sz = 0, sxz = 0, syy = 0, syz = 0;
+    for (const w of W) {
+      sx += w.x; sxx += w.x * w.x; sz += w.road; sxz += w.x * w.road;
+      syy += w.y * w.y; syz += w.y * w.road;
+    }
+    this.gradeF = (4 * sxz - sx * sz) / (4 * sxx - sx * sx);
+    this.height = (sz - this.gradeF * sx) / 4;
+    this.gradeL = syz / syy;
+    for (const w of W) {
+      w.ground = w.road + w.kerb;
+      w.e = w.ground - (this.height + this.gradeF * w.x + this.gradeL * w.y);
+    }
   }
 
   /**
@@ -1136,7 +1147,8 @@ export class CarPhysics {
    */
   groundUnder(w, i, lat, s, surface) {
     const T = this.track;
-    let h = T.heightAt(s, lat);
+    const road = T.heightAt(s, lat);
+    let h = 0; // the kerb's own height on top
     const off = Math.abs(lat), left = lat > 0;
     if (surface === 'kerb') {
       const into = off - T.hw;
@@ -1151,7 +1163,8 @@ export class CarPhysics {
         h += KERB.base + SAUSAGE.height * Math.cos((u * Math.PI) / 2) ** 2;
       }
     }
-    w.ground = h;
+    w.road = road;
+    w.kerb = h;
     w.vcurv = T.vcurvAt(s);
   }
 
