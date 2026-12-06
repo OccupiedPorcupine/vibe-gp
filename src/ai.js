@@ -553,7 +553,10 @@ export class AIDriver {
       // road between here and there (Eau Rouge), so judge it there, not here
       const planned = this.line.latAt(s + d) + this.offset;
       const width = 2.6 + extra; // centre to centre: closer than this and we'd touch
-      const inPath = (d < 15 && Math.abs(dl) < width) || Math.abs(opLat - planned) < width;
+      // under a yellow (or the safety car), a car we may not pass is in our way wherever it is
+      // across the road: follow it, don't run up on it expecting to go round
+      const held = yellow && !flags.passable(o);
+      const inPath = (d < 15 && Math.abs(dl) < width) || Math.abs(opLat - planned) < width || held;
       if (d > 4 && inPath) {
         // the speed it's about to slow to: a car ahead brakes for the corner too, and
         // following its present speed is how you run into the back of it
@@ -581,9 +584,10 @@ export class AIDriver {
           blockerLine = planned - this.offset;
           blockerExtra = extra;
         }
-      } else if (Math.abs(d) <= 6 + startGap && Math.abs(dl) < 3.5 + extra && (!beside || Math.abs(dl) < Math.abs(besideDl))) {
-        // alongside under a yellow: whoever's ahead stays ahead
-        if (yellow && d > 0.5 && !flags.passable(o)) follow = Math.min(follow, Math.max(0, op.speed - 1));
+      } else if (Math.abs(d) <= 6 + startGap && (Math.abs(dl) < 3.5 + extra || held)) {
+        // alongside under a yellow: whoever's ahead stays ahead, however far across the road
+        if (held && d > 0.5) follow = Math.min(follow, Math.max(0, op.speed - 1));
+        if (Math.abs(dl) >= 3.5 + extra || (beside && Math.abs(dl) >= Math.abs(besideDl))) continue;
         beside = op;
         besideLat = opLat;
         besideDl = dl;
