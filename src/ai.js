@@ -320,6 +320,9 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
+/** m before the lane's turn-off a pit-bound car at v m/s stops racing and crosses over to it. */
+const pitRun = (v) => 120 + v * 2.5;
+
 /** Braking a pit-bound car can count on at speed v (with the downforce), m/s². */
 const pitDecel = (v) => 0.7 * (PARAMS.brakeDecel + TYRE.muLongScale * PARAMS.downforceGrip * v * v);
 
@@ -414,6 +417,19 @@ export class AIDriver {
     this.brakeNow = false;
     const s = car.trackS, lim = this.line.limits(s);
     this.offset = this.offsetTarget = Math.max(lim.right, Math.min(lim.left, car.lateral)) - this.line.latAt(s);
+  }
+
+  /**
+   * Really on the way into the pit lane: in it, or near enough the turn-off to be crossing
+   * over to it (a stop is planned PIT_DECIDE m out, but the car races on until pitDrive's run).
+   */
+  pitBound() {
+    const pt = this.pit;
+    if (!pt) return false;
+    const car = this.entry.physics;
+    if (pt.phase !== 'enter' || car.onPitLane) return true;
+    const dOff = lapDelta(laneGuide(car.track.pit).offLap, car.trackS, car.track.length);
+    return dOff <= pitRun(Math.max(0, car.speed));
   }
 
   /** Apply the chaos setting (spread v from chaosSpread): style, tyre gambles and pace. */
@@ -535,7 +551,7 @@ export class AIDriver {
     // the first seconds after the start the pack is bunched: give everyone more room
     const startGap = sinceGreen < 8 ? 4 : 0;
     // stopped cars in the way: a way round them (they're left out of the traffic below)
-    const sq = (this.squeeze = this.pit ? null : this.squeezePlan(field, s, range, sinceGreen));
+    const sq = (this.squeeze = this.pitBound() ? null : this.squeezePlan(field, s, range, sinceGreen));
     for (const o of field) {
       if (o === this.entry || o.physics.ghost) continue;
       if (sq && !sq.blocked && sq.cars.has(o)) continue;
@@ -745,7 +761,11 @@ export class AIDriver {
     for (const c of stopped) {
       const at = d => (d < 10 ? car.lateral + (pathLat(d) - car.lateral) * (Math.max(0, d) / 10) : pathLat(d));
       const l = at(c.d);
-      if (l + HALF_W + SQUEEZE.margin / 2 > c.ext.lo && l - HALF_W - SQUEEZE.margin / 2 < c.ext.hi && (!first || c.d < first.d)) first = c;
+      // (in our way as the traffic below judges it too, centre to centre, or it would stop for
+      // the car with no plan to get round it)
+      const width = 2.6 + (c.o.isPlayer ? 0.4 : 0) + this.style.room;
+      const hits = (l + HALF_W + SQUEEZE.margin / 2 > c.ext.lo && l - HALF_W - SQUEEZE.margin / 2 < c.ext.hi) || Math.abs(l - c.o.physics.lateral) < width;
+      if (hits && (!first || c.d < first.d)) first = c;
     }
     if (!first) return null;
     // everything stopped around it, and the room between the walls there
@@ -858,7 +878,7 @@ export class AIDriver {
       if (car.onPitLane) pt.phase = 'lane';
       else if (dOff < -g.inLap - PIT_MISS && (walled || g.off - dOff > ps.box.s)) return this.abandonPit('missedEntry');
       else {
-        const run = 120 + v * 2.5; // race on until this far out, then cross over and brake
+        const run = pitRun(v); // race on until this far out, then cross over and brake
         if (dOff > run) return null;
         const latAt = (d) => {
           const k = Math.min(1, Math.max(0, (run - d) / (run - 40)));
