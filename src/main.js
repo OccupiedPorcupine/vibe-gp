@@ -25,6 +25,7 @@ import { DAMAGE } from './damage.js';
 import { Sound } from './sound.js';
 import { Race, LEVELS as AI_LEVELS, AIDriver, Entry, racingLine, STYLES, raceLaps, marshalLift } from './ai.js';
 import { MarshalCrane } from './marshals.js';
+import { SafetyCarView } from './safetyCarView.js';
 import { FreeCam } from './freecam.js';
 import { IncidentMonitor } from './incidents.js';
 import { Director } from './director.js';
@@ -291,6 +292,7 @@ async function start() {
   const boxMarker = new BoxMarker(); // big green arrow in the pit lane beside the player's box
   scene.add(boxMarker.group);
   const crane = new MarshalCrane(scene); // lifts retired cars off the track (no-resets mode)
+  const safetyCar = new SafetyCarView(scene); // src/flags.js brings it out
   const shapes = new ShapeOverlay(scene); // the cars' collision boxes (key O), off to start with
 
   let track = null;
@@ -335,7 +337,7 @@ async function start() {
     physics.abs = settings.get('abs');
     physics.damageOn = settings.get('damage');
   };
-  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', chaos: 'AI CHAOS', graphics: 'GRAPHICS', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
+  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', graphics: 'GRAPHICS', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
   settings.onChange = (id, on) => {
     if (id === 'map') hud.setMapMode(on);
     if (id === 'music') sound.setMusic(on);
@@ -410,13 +412,19 @@ async function start() {
       };
       // yellow flags (src/flags.js): what the stewards say to the car you're driving
       race.flags.onEvent = (e, kind, info) => {
+        // the safety car, for everyone
+        const sc = { sc: 'SAFETY CAR DEPLOYED · NO OVERTAKING', scIn: 'SAFETY CAR IN THIS LAP', restart: 'RESTART · NO OVERTAKING UNTIL THE LINE', green: 'GREEN FLAG · RACING' }[kind];
+        if (sc) {
+          timer.flash = { text: sc, until: timer.time + 3, warn: kind === 'sc' };
+          return;
+        }
         if (e !== (driving ? watching : race.player)) return;
         const other = info.other ? (info.other.isPlayer ? 'YOUR CAR' : info.other.team.name.toUpperCase()) : '';
         const text = {
           owe: `OVERTAKING UNDER YELLOW · LET ${other} BY`,
           given: 'PLACE GIVEN BACK',
-          speeding: `SPEEDING UNDER YELLOW · WARNING ${info.warnings}`,
-          penalty: `+${info.seconds} S PENALTY · ${info.why === 'overtake' ? 'OVERTAKING' : 'SPEEDING'} UNDER YELLOW`,
+          speeding: `SPEEDING UNDER ${race.flags.underSC ? 'THE SAFETY CAR' : 'YELLOW'} · WARNING ${info.warnings}`,
+          penalty: `+${info.seconds} S PENALTY · ${info.why === 'overtake' ? 'OVERTAKING' : 'SPEEDING'} UNDER ${race.flags.underSC ? 'THE SAFETY CAR' : 'YELLOW'}`,
         }[kind];
         timer.flash = { text, until: timer.time + (kind === 'given' ? 1.5 : 3), warn: kind !== 'given' };
       };
@@ -464,6 +472,7 @@ async function start() {
       for (let i = 0; i < 4; i++) c.setWheelVisible(i, out ? out.wheelOn[i] : true);
     }
     crane.update(race?.entries, carOf);
+    safetyCar.update(race, dt, camera);
   }
 
   /**
@@ -815,7 +824,7 @@ async function start() {
           menu.refreshBest(track.def.id);
         }
         // the AI cars, then car-to-car contact (after the timer, so a finish flash wins)
-        race?.stepAI(startLights.holding, FIXED, { damage: settings.get('damage'), resets: aiResets(), takeover: driving ? watching : null, controls });
+        race?.stepAI(startLights.holding, FIXED, { damage: settings.get('damage'), resets: aiResets(), safetyCar: settings.get('safetyCar'), takeover: driving ? watching : null, controls });
         // debris from crashes: flying, sliding, and in the way of every car (debris.js)
         stepDebris(fleet(), track.path, FIXED);
         wreckCheck();

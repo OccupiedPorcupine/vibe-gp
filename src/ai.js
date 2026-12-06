@@ -27,7 +27,7 @@ import { PitStop } from './pitStop.js';
 import { AI_PACE } from './tracks/aipace.js';
 import { BOXES, HULL, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
 import { DAMAGE } from './damage.js';
-import { Flags } from './flags.js';
+import { Flags, SC } from './flags.js';
 
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
@@ -509,9 +509,11 @@ export class AIDriver {
     if (m?.kind === 'wide' && into < m.apex) vt = Math.max(vt, this.line.vAt(s + 3 + v * 0.08) * m.boost);
     // the car's own damage: no point charging at the limit with half a front wing
     vt *= 1 - 0.12 * Math.min(1, car.damage.wing[0] + car.damage.wing[1]);
-    // a yellow here or just ahead: slow to the flag's speed, and no passing (src/flags.js)
+    // a yellow here or just ahead, or the safety car: slow to the flag's speed, and no
+    // passing (src/flags.js). The safety car is in the traffic like any other car
     const flags = this.race?.flags;
-    const yellow = !!flags && flags.yellowAt(s) >= 0;
+    const yellow = !!flags && flags.restricted(s);
+    if (this.race?.sc && field === this.race.entries) field = this.race.scField;
     if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08));
     // a place taken under yellow: let that car back past (slow while it's close behind)
     const owed = flags?.owes(this.entry);
@@ -1640,6 +1642,7 @@ export class Race {
     this.finishOrder = [];
     this.leaderDone = false;
     this.flags?.reset();
+    this.removeSC();
     for (const e of this.entries) {
       const pose = this.path.gridPose(e.slot);
       if (!e.isPlayer) {
@@ -1719,7 +1722,13 @@ export class Race {
       }
       p.step(holding ? { ...ctl, hold: true } : ctl, dt);
     }
+    // the safety car: on the line at its own pace, through everything
+    if (this.sc) {
+      const sc = this.sc;
+      sc.physics.step(sc.driver.drive([sc], this.sinceGreen, dt), dt);
+    }
     collideCars(this.entries, dt);
+    if (settings.safetyCar !== undefined) this.flags.scOn = settings.safetyCar;
     if (!holding) this.flags.step(dt);
     const L = this.path.length;
     for (const e of this.entries) {
@@ -1742,6 +1751,38 @@ export class Race {
       }
     }
     this.rank();
+  }
+
+  /**
+   * The safety car (src/flags.js decides when): a car of its own on the racing line at lap
+   * distance s, driven at SC.pace of the line by an AI driver that pays no attention to
+   * traffic. It doesn't collide with anyone. this.sc is a race-entry-like { physics, driver,
+   * isSC, team }; this.scField: the entries and it, the traffic the AI drives in.
+   */
+  spawnSC(s) {
+    const P = this.path, pose = P.poseAt(s, this.line.latAt(s));
+    const sc = (this.scEntry ??= { isSC: true, team: { id: 'safetycar', name: 'Safety car', ui: { primary: '#ffd400' } }, retired: false, finished: false, respawned() {} });
+    sc.physics ??= new CarPhysics(P, pose);
+    sc.physics.reset(pose);
+    // at its pace from the start: the line's speed there, scaled
+    const v = SC.pace * this.line.vAt(s);
+    sc.physics.vel = { x: Math.sin(pose.yaw) * v, z: Math.cos(pose.yaw) * v };
+    sc.physics.speed = v;
+    sc.physics.damageOn = false;
+    sc.driver = new AIDriver(sc, this.line, { pace: SC.pace, reaction: 0, seed: 7, style: { ...STYLES.smooth, mistakes: 0, wobble: 0 } });
+    this.sc = sc;
+    this.scField = [...this.entries, sc];
+  }
+
+  removeSC() {
+    this.sc = null;
+    this.scField = null;
+  }
+
+  /** Lap distance where the safety car pulls off: the pit lane's mouth (or just before the line). */
+  get scPeelS() {
+    const pit = this.path.pit;
+    return pit ? laneGuide(pit).offLap : this.path.length - 150;
   }
 
   /** The marshals at a retired car (see MARSHAL). */

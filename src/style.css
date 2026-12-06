@@ -332,6 +332,7 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 #flag-speed { font-variant-numeric: tabular-nums; padding: 2px 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); }
 #flag-speed.over { background: #ff3b2f; color: #fff; }
 @keyframes flag-wave { 50% { border-left-color: #8a7400; } }
+.flag-panel.sc b { color: #ffc800; letter-spacing: 0.12em; }
 .standings .pen { color: #ff8a3c; font-weight: 800; margin-left: 4px; }
 #flash.best { color: #c77dff; }
 #flash.warn { color: #ff5a3c; }

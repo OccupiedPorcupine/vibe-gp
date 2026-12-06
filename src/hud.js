@@ -331,16 +331,21 @@ export class Hud {
       speed: document.getElementById('flag-speed'),
     });
     const f = race?.flags, p = e?.physics;
-    const z = f && p && !e.finished && !e.retired && !p.onPitLane ? f.yellowAt(p.trackS) : -1;
+    const racing = f && p && !e.finished && !e.retired && !p.onPitLane;
+    const z = racing ? f.yellowAt(p.trackS) : -1;
+    const sc = racing && f.underSC ? f.sc.phase : null; // the safety car: 'out' | 'in' | 'restart'
     const owe = f && e ? f.owes(e) : null;
-    el.box.hidden = z < 0 && !owe;
+    el.box.hidden = z < 0 && !owe && !sc;
+    el.box.classList.toggle('sc', !!sc);
     if (el.box.hidden) return;
-    setText(el.title, z >= 0 ? 'YELLOW' : 'GIVE IT BACK');
-    setText(el.text, owe ? `LET ${owe.to.isPlayer ? 'YOUR CAR' : owe.to.team.name.toUpperCase()} BY · ${Math.max(0, Math.ceil(owe.until - f.time))} S` : `SECTOR ${z + 1} · SLOW DOWN · NO OVERTAKING`);
-    const cap = z >= 0 ? f.capAt(p.trackS) : 0;
-    setText(el.speed, z >= 0 ? `MAX ${Math.round(cap * 3.6)} KM/H` : '');
-    el.speed.hidden = z < 0;
-    el.speed.classList.toggle('over', z >= 0 && p.speed > cap + YELLOW.tolerance);
+    const other = owe && (owe.to.isSC ? 'THE SAFETY CAR' : owe.to.isPlayer ? 'YOUR CAR' : owe.to.team.name.toUpperCase());
+    setText(el.title, owe ? 'GIVE IT BACK' : sc ? { out: 'SAFETY CAR', in: 'SC IN THIS LAP', restart: 'RESTART' }[sc] : 'YELLOW');
+    setText(el.text, owe ? `LET ${other} BY · ${Math.max(0, Math.ceil(owe.until - f.time))} S` : sc ? (sc === 'restart' ? 'NO OVERTAKING UNTIL THE LINE' : 'NO OVERTAKING · CLOSE UP TO THE QUEUE') : `SECTOR ${z + 1} · SLOW DOWN · NO OVERTAKING`);
+    const limited = z >= 0 || !!sc;
+    const cap = limited ? f.capAt(p.trackS) : 0;
+    setText(el.speed, limited ? `MAX ${Math.round(cap * 3.6)} KM/H` : '');
+    el.speed.hidden = !limited;
+    el.speed.classList.toggle('over', limited && p.speed > cap + YELLOW.tolerance);
   }
 
   update(car, timer, camMode, pitStop = null, dt = 0) {

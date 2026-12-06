@@ -1,4 +1,5 @@
-// Flags: local yellows around an incident. No three.js here, so the headless scripts run it.
+// Flags: local yellows around an incident, and the safety car. No three.js here, so the
+// headless scripts run it.
 //
 // The lap is split into marshal sectors of about YELLOW.sector m. A car in trouble (stopped
 // on or by the track, crashing into a wall, spinning, or retired and waiting for the
@@ -10,6 +11,17 @@
 // YELLOW.giveBack s to let it by again; if it doesn't, a time penalty. A car that is
 // stopped, crawling, in the pit lane or that brought the yellow out may be passed. Speeding through a
 // yellow earns a warning; YELLOW.warnings of them, a penalty.
+//
+// The safety car (SC, if the setting is on): when the track is blocked, by a car stopped on
+// it for SC.after s (one the marshals don't take: still trying to get going, or a wreck
+// waiting for its driver) or SC.pile cars stopped at once, it joins the track ahead of the
+// leader and leads the field round at SC.pace of the line's speed. The whole circuit is
+// then under the yellow rules: no overtaking (it included), and no more than SC.catchUp of
+// the line's speed, so the cars behind close up into a queue. The pit lane stays open.
+// Once the track has been clear for SC.clear s (and it has been out SC.minOut s, with the
+// queue formed: SC.queued of the running cars within SC.queue m of the car ahead) it's in this lap: it pulls off into the pit lane's mouth, the leader sets
+// the pace, and racing resumes as the leader crosses the line. Race (src/ai.js) drives the
+// car itself: spawnSC, removeSC, sc, scPeelS.
 
 /** How far the car is sliding: the angle between where it points and where it's going (rad). */
 export function slipAngle(p) {
@@ -40,6 +52,21 @@ export const YELLOW = {
   near: 40, // m: two cars closer than this are watched for passes
 };
 
+export const SC = {
+  after: 12, // s one car stopped on the track brings it out ...
+  pile: 2, // ... or this many stopped at once ...
+  pileFor: 4, // ... each for this long (s)
+  onTrack: 1, // m past the asphalt edge that still counts as on the track
+  pace: 0.55, // its speed: share of the AI line's
+  catchUp: 0.85, // the most the field may carry behind it, catching up: share of the line's speed
+  ahead: 150, // m ahead of the leader where it joins the track (clear of other cars)
+  minOut: 40, // s out at least
+  clear: 5, // s with nothing stopped on the track before it comes in
+  queue: 60, // m: the queue has formed when the cars running are this close to the one in front (most of them)
+  queued: 0.8,
+  restartFor: 90, // s at most from pulling off to the green (the leader not reaching the line)
+};
+
 const lapDelta = (s1, s0, L) => {
   let d = s1 - s0;
   if (d > L / 2) d -= L;
@@ -55,9 +82,11 @@ export class Flags {
     this.len = L / this.n;
     this.until = new Float64Array(this.n); // per sector: yellow until this time
     this.cause = new Array(this.n).fill(null); // per sector: the car in trouble there
-    this.stats = { yellows: 0, passes: 0, givenBack: 0, overtakes: 0, speeding: 0, penalties: 0 }; // for scripts/ai-check.mjs
+    this.stats = { yellows: 0, safetyCars: 0, passes: 0, givenBack: 0, overtakes: 0, speeding: 0, penalties: 0 }; // for scripts/ai-check.mjs
     this.onEvent = null; // (entry, kind: 'owe' | 'given' | 'speeding' | 'penalty', info) => void
     this.owe = new Map(); // entry -> { to, until }: a place taken under yellow, to give back
+    this.scOn = true; // the safety car setting
+    this.sc = { phase: 'none', t: 0, clear: 0, lap: 0 }; // 'none' | 'out' | 'in' | 'restart'
     this.reset();
   }
 
@@ -65,7 +94,9 @@ export class Flags {
     this.time = 0;
     this.until.fill(0);
     this.cause.fill(null);
-    const n = this.race.entries.length;
+    if (this.sc?.phase === 'out' || this.sc?.phase === 'in') this.race.removeSC?.();
+    this.sc = { phase: 'none', t: 0, clear: 0, lap: 0 };
+    const n = this.race.entries.length + 1; // and the safety car
     this.order = new Int8Array(n * n); // +1: j ahead of i on the road (within near m), -1 behind, 0 not close
     this.lastS = new Float64Array(n).fill(NaN);
     this.watch = this.race.entries.map(() => ({ speeding: 0, warnings: 0 }));
@@ -91,9 +122,22 @@ export class Flags {
     return this.until.some((t) => t > this.time);
   }
 
-  /** The most a car may carry at lap distance s under a yellow (m/s). */
+  /** Safety car period (out, in this lap, or the restart before the line). */
+  get underSC() {
+    return this.sc.phase !== 'none';
+  }
+
+  /** No overtaking at lap distance s, and a speed cap (capAt): a yellow there, or the safety car. */
+  restricted(s) {
+    return this.underSC || this.yellowAt(s) >= 0;
+  }
+
+  /** The most a car may carry at lap distance s where it's restricted (m/s). */
   capAt(s) {
-    return YELLOW.slow * this.race.line.vAt(s);
+    const v = this.race.line.vAt(s);
+    let cap = this.yellowAt(s) >= 0 ? YELLOW.slow * v : Infinity;
+    if (this.underSC) cap = Math.min(cap, SC.catchUp * v);
+    return cap;
   }
 
   /** What's wrong with race entry e that needs a yellow: 'stopped' | 'crash' | 'spin' | 'retired', or null. */
@@ -119,6 +163,7 @@ export class Flags {
    * crawling, or in the pit lane.
    */
   passable(e) {
+    if (e.isSC) return false;
     const p = e.physics;
     return e.retired || e.finished || p.onPitLane || p.ghost || !!this.trouble(e) || this.causing(e) || p.speed < 0.5 * this.race.line.vAt(p.trackS);
   }
@@ -136,17 +181,94 @@ export class Flags {
       this.until[z] = this.time + YELLOW.hold;
       this.cause[z] = e;
     }
+    this.stepSC(dt, L);
     this.watchPasses(L);
     this.watchSpeed(dt);
     // places not given back in time (or that can't be: the other car stopped, pitted or is out)
     for (const [e, o] of this.owe) {
-      const gone = o.to.retired || o.to.finished || o.to.physics.onPitLane || e.retired || e.finished;
+      const gone = o.to.retired || o.to.finished || o.to.physics.onPitLane || e.retired || e.finished || (o.to.isSC && !this.race.sc);
       if (gone) this.owe.delete(e);
       else if (this.time > o.until) {
         this.owe.delete(e);
         this.stats.overtakes++;
         this.penalise(e, 'overtake', o.to);
       }
+    }
+  }
+
+  /**
+   * Cars stopped on the track: { long } one stopped SC.after s, { pile } SC.pile of them
+   * stopped SC.pileFor s, { any } any stopped (or being lifted away) at all.
+   */
+  blockage() {
+    const P = this.race.path;
+    let pile = 0, long = false, any = false;
+    for (const e of this.race.entries) {
+      const p = e.physics;
+      if (e.finished || e.cleared || p.onPitLane) continue;
+      if (p.ghost) {
+        any = true;
+        continue;
+      }
+      if (Math.abs(p.lateral) > P.hw + SC.onTrack) continue;
+      const still = e.still ?? 0;
+      if (still > 1) any = true;
+      if (still > SC.pileFor) pile++;
+      if (still > SC.after) long = true;
+    }
+    return { any, long, pile: pile >= SC.pile };
+  }
+
+  /** Has the field queued up behind the safety car? (see SC.queued) */
+  queued(L) {
+    const s0 = this.race.sc.physics.trackS;
+    const d = this.race.entries.filter((e) => !e.retired && !e.finished && !e.physics.onPitLane && !(e.still > 1))
+      .map((e) => lapDelta(s0, e.physics.trackS, L)).sort((a, b) => a - b);
+    let close = 0;
+    d.forEach((x, i) => (close += x - (i ? d[i - 1] : 0) < SC.queue ? 1 : 0));
+    return d.length > 0 && close >= SC.queued * d.length;
+  }
+
+  /** The safety car's phases (see SC). */
+  stepSC(dt, L) {
+    const race = this.race, sc = this.sc;
+    const end = () => {
+      if (race.sc) race.removeSC();
+      sc.phase = 'none';
+      this.onEvent?.(null, 'green');
+    };
+    if (sc.phase !== 'none' && (!this.scOn || race.leaderDone)) return end();
+    const leader = race.order.find((e) => !e.retired && !e.finished);
+    if (!leader) return;
+    sc.t += dt;
+    if (sc.phase === 'none') {
+      if (!this.scOn) return;
+      const b = this.blockage();
+      if (!(b.long || b.pile)) return;
+      // onto the track ahead of the leader, where no car is close
+      let s = leader.physics.trackS + SC.ahead;
+      for (let k = 0; k < 20 && race.entries.some((e) => !e.cleared && Math.abs(lapDelta(e.physics.trackS, s, L)) < 40); k++) s += 20;
+      race.spawnSC(s);
+      Object.assign(sc, { phase: 'out', t: 0, clear: 0 });
+      this.stats.safetyCars++;
+      this.onEvent?.(null, 'sc');
+    } else if (sc.phase === 'out') {
+      sc.clear = this.blockage().any ? 0 : sc.clear + dt;
+      if (sc.t > SC.minOut && sc.clear > SC.clear && (this.queued(L) || sc.t > 4 * SC.minOut)) {
+        sc.phase = 'in';
+        this.onEvent?.(null, 'scIn');
+      }
+    } else if (sc.phase === 'in') {
+      // into the pit lane's mouth (or anywhere, if it can't get there)
+      const d = lapDelta(race.scPeelS, race.sc.physics.trackS, L);
+      if ((d <= 0 && d > -60) || sc.t > 4 * SC.minOut) {
+        race.removeSC();
+        Object.assign(sc, { phase: 'restart', t: 0, lap: leader.lap });
+        this.onEvent?.(null, 'restart');
+      }
+    } else if (sc.phase === 'restart') {
+      // racing from the line
+      if (leader.lap > sc.lap || sc.t > SC.restartFor) end();
     }
   }
 
@@ -157,16 +279,21 @@ export class Flags {
 
   /** Passes under yellow: two cars swapping places on the road (see YELLOW.near). */
   watchPasses(L) {
-    const E = this.race.entries, n = E.length;
-    for (let i = 0; i < n; i++) {
+    const E = this.field ??= [];
+    E.length = 0;
+    E.push(...this.race.entries);
+    if (this.race.sc) E.push(this.race.sc);
+    const n = this.race.entries.length + 1; // the order array's stride (the safety car's slot last)
+    const m = E.length;
+    for (let i = 0; i < m; i++) {
       const s = E[i].physics.trackS;
       // put back on the track (a respawn): its places don't count
       if (Math.abs(lapDelta(s, this.lastS[i], L)) > 30) for (let j = 0; j < n; j++) this.order[i * n + j] = this.order[j * n + i] = 0;
       this.lastS[i] = s;
     }
-    for (let i = 0; i < n; i++) {
+    for (let i = 0; i < m; i++) {
       const a = E[i], pa = a.physics;
-      for (let j = i + 1; j < n; j++) {
+      for (let j = i + 1; j < m; j++) {
         const b = E[j], pb = b.physics;
         const out = a.retired || b.retired || a.finished || b.finished || pa.onPitLane || pb.onPitLane || pa.ghost || pb.ghost;
         const d = lapDelta(pb.trackS, pa.trackS, L);
@@ -188,8 +315,10 @@ export class Flags {
           this.onEvent?.(of, 'given', { other: by });
           continue;
         }
-        // (the car that brought the yellow out, sorting itself out, isn't held to it)
-        if (this.yellowAt(by.physics.trackS) < 0 || this.passable(of) || this.causing(by) || this.owe.has(by)) continue;
+        // (the car that brought the yellow out, sorting itself out, isn't held to it; nor is the
+        // safety car itself, joining the track or with lapped cars about)
+        // A car on its way into the pit lane isn't racing for the place
+        if (by.isSC || by.driver?.pit || !this.restricted(by.physics.trackS) || this.passable(of) || this.causing(by) || this.owe.has(by)) continue;
         this.stats.passes++;
         this.owe.set(by, { to: of, until: this.time + YELLOW.giveBack });
         this.onEvent?.(by, 'owe', { other: of, seconds: YELLOW.giveBack });
@@ -201,7 +330,7 @@ export class Flags {
   watchSpeed(dt) {
     this.race.entries.forEach((e, i) => {
       const p = e.physics, w = this.watch[i];
-      const fast = !e.finished && !e.retired && !p.onPitLane && this.yellowAt(p.trackS) >= 0 && p.speed > this.capAt(p.trackS) + YELLOW.tolerance;
+      const fast = !e.finished && !e.retired && !p.onPitLane && this.restricted(p.trackS) && p.speed > this.capAt(p.trackS) + YELLOW.tolerance;
       if (!fast) {
         w.speeding = 0;
         return;
