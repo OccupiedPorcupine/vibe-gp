@@ -8,9 +8,16 @@
 //
 // In a yellow every car (the AI and the player) slows to at most YELLOW.slow of the AI
 // line's speed, and doesn't overtake. A car that passes one still racing there has
-// YELLOW.giveBack s to let it by again; if it doesn't, a time penalty. A car that is
-// stopped, crawling, in the pit lane or that brought the yellow out may be passed. Speeding through a
-// yellow earns a warning; YELLOW.warnings of them, a penalty.
+// YELLOW.giveBack s to let it by again (every place it took: each is a debt of its own); if
+// it doesn't, or takes the flag still owing it, a time penalty. The car it's owed to may pass
+// it to take the place back. A debt lapses if that car stops, gets into trouble, pits or
+// retires. A car that is stopped, crawling, in the pit lane or that brought the yellow out may
+// be passed. Speeding through a yellow earns a warning; YELLOW.warnings of them, a penalty.
+//
+// What isn't trouble: the grid at the green (a car not yet moving counts as stopped only
+// YELLOW.start s after it, or once it has got going and stopped again), and a retired car
+// beyond the marshals' reach (MARSHAL.reach past the asphalt: they leave it where it is) once
+// it has stood still YELLOW.settle s.
 //
 // The safety car (SC, if the setting is on): when the track is blocked, by a car stopped on
 // it for SC.after s (one the marshals don't take: still trying to get going, or a wreck
@@ -23,6 +30,8 @@
 // car ahead) it's in this lap: it speeds up to SC.inPace, pulls off into the pit lane's
 // mouth, the queue holds station, and racing resumes as the first of it crosses the line. Race (src/ai.js) drives the
 // car itself: spawnSC, removeSC, sc, scPeelS.
+
+import { MARSHAL } from './ai.js';
 
 /** How far the car is sliding: the angle between where it points and where it's going (rad). */
 export function slipAngle(p) {
@@ -49,8 +58,11 @@ export const YELLOW = {
   speedingFor: 1, // ... for this long (s): a warning
   warnings: 3, // speeding warnings that make a penalty
   penalty: 5, // s: overtaking under yellow, or one speeding warning too many
-  giveBack: 10, // s to give back a place taken under yellow before it's a penalty
+  giveBack: 10, // s to give back a place taken under yellow before it's a penalty ...
+  grace: 5, // ... and up to this much longer while the car owed it is right there (12 m behind or alongside)
   near: 40, // m: two cars closer than this are watched for passes
+  start: 8, // s after the green before a car still on the grid counts as stopped
+  settle: 5, // s a retired car beyond the marshals' reach stands still before it stops counting
   brake: 12, // m/s²: the cap allows for slowing to it at this rate (a car at yellow speeds has
   brakeLook: 200, // little downforce), looking this far (m) up the road
 };
@@ -82,6 +94,56 @@ const lapDelta = (s1, s0, L) => {
   return d;
 };
 
+const NO_DEBTS = Object.freeze([]);
+
+/**
+ * Places owed under yellow: per car, a list of { to, until }, oldest first. Map-like: get(e)
+ * is e's oldest debt, set(e, debt) adds one, delete(e) clears them all.
+ */
+class Debts {
+  constructor() {
+    this.map = new Map();
+  }
+  get(e) {
+    return this.map.get(e)?.[0];
+  }
+  all(e) {
+    return this.map.get(e) ?? NO_DEBTS;
+  }
+  has(e) {
+    return this.map.has(e);
+  }
+  set(e, debt) {
+    const l = this.map.get(e);
+    if (l) l.push(debt);
+    else this.map.set(e, [debt]);
+    return this;
+  }
+  delete(e) {
+    return this.map.delete(e);
+  }
+  /** Drop e's debt to car `to`; true if there was one. */
+  settle(e, to) {
+    const l = this.map.get(e), i = l ? l.findIndex((d) => d.to === to) : -1;
+    if (i < 0) return false;
+    l.splice(i, 1);
+    if (!l.length) this.map.delete(e);
+    return true;
+  }
+  clear() {
+    this.map.clear();
+  }
+  get size() {
+    let n = 0;
+    for (const l of this.map.values()) n += l.length;
+    return n;
+  }
+  /** [entry, debt] pairs (a copy: safe to settle while iterating). */
+  *[Symbol.iterator]() {
+    for (const [e, l] of [...this.map]) for (const d of [...l]) yield [e, d];
+  }
+}
+
 export class Flags {
   constructor(race) {
     this.race = race;
@@ -92,7 +154,7 @@ export class Flags {
     this.cause = new Array(this.n).fill(null); // per sector: the car in trouble there
     this.stats = { yellows: 0, safetyCars: 0, passes: 0, givenBack: 0, overtakes: 0, speeding: 0, penalties: 0 }; // for scripts/ai-check.mjs
     this.onEvent = null; // (entry, kind: 'owe' | 'given' | 'speeding' | 'penalty', info) => void
-    this.owe = new Map(); // entry -> { to, until }: a place taken under yellow, to give back
+    this.owe = new Debts(); // entry -> [{ to, until }]: places taken under yellow, to give back
     this.scOn = true; // the safety car setting
     this.sc = { phase: 'none', t: 0, clear: 0, lap: 0 }; // 'none' | 'out' | 'in' | 'restart'
     this.reset();
@@ -109,6 +171,7 @@ export class Flags {
     this.lastS = new Float64Array(n).fill(NaN);
     this.watch = this.race.entries.map(() => ({ speeding: 0, warnings: 0 }));
     this.owe.clear();
+    this.moved = new WeakSet(); // cars that have got going since the green
     for (const k in this.stats) this.stats[k] = 0;
   }
 
@@ -166,9 +229,12 @@ export class Flags {
     const p = e.physics, P = this.race.path;
     if (e.finished || e.cleared || p.onPitLane) return null;
     if (p.ghost) return 'retired'; // the marshals are lifting it away
-    const near = Math.abs(p.lateral) < P.hw + YELLOW.reach;
-    if (e.retired) return near ? 'retired' : null;
-    if (near && Math.abs(p.speed) < YELLOW.stopped) return 'stopped';
+    const off = Math.abs(p.lateral) - P.hw; // m past the asphalt's edge
+    const near = off < YELLOW.reach;
+    // retired: until the marshals take it, or (out of their reach) once it has settled there
+    if (e.retired) return near && (off < MARSHAL.reach || !(e.still > YELLOW.settle)) ? 'retired' : null;
+    // the grid at the green isn't a stopped car until it has had time to get going
+    if (near && Math.abs(p.speed) < YELLOW.stopped && (this.moved.has(e) || this.race.sinceGreen > YELLOW.start)) return 'stopped';
     if (p.wallHit > 0.35) return 'crash';
     if (spinning(p)) return 'spin';
     return null;
@@ -180,12 +246,13 @@ export class Flags {
   }
 
   /**
-   * May a car pass e under a yellow? Yes if e is in trouble or brought the yellow out,
-   * crawling, or in the pit lane.
+   * May a car (`by`, if given) pass e under a yellow? Yes if e is in trouble or brought the
+   * yellow out, crawling, or in the pit lane; or if e owes `by` a place.
    */
-  passable(e) {
+  passable(e, by = null) {
     if (e.isSC) return false;
     const p = e.physics;
+    if (by && this.owesTo(e, by)) return true;
     return e.retired || e.finished || p.onPitLane || p.ghost || !!this.trouble(e) || this.causing(e) || p.speed < 0.5 * this.race.line.vAt(p.trackS);
   }
 
@@ -194,6 +261,7 @@ export class Flags {
     const race = this.race, L = race.path.length;
     if (race.sinceGreen <= 0) return;
     this.time += dt;
+    for (const e of race.entries) if (Math.abs(e.physics.speed) > YELLOW.stopped) this.moved.add(e);
     for (const e of race.entries) {
       const why = this.trouble(e);
       if (!why) continue;
@@ -205,14 +273,21 @@ export class Flags {
     this.stepSC(dt, L);
     this.watchPasses(L);
     this.watchSpeed(dt);
-    // places not given back in time (or that can't be: the other car stopped, pitted or is out)
+    // places not given back in time, or before taking the flag (the debt lapses if it can't be
+    // given back: the other car stopped, in trouble, pitted, out or finished first)
     for (const [e, o] of this.owe) {
-      const gone = o.to.retired || o.to.finished || o.to.physics.onPitLane || e.retired || e.finished || (o.to.isSC && !this.race.sc);
-      if (gone) this.owe.delete(e);
-      else if (this.time > o.until) {
-        this.owe.delete(e);
+      const to = o.to, tp = to.physics, fo = race.finishOrder;
+      // (the other car taking the flag first has the place back)
+      const first = to.finished && (!e.finished || fo.indexOf(to) < fo.indexOf(e));
+      // (stopped: standing still a moment, not just slow through a hairpin)
+      const why = to.finished ? null : this.trouble(to);
+      const lapsed = e.retired || to.retired || first || (to.isSC && !race.sc) || (!to.finished && (tp.onPitLane || tp.ghost || to.still > 1 || (!!why && why !== 'stopped')));
+      if (lapsed) this.owe.settle(e, to);
+      else if (this.time > o.until && this.time < o.until + YELLOW.grace && !e.finished && lapDelta(e.physics.trackS, tp.trackS, L) < 12) continue; // being given back now
+      else if (this.time > o.until || e.finished) {
+        this.owe.settle(e, to);
         this.stats.overtakes++;
-        this.penalise(e, 'overtake', o.to);
+        this.penalise(e, 'overtake', to);
       }
     }
   }
@@ -305,9 +380,30 @@ export class Flags {
     }
   }
 
-  /** The place race entry e has to give back ({ to, until }), or undefined. */
+  /** The (oldest) place race entry e has to give back ({ to, until }), or undefined. */
   owes(e) {
     return this.owe.get(e);
+  }
+
+  /** Every place e has to give back: [{ to, until }]. */
+  debtsOf(e) {
+    return this.owe.all(e);
+  }
+
+  /** Is a car that owes e a place under yellow on the road ahead of it, within `range` m? */
+  owedAhead(e, range = 150) {
+    const L = this.race.path.length, s = e.physics.trackS;
+    for (const [by, l] of this.owe.map) {
+      if (!l.some((d) => d.to === e)) continue;
+      const d = lapDelta(by.physics.trackS, s, L);
+      if (d > 0 && d < range) return true;
+    }
+    return false;
+  }
+
+  /** Does e owe car `to` a place? */
+  owesTo(e, to) {
+    return this.owe.all(e).some((d) => d.to === to);
   }
 
   /** Passes under yellow: two cars swapping places on the road (see YELLOW.near). */
@@ -342,16 +438,15 @@ export class Flags {
         // a pass: who's ahead now passed the other
         const [by, of] = now > 0 ? [b, a] : [a, b];
         // giving back a place it owed
-        if (this.owe.get(of)?.to === by) {
-          this.owe.delete(of);
+        if (this.owe.settle(of, by)) {
           this.stats.givenBack++;
           this.onEvent?.(of, 'given', { other: by });
           continue;
         }
         // (the car that brought the yellow out, sorting itself out, isn't held to it; nor is the
         // safety car itself, joining the track or with lapped cars about)
-        // A car on its way into the pit lane isn't racing for the place
-        if (by.isSC || by.driver?.pit || !this.restricted(by.physics.trackS) || this.passable(of) || this.causing(by) || this.owe.has(by)) continue;
+        // A car on its way into the pit lane (really heading in: AIDriver.pitBound) isn't racing for the place
+        if (by.isSC || by.driver?.pitBound?.() || !this.restricted(by.physics.trackS) || this.passable(of) || this.causing(by) || this.owesTo(by, of)) continue;
         this.stats.passes++;
         this.owe.set(by, { to: of, until: this.time + YELLOW.giveBack });
         this.onEvent?.(by, 'owe', { other: of, seconds: YELLOW.giveBack });
