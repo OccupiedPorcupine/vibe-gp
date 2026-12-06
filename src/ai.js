@@ -33,7 +33,7 @@ const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphal
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_BACK = 3; // m a recovering car backs off (from a wall, a car) before it drives away
-const STAMP = 20, STAMP_OFFSET = 400;
+const STAMP = 20, STAMP_OFFSET = 400; // timing loops every 20 m, from 400 m behind the line
 /**
  * Marshals (no-resets mode): a retired car stopped where it's in the way (on the asphalt or
  * its kerbs, within `reach` m of the edge, or in the pit lane) is craned away. After `wait`
@@ -41,7 +41,7 @@ const STAMP = 20, STAMP_OFFSET = 400;
  * rises `height` m over `lift` s and is gone. It stays in the standings as retired (OUT).
  * A car that stopped further out, clear of the track, is left where it is.
  */
-export const MARSHAL = { wait: 4, lift: 3, height: 6, reach: 2.5 }; // timing loops every 20 m, from 400 m behind the line
+export const MARSHAL = { wait: 4, lift: 3, height: 6, reach: 2.5 };
 const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
 
 /**
