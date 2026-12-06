@@ -136,14 +136,16 @@ const cache = new WeakMap(); // car → { x, z, yaw, h, gf, gl, air, pitch, roll
  */
 export function carBoxes(car, out) {
   const p = car.position, yaw = car.yaw, h = car.height ?? 0, gf = car.gradeF ?? 0, gl = car.gradeL ?? 0;
-  const air = car.air ?? 0, pitch = car.airborne ? car.pitch : 0, roll = car.airborne ? car.roll : 0;
+  // pitch and roll: from the horizon in the air, the sprung body's against the road on the ground
+  // (with its heave, without the steady sink under downforce that the boxes' heights allow for)
+  const air = car.air ?? 0, pitch = car.pitch ?? 0, roll = car.roll ?? 0, heave = car.airborne ? 0 : car.heave ?? 0;
   if (!out) {
     let c = cache.get(car);
     if (c && c.x === p.x && c.z === p.z && c.yaw === yaw && c.h === h && c.gf === gf && c.gl === gl
-      && c.air === air && c.pitch === pitch && c.roll === roll) return c.boxes;
+      && c.air === air && c.pitch === pitch && c.roll === roll && c.heave === heave) return c.boxes;
     if (!c) cache.set(car, (c = { boxes: [] }));
     c.x = p.x; c.z = p.z; c.yaw = yaw; c.h = h; c.gf = gf; c.gl = gl;
-    c.air = air; c.pitch = pitch; c.roll = roll;
+    c.air = air; c.pitch = pitch; c.roll = roll; c.heave = heave;
     out = c.boxes;
   }
   for (let k = 0; k < BOXES.length; k++) place((out[k] ??= {}), car, BOXES[k], LOCAL[k]);
@@ -159,8 +161,8 @@ export function carHull(car, out = {}) {
 function place(b, car, def, l) {
   const p = car.position;
   // On the ground: the road under the box, i.e. the height under the car plus the slope out
-  // to the box's centre (so two cars on a hill stay level with each other); pitch and roll
-  // are only the suspension's tilt there and aren't counted.
+  // to the box's centre (so two cars on a hill stay level with each other), and the sprung
+  // body's heave, pitch and roll on its springs (a few mm to a few cm).
   // In the air: the car's own height (road + air), tilted by its pitch (+ = nose down) and
   // roll (+ = left side up), which are measured from the horizon; the road's slope no longer
   // matters. The box's centre rises or drops, and its height range widens to take in its
@@ -170,7 +172,11 @@ function place(b, car, def, l) {
     const sp = Math.sin(car.pitch ?? 0), sr = Math.sin(car.roll ?? 0);
     h += (car.air ?? 0) - sp * l.mx + sr * l.my;
     ext = Math.abs(sp) * l.hx + Math.abs(sr) * l.hy;
-  } else h += (car.gradeF ?? 0) * l.mx + (car.gradeL ?? 0) * l.my;
+  } else {
+    const sp = Math.sin(car.pitch ?? 0), sr = Math.sin(car.roll ?? 0);
+    h += (car.gradeF ?? 0) * l.mx + (car.gradeL ?? 0) * l.my + (car.heave ?? 0) - sp * l.mx + sr * l.my;
+    ext = Math.abs(sp) * l.hx + Math.abs(sr) * l.hy;
+  }
   const fx = Math.sin(car.yaw), fz = Math.cos(car.yaw); // forward; left is (fz, -fx)
   b.cx = p.x + fx * l.mx + fz * l.my;
   b.cz = p.z + fz * l.mx - fx * l.my;

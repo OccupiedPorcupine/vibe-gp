@@ -127,9 +127,10 @@ console.log('debris on Suzuka start straight');
 // 2. a car at 70 m/s, coasting, runs into a piece in its path. Against the same car with
 // nothing in the way: it hardly slows, the piece flies off, and the part that reached it
 // first is damaged. A wing half standing on its endplate (0.25 m tall) catches the front
-// wing; a flat strip of floor (6 cm) passes under the wing (5 cm off the road) and is hit
-// by the floor; one in a tyre's path is run over by it.
-for (const [label, lat, hz, part] of [['standing wing half', 0.6, 0.12, 'wing'], ['flat floor strip', 0.6, 0.03, 'floor'], ['piece in a tyre track', 0.95, 0.03, 'tyre']]) {
+// wing; a flat strip of floor (6 cm, just inside the tyre's track) passes under the wing (5 cm off
+// the road) and is hit by the floor; one in a tyre's path (4 cm, so a cm of road curve under the
+// wing doesn't tip it into the wing) is run over by it.
+for (const [label, lat, hz, part] of [['standing wing half', 0.6, 0.12, 'wing'], ['flat floor strip', 0.65, 0.03, 'floor'], ['piece in a tyre track', 0.95, 0.02, 'tyre']]) {
   const c = car(0, 0, 70), clear = car(0, 0, 70);
   c.drive = clear.drive = { steer: 0, throttle: 0, brake: 0 };
   const p = piece(40, -lat); // right of the centre line: the car's right wing / tyre
