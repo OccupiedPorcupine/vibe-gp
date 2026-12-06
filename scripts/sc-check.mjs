@@ -34,8 +34,9 @@ let stopper = null, stopUntil = 0;
 const log = [];
 const at = {}; // race time of each phase
 let orderOut = null, stopsOut = null, queue = null, passes0 = 0, penalties0 = 0, orderGreen = [];
-/** Running cars on the track in road order, from the leader on the road. */
-const running = () => race.order.filter((e) => !e.retired && !e.finished && e !== stopper);
+/** Running cars on the track in road order, from the leader on the road: the stopped car
+ *  only once it's going again (as flags.js's queue counts it). */
+const running = () => race.order.filter((e) => !e.retired && !e.finished && !(e === stopper && (race.sinceGreen < stopUntil || e.still > 1)));
 race.flags.onEvent = (e, kind, info) => {
   const t = race.sinceGreen.toFixed(1);
   if (!e) {
