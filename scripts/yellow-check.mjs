@@ -46,9 +46,10 @@ let hold = 3.6;
 while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length && race.time < 60 * 20) {
   const holding = hold > 0;
   hold -= dt;
-  // the car that stops: the one running fifth at stopAt, braked to a standstill on the line
+  // the car that stops: the one running fifth at stopAt (on the asphalt), braked to a standstill on the line
   if (!stopper && race.sinceGreen > stopAt) {
-    stopper = race.order.filter((e) => !e.isPlayer && !e.retired && !e.physics.onPitLane)[4];
+    // (one on the asphalt: a car off in a run-off isn't the scenario)
+    stopper = race.order.filter((e) => !e.isPlayer && !e.retired && !e.physics.onPitLane && Math.abs(e.physics.lateral) < P.hw)[4];
     stopUntil = race.sinceGreen + stopFor;
     Object.assign(stats0, flags.stats);
     const drive = stopper.driver.drive.bind(stopper.driver);

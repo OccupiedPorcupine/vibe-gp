@@ -1,6 +1,11 @@
 // Learn each circuit's AI speed profile and write src/tracks/aipace.js.
 //
 //   node scripts/ai-learn.mjs [trackId ...]     (default: every track)
+//   SEEDED=1 node scripts/ai-learn.mjs <trackId> ...   start from the profile already in
+//   aipace.js (a little eased) instead of from 0.94 everywhere: the segments trim only where
+//   the current physics gives trouble, and climb from where they were. A cold start stops
+//   climbing at the first slide on a segment, which on some tracks leaves it far below the
+//   profile it replaced (Monaco +3 s after a physics change)
 //
 // A lone AI car runs a race-like stint (standing start on fresh tyres, then a flying lap) at
 // LEARN_PACE, a little over the fastest race pace, so a race always has some margin.
@@ -69,6 +74,7 @@ function lap(P, line, scale, brake) {
 }
 
 function learn(def) {
+  const seeded = process.env.SEEDED && AI_PACE[def.id]?.seg;
   const P = new TrackPath(def);
   const line = racingLine(P, { learned: null });
   const K = line.segments;
@@ -76,7 +82,7 @@ function learn(def) {
   // 1. braking: bisect the most it can use and stay clean, with the corners eased off a
   // little so that any trouble is down to the braking
   const easy = new Float64Array(K).fill(0.92);
-  let lo = 0.5, hi = 1.7; // above this the targets assume braking the car can't do, and it overshoots in traffic
+  let lo = 0.5, hi = seeded ? Math.min(1.7, AI_PACE[def.id].brake / 0.97) : 1.7; // above this the targets assume braking the car can't do, and it overshoots in traffic
   for (let it = 0; it < 8; it++) {
     const mid = (lo + hi) / 2;
     if (lap(P, line, easy, mid).time !== null) lo = mid; else hi = mid;
@@ -84,7 +90,7 @@ function learn(def) {
   const brake = +(lo * 0.97).toFixed(3);
   // 2. corner speed per segment: from a clean start, each segment climbs until it causes
   // trouble; it then drops back and never again goes past just under where that happened
-  const scale = new Float64Array(K).fill(0.94);
+  const scale = seeded ? Float64Array.from(AI_PACE[def.id].seg, (x) => x * 0.97) : new Float64Array(K).fill(0.94);
   const ceiling = new Float64Array(K).fill(1.8);
   const cut = (k, f) => {
     k = (k + K) % K;
