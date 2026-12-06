@@ -608,17 +608,30 @@ export class CarPhysics {
    * pitchRel, rollRel: the car's attitude against the road at that hit.
    */
   onLand(vyImpact, pitchRel, rollRel) {
-    // pitch and roll are the sprung body's attitude against the road again (the road's slope
-    // back in), with the rates it landed with, and heave starts from rest: the springs take it
-    // from here without a jump in attitude
-    this.pitch += Math.atan(this.gradeF);
-    this.roll -= Math.atan(this.gradeL);
-    this.z = 0;
-    this.zv = clamp(this.vy, -2, 2);
+    // the springs take over from where the tyres are: the body is as the four wheels' ground
+    // sets it (heave, pitch and roll against the road plane, a least-squares fit through the
+    // four residuals), at rest, as the landing's impulses have taken the motion. So the
+    // springs start as they would be on the ground (the road's flat there or not), with no jump
+    // in attitude and no load swing from the handoff
+    {
+      const W = this.wheels;
+      let sx = 0, sxx = 0, se = 0, sxe = 0, syy = 0, sye = 0;
+      for (const w of W) {
+        sx += w.x; sxx += w.x * w.x; se += w.e; sxe += w.x * w.e;
+        syy += w.y * w.y; sye += w.y * w.e;
+      }
+      const slope = (4 * sxe - sx * se) / (4 * sxx - sx * sx);
+      this.pitch = clamp(-slope, -0.1, 0.1);
+      this.z = clamp((se - slope * sx) / 4, -0.1, 0.1);
+      this.roll = clamp(sye / syy, -0.1, 0.1);
+    }
+    this.zv = 0;
     this.groundInit = false;
     this.airborne = false;
     this.air = 0;
     this.vy = 0;
+    this.pitchRate = 0;
+    this.rollRate = 0;
   }
 
   /**
