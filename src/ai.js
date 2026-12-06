@@ -764,11 +764,11 @@ export class AIDriver {
     for (const c of stopped) {
       const at = d => (d < 10 ? car.lateral + (pathLat(d) - car.lateral) * (Math.max(0, d) / 10) : pathLat(d));
       const l = at(c.d);
-      // (in our way as the traffic below judges it too, centre to centre, or it would stop for
-      // the car with no plan to get round it)
+      // (held up beside it already: in our way as the traffic below judges it, centre to centre,
+      // which stops us for a car our path clears, with no plan to get round it)
       const width = 2.6 + (c.o.isPlayer ? 0.4 : 0) + this.style.room;
-      const hits = (l + HALF_W + SQUEEZE.margin / 2 > c.ext.lo && l - HALF_W - SQUEEZE.margin / 2 < c.ext.hi) || Math.abs(l - c.o.physics.lateral) < width;
-      if (hits && (!first || c.d < first.d)) first = c;
+      const held = car.speed < SQUEEZE.still && Math.abs(car.lateral - c.o.physics.lateral) < width;
+      if (((l + HALF_W + SQUEEZE.margin / 2 > c.ext.lo && l - HALF_W - SQUEEZE.margin / 2 < c.ext.hi) || held) && (!first || c.d < first.d)) first = c;
     }
     if (!first) return null;
     // everything stopped around it, and the room between the walls there
