@@ -5,8 +5,8 @@
 //   node scripts/sc-check.mjs [trackId] [seed] [stopAt s] [stopFor s]
 //
 // Checks: it deploys; the field queues up behind it (the leader close behind it, and the
-// running cars in a chain); nobody overtakes under it (passes of cars still racing, the
-// safety car included); the running order at the restart is the order it went out with
+// running cars in a chain); no overtake under it stands (passes of cars still racing, the
+// safety car included, are given back at once or penalised); the running order at the restart is the order it went out with
 // (cars that pitted or stopped aside); the green comes and the race is finished.
 globalThis.location ??= { search: '' };
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
@@ -90,7 +90,8 @@ const checks = [
   ['deploys', at.sc !== undefined, at.sc !== undefined ? `out at ${at.sc.toFixed(1)} s (${(at.sc - stopAt).toFixed(1)} s after the stop; trigger ${SC.after} s)` : 'never'],
   ['comes in', at.scIn !== undefined, at.scIn !== undefined ? `in at ${at.scIn.toFixed(1)} s, pulled off at ${at.restart?.toFixed(1)} s` : 'never'],
   ['queue formed', !!queue && queue[0]?.gap < SC.queue && queue.filter((q) => q.gap < 60).length >= 0.7 * queue.length, queue ? `leader ${queue[0]?.gap.toFixed(0)} m behind it; ${queue.filter((q) => q.gap < 60).length} of ${queue.length} within 60 m of the car ahead` : '-'],
-  ['no overtakes under it', race.flags.stats.passes === passes0, `${race.flags.stats.passes - passes0} passes, ${race.flags.stats.penalties - penalties0} penalties during it`],
+  // a pass given back at once is allowed (cars side by side in a corner as the field bunches)
+  ['no overtakes kept under it', race.flags.stats.penalties === penalties0 && race.flags.owe.size === 0, `${race.flags.stats.passes - passes0} passes, ${race.flags.stats.givenBack} given back, ${race.flags.stats.penalties - penalties0} penalties during it`],
   ['order kept', a.join() === b.join(), `out: ${a.join(' ')}\n      green: ${b.join(' ')}`],
   ['green', at.green !== undefined, at.green !== undefined ? `at ${at.green.toFixed(1)} s` : 'never'],
   ['finished', race.finishOrder.length > 0, `${race.finishOrder.length} finished, ${race.entries.filter((e) => e.retired).length} retired, in ${race.sinceGreen.toFixed(0)} s`],

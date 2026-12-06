@@ -57,7 +57,7 @@ export const SC = {
   pile: 2, // ... or this many stopped at once ...
   pileFor: 4, // ... each for this long (s)
   onTrack: 1, // m past the asphalt edge that still counts as on the track
-  pace: 0.55, // its speed: share of the AI line's
+  pace: 0.6, // its speed: share of the AI line's
   catchUp: 0.85, // the most the field may carry behind it, catching up: share of the line's speed
   ahead: 150, // m ahead of the leader where it joins the track (clear of other cars)
   minOut: 40, // s out at least
@@ -256,19 +256,30 @@ export class Flags {
       sc.clear = this.blockage().any ? 0 : sc.clear + dt;
       if (sc.t > SC.minOut && sc.clear > SC.clear && (this.queued(L) || sc.t > 4 * SC.minOut)) {
         sc.phase = 'in';
+        sc.t = 0;
         this.onEvent?.(null, 'scIn');
       }
     } else if (sc.phase === 'in') {
-      // into the pit lane's mouth (or anywhere, if it can't get there)
+      // into the pit lane's mouth, up to a lap away (or anywhere, if it hasn't got there in
+      // the time a lap at its pace takes)
       const d = lapDelta(race.scPeelS, race.sc.physics.trackS, L);
-      if ((d <= 0 && d > -60) || sc.t > 4 * SC.minOut) {
+      if ((d <= 0 && d > -60) || sc.t > 30 + L / 20) {
+        // the queue (the cars close behind it) races from the line: the first of them to
+        // cross it on the track (not one that has peeled off into the pits) brings the green
+        const s0 = race.sc.physics.trackS;
+        const queue = new Map();
+        for (const e of race.entries) {
+          const behind = lapDelta(s0, e.physics.trackS, L);
+          if (!e.retired && !e.finished && behind > 0 && behind < 400) queue.set(e, e.lap);
+        }
         race.removeSC();
-        Object.assign(sc, { phase: 'restart', t: 0, lap: leader.lap });
+        Object.assign(sc, { phase: 'restart', t: 0, queue });
         this.onEvent?.(null, 'restart');
       }
     } else if (sc.phase === 'restart') {
-      // racing from the line
-      if (leader.lap > sc.lap || sc.t > SC.restartFor) end();
+      let green = sc.t > SC.restartFor || sc.queue.size === 0;
+      for (const [e, lap] of sc.queue) if (e.lap > lap && !e.physics.onPitLane) green = true;
+      if (green) end();
     }
   }
 
