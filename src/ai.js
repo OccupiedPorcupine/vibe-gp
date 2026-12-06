@@ -25,8 +25,10 @@ import { TYRE, COMPOUNDS, COMPOUND_LIST, tempGrip, wearGrip } from './tyres.js';
 import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
 import { PitStop } from './pitStop.js';
 import { AI_PACE } from './tracks/aipace.js';
-import { BOXES, HULL, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
+import { BOXES, HULL, GT_SHAPE, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
+import { roadCarLine } from './safetyCar.js';
 import { DAMAGE } from './damage.js';
+import { Flags, SC, YELLOW } from './flags.js';
 
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
@@ -319,6 +321,9 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
+/** m before the lane's turn-off a pit-bound car at v m/s stops racing and crosses over to it. */
+const pitRun = (v) => 120 + v * 2.5;
+
 /** Braking a pit-bound car can count on at speed v (with the downforce), m/s². */
 const pitDecel = (v) => 0.7 * (PARAMS.brakeDecel + TYRE.muLongScale * PARAMS.downforceGrip * v * v);
 
@@ -413,6 +418,19 @@ export class AIDriver {
     this.brakeNow = false;
     const s = car.trackS, lim = this.line.limits(s);
     this.offset = this.offsetTarget = Math.max(lim.right, Math.min(lim.left, car.lateral)) - this.line.latAt(s);
+  }
+
+  /**
+   * Really on the way into the pit lane: in it, or near enough the turn-off to be crossing
+   * over to it (a stop is planned PIT_DECIDE m out, but the car races on until pitDrive's run).
+   */
+  pitBound() {
+    const pt = this.pit;
+    if (!pt) return false;
+    const car = this.entry.physics;
+    if (pt.phase !== 'enter' || car.onPitLane) return true;
+    const dOff = lapDelta(laneGuide(car.track.pit).offLap, car.trackS, car.track.length);
+    return dOff <= pitRun(Math.max(0, car.speed));
   }
 
   /** Apply the chaos setting (spread v from chaosSpread): style, tyre gambles and pace. */
@@ -512,6 +530,19 @@ export class AIDriver {
     if (m?.kind === 'wide' && into < m.apex) vt = Math.max(vt, this.line.vAt(s + 3 + v * 0.08) * m.boost);
     // the car's own damage: no point charging at the limit with half a front wing
     vt *= 1 - 0.12 * Math.min(1, car.damage.wing[0] + car.damage.wing[1]);
+    // a yellow here or just ahead, or the safety car: slow to the flag's speed, and no
+    // passing (src/flags.js). The safety car is in the traffic like any other car
+    const flags = this.race?.flags;
+    const yellow = !!flags && flags.restricted(s);
+    if (this.race?.sc && field === this.race.entries) field = this.race.scField;
+    // (taking back a place owed: up to just under what counts as speeding, to catch the car
+    // that's letting us by)
+    if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08) + (flags.owedAhead(this.entry) ? YELLOW.tolerance * 0.8 : 0));
+    // places taken under yellow: let those cars back past (slow while one's close behind)
+    if (flags) for (const owed of flags.debtsOf(this.entry)) {
+      const d = lapDelta(owed.to.physics.trackS, s, L);
+      if (d < 0 && d > -80) vt = Math.min(vt, Math.max(4, owed.to.physics.speed - 4));
+    }
 
     // --- traffic ---
     const { left: limL, right: limR } = this.line.limits(s);
@@ -524,7 +555,7 @@ export class AIDriver {
     // the first seconds after the start the pack is bunched: give everyone more room
     const startGap = sinceGreen < 8 ? 4 : 0;
     // stopped cars in the way: a way round them (they're left out of the traffic below)
-    const sq = (this.squeeze = this.pit ? null : this.squeezePlan(field, s, range, sinceGreen));
+    const sq = (this.squeeze = this.pitBound() ? null : this.squeezePlan(field, s, range, sinceGreen));
     for (const o of field) {
       if (o === this.entry || o.physics.ghost) continue;
       if (sq && !sq.blocked && sq.cars.has(o)) continue;
@@ -539,7 +570,10 @@ export class AIDriver {
       // road between here and there (Eau Rouge), so judge it there, not here
       const planned = this.line.latAt(s + d) + this.offset;
       const width = 2.6 + extra; // centre to centre: closer than this and we'd touch
-      const inPath = (d < 15 && Math.abs(dl) < width) || Math.abs(opLat - planned) < width;
+      // under a yellow (or the safety car), a car we may not pass is in our way wherever it is
+      // across the road: follow it, don't run up on it expecting to go round
+      const held = yellow && !flags.passable(o, this.entry);
+      const inPath = (d < 15 && Math.abs(dl) < width) || Math.abs(opLat - planned) < width || held;
       if (d > 4 && inPath) {
         // the speed it's about to slow to: a car ahead brakes for the corner too, and
         // following its present speed is how you run into the back of it
@@ -557,9 +591,11 @@ export class AIDriver {
         // unless we'll already be clear of it by the time we get there
         const gap = d - ((7 + v * 0.15) * st.gap + startGap + (o.isPlayer ? 3 : 0));
         const safe = Math.sqrt(opV ** 2 + 2 * PARAMS.brakeDecel * 0.6 * Math.max(0, gap));
-        if (Math.abs(opLat - planned) < width || d < 12) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
+        // (a car that owes us a place under yellow: go and take it back, alongside if need be)
+        const owesUs = !!flags && flags.owesTo(o, this.entry);
+        if (Math.abs(opLat - planned) < width || (d < 12 && !owesUs)) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
         // the nearest car we're catching is the one to pass
-        const needPass = closing > st.pass || (vt > opV + 2 && d < 20);
+        const needPass = (closing > st.pass || (vt > opV + 2 && d < 20) || (owesUs && d < 25)) && !(yellow && !flags.passable(o, this.entry));
         if (needPass && d < blockerD) {
           blocker = op;
           blockerLat = opLat;
@@ -567,7 +603,10 @@ export class AIDriver {
           blockerLine = planned - this.offset;
           blockerExtra = extra;
         }
-      } else if (Math.abs(d) <= 6 + startGap && Math.abs(dl) < 3.5 + extra && (!beside || Math.abs(dl) < Math.abs(besideDl))) {
+      } else if (Math.abs(d) <= 6 + startGap && (Math.abs(dl) < 3.5 + extra || held)) {
+        // alongside under a yellow: whoever's ahead stays ahead, however far across the road
+        if (held && d > 0.5) follow = Math.min(follow, Math.max(0, op.speed - 1));
+        if (Math.abs(dl) >= 3.5 + extra || (beside && Math.abs(dl) >= Math.abs(besideDl))) continue;
         beside = op;
         besideLat = opLat;
         besideDl = dl;
@@ -732,7 +771,11 @@ export class AIDriver {
     for (const c of stopped) {
       const at = d => (d < 10 ? car.lateral + (pathLat(d) - car.lateral) * (Math.max(0, d) / 10) : pathLat(d));
       const l = at(c.d);
-      if (l + HALF_W + SQUEEZE.margin / 2 > c.ext.lo && l - HALF_W - SQUEEZE.margin / 2 < c.ext.hi && (!first || c.d < first.d)) first = c;
+      // (held up beside it already: in our way as the traffic below judges it, centre to centre,
+      // which stops us for a car our path clears, with no plan to get round it)
+      const width = 2.6 + (c.o.isPlayer ? 0.4 : 0) + this.style.room;
+      const held = car.speed < SQUEEZE.still && Math.abs(car.lateral - c.o.physics.lateral) < width;
+      if (((l + HALF_W + SQUEEZE.margin / 2 > c.ext.lo && l - HALF_W - SQUEEZE.margin / 2 < c.ext.hi) || held) && (!first || c.d < first.d)) first = c;
     }
     if (!first) return null;
     // everything stopped around it, and the room between the walls there
@@ -845,7 +888,7 @@ export class AIDriver {
       if (car.onPitLane) pt.phase = 'lane';
       else if (dOff < -g.inLap - PIT_MISS && (walled || g.off - dOff > ps.box.s)) return this.abandonPit('missedEntry');
       else {
-        const run = 120 + v * 2.5; // race on until this far out, then cross over and brake
+        const run = pitRun(v); // race on until this far out, then cross over and brake
         if (dOff > run) return null;
         const latAt = (d) => {
           const k = Math.min(1, Math.max(0, (run - d) / (run - 40)));
@@ -1611,6 +1654,7 @@ export class Race {
       this.entries.push(e);
     }
     this.finishOrder = [];
+    this.flags = new Flags(this); // yellow flags (src/flags.js)
     this.setChaos(chaos);
     this.reset();
   }
@@ -1632,6 +1676,8 @@ export class Race {
     this.sinceGreen = 0;
     this.finishOrder = [];
     this.leaderDone = false;
+    this.flags?.reset();
+    this.removeSC();
     for (const e of this.entries) {
       const pose = this.path.gridPose(e.slot);
       if (!e.isPlayer) {
@@ -1648,6 +1694,8 @@ export class Race {
       e.retired = false;
       e.marshal = null;
       e.cleared = false;
+      e.penalty = 0; // s added to its race time (overtaking or speeding under yellow)
+      e.resultIn = false; // its place is final (see onResult)
       e.physics.ghost = false;
       e.stops = 0;
       e.pitStop?.reset();
@@ -1710,7 +1758,16 @@ export class Race {
       }
       p.step(holding ? { ...ctl, hold: true } : ctl, dt);
     }
+    // the safety car: on the line at its own pace, through everything
+    if (this.sc) {
+      const sc = this.sc;
+      sc.physics.step(sc.driver.drive([sc], this.sinceGreen, dt), dt);
+    }
+    // (not the safety car: it's in the AI's traffic, but its driver doesn't see traffic itself,
+    // so it would drive into the wreck it came out for; nothing touches it)
     collideCars(this.entries, dt);
+    if (settings.safetyCar !== undefined) this.flags.scOn = settings.safetyCar;
+    if (!holding) this.flags.step(dt);
     const L = this.path.length;
     for (const e of this.entries) {
       e.track(L, this.time);
@@ -1732,6 +1789,51 @@ export class Race {
       }
     }
     this.rank();
+    // a finished car's result stands once no car still running can beat its race time
+    // (penalties included) and it owes no place under yellow (src/flags.js): onResult
+    for (const e of this.finishOrder) {
+      if (e.resultIn || this.sinceGreen <= this.raceTime(e) || this.flags.owes(e)) continue;
+      e.resultIn = true;
+      this.onResult?.(e, e.position);
+    }
+  }
+
+  /**
+   * The safety car (src/flags.js decides when): a car of its own on the racing line at lap
+   * distance s, driven at SC.pace of a road car's speed profile (src/safetyCar.js: the GT's
+   * grip, power and brakes) by an AI driver that pays no attention to traffic. It doesn't
+   * collide with anyone, and its walls are met with the GT's shape (carShape.js GT_SHAPE). this.sc is a race-entry-like { physics, driver,
+   * isSC, team }; this.scField: the entries and it, the traffic the AI drives in.
+   */
+  spawnSC(s) {
+    const P = this.path, pose = P.poseAt(s, this.line.latAt(s));
+    const sc = (this.scEntry ??= { isSC: true, team: { id: 'safetycar', name: 'Safety car', ui: { primary: '#ffd400' } }, retired: false, finished: false, respawned() {} });
+    if (!sc.physics) {
+      sc.physics = new CarPhysics(P, pose);
+      sc.physics.shape = GT_SHAPE;
+      sc.physics.prevPose = { position: null, yaw: 0, height: 0, shape: GT_SHAPE }; // (CarPhysics.collideWalls' swept pose)
+    }
+    sc.physics.reset(pose);
+    const line = (this.scLine ??= roadCarLine(this.line, P));
+    // at its pace from the start: the line's speed there, scaled
+    const v = SC.pace * line.vAt(s);
+    sc.physics.vel = { x: Math.sin(pose.yaw) * v, z: Math.cos(pose.yaw) * v };
+    sc.physics.speed = v;
+    sc.physics.damageOn = false;
+    sc.driver = new AIDriver(sc, line, { pace: SC.pace, reaction: 0, seed: 7, style: { ...STYLES.smooth, mistakes: 0, wobble: 0 } });
+    this.sc = sc;
+    this.scField = [...this.entries, sc];
+  }
+
+  removeSC() {
+    this.sc = null;
+    this.scField = null;
+  }
+
+  /** Lap distance where the safety car pulls off: the pit lane's mouth (or just before the line). */
+  get scPeelS() {
+    const pit = this.path.pit;
+    return pit ? laneGuide(pit).offLap : this.path.length - 150;
   }
 
   /** The marshals at a retired car (see MARSHAL). */
@@ -1759,11 +1861,17 @@ export class Race {
     const dist = (e) => (e.finished ? (e.flagAt ?? this.laps * L) : e.progress);
     const sorted = [...this.entries].sort((a, b) => {
       if (a.retired !== b.retired) return a.retired ? 1 : -1; // retired cars at the bottom
-      if (a.finished && b.finished && dist(a) === dist(b)) return this.finishOrder.indexOf(a) - this.finishOrder.indexOf(b);
+      // on the same lap: by race time, penalties included (src/flags.js)
+      if (a.finished && b.finished && dist(a) === dist(b)) return this.raceTime(a) - this.raceTime(b) || this.finishOrder.indexOf(a) - this.finishOrder.indexOf(b);
       return dist(b) - dist(a);
     });
     sorted.forEach((e, i) => (e.position = i + 1));
     this.order = sorted;
+  }
+
+  /** A finished car's race time with its penalties (s). */
+  raceTime(e) {
+    return e.finishTime + (e.penalty ?? 0);
   }
 
   /** Time gap (s) from `e` back to `ahead`: how long ago `ahead` was where `e` is now. */

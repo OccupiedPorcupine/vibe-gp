@@ -2,6 +2,7 @@
 import { formatTime } from './race.js';
 import { COMPOUND_LIST, TYRE } from './tyres.js';
 import { DAMAGE } from './damage.js';
+import { YELLOW } from './flags.js';
 
 /** Pirelli-style tyre badge: black tyre, compound-coloured ring and letter. */
 function compoundIcon(c) {
@@ -297,10 +298,10 @@ export class Hud {
       if (race.sinceGreen === 0) gap = `P${e.slot + 1}`; // on the grid: the starting slot
       else if (e.retired) gap = 'OUT';
       else if (e.physics.onPitLane && !e.finished) gap = 'PIT';
-      else if (e.position === 1) gap = e.finished ? formatTime(e.finishTime) : 'LEADER';
+      else if (e.position === 1) gap = e.finished ? formatTime(race.raceTime(e)) : 'LEADER';
       else if (e.finished && leader.finished) {
         const lapsDown = race.laps - Math.round(e.flagAt / L);
-        gap = lapsDown > 0 ? `+${lapsDown} LAP${lapsDown > 1 ? 'S' : ''}` : `+${(e.finishTime - leader.finishTime).toFixed(1)}`;
+        gap = lapsDown > 0 ? `+${lapsDown} LAP${lapsDown > 1 ? 'S' : ''}` : `+${(race.raceTime(e) - race.raceTime(leader)).toFixed(1)}`;
       } else {
         const down = Math.floor((leader.progress - e.progress) / L);
         gap = down >= 1 ? `+${down} LAP${down > 1 ? 'S' : ''}` : `+${race.gapTo(e, leader).toFixed(1)}`;
@@ -313,9 +314,38 @@ export class Hud {
       const title = ` title="${e.style ? `${e.style.name} driver · ` : ''}${c ? `${c.name.toLowerCase()}s · ` : ''}${stops}"`;
       const pit = gap === 'PIT' ? ' pit' : '';
       const watch = e === this.watching ? ' watch' : '';
-      return `<li data-i="${race.entries.indexOf(e)}"${title} class="${e.isPlayer ? 'me' : ''}${e.finished ? ' done' : ''}${e.retired ? ' out' : ''}${pit}${watch}"><span class="p">${e.position}</span><i style="background:${e.team.ui.primary}"></i><span>${name}</span>${tyre}<span class="gap">${gap}</span></li>`;
+      return `<li data-i="${race.entries.indexOf(e)}"${title} class="${e.isPlayer ? 'me' : ''}${e.finished ? ' done' : ''}${e.retired ? ' out' : ''}${pit}${watch}"><span class="p">${e.position}</span><i style="background:${e.team.ui.primary}"></i><span>${name}</span>${tyre}<span class="gap">${gap}${e.penalty && !e.retired ? `<small class="pen" title="Time penalty (overtaking or speeding under yellow)">+${e.penalty}s</small>` : ''}</span></li>`;
     });
     document.getElementById('standings-list').innerHTML = rows.join('');
+  }
+
+  /**
+   * The flag panel for race entry e (the car being viewed): a yellow here or just ahead,
+   * the most it may carry (red when it's over), or a place it has to give back.
+   */
+  updateFlag(race, e) {
+    const el = (this.flagEl ??= {
+      box: document.getElementById('flag'),
+      title: document.getElementById('flag-title'),
+      text: document.getElementById('flag-text'),
+      speed: document.getElementById('flag-speed'),
+    });
+    const f = race?.flags, p = e?.physics;
+    const racing = f && p && !e.finished && !e.retired && !p.onPitLane;
+    const z = racing ? f.yellowAt(p.trackS) : -1;
+    const sc = racing && f.underSC ? f.sc.phase : null; // the safety car: 'out' | 'in' | 'restart'
+    const owe = f && e ? f.owes(e) : null;
+    el.box.hidden = z < 0 && !owe && !sc;
+    el.box.classList.toggle('sc', !!sc);
+    if (el.box.hidden) return;
+    const other = owe && (owe.to.isSC ? 'THE SAFETY CAR' : owe.to.isPlayer ? 'YOUR CAR' : owe.to.team.name.toUpperCase());
+    setText(el.title, owe ? 'GIVE IT BACK' : sc ? { out: 'SAFETY CAR', in: 'SC IN THIS LAP', restart: 'RESTART' }[sc] : 'YELLOW');
+    setText(el.text, owe ? `LET ${other} BY · ${Math.max(0, Math.ceil(owe.until - f.time))} S` : sc ? (sc === 'restart' ? 'NO OVERTAKING UNTIL THE LINE' : 'NO OVERTAKING · CLOSE UP TO THE QUEUE') : `SECTOR ${z + 1} · SLOW DOWN · NO OVERTAKING`);
+    const limited = z >= 0 || !!sc;
+    const cap = limited ? f.capAt(p.trackS) : 0;
+    setText(el.speed, limited ? `MAX ${Math.round(cap * 3.6)} KM/H` : '');
+    el.speed.hidden = !limited;
+    el.speed.classList.toggle('over', limited && p.speed > cap + YELLOW.tolerance);
   }
 
   update(car, timer, camMode, pitStop = null, dt = 0) {

@@ -307,6 +307,33 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
   transition: opacity 0.25s, transform 0.25s;
 }
 #flash.show { opacity: 1; transform: translate(-50%, 0); }
+/* ---- flags (src/flags.js): a yellow, and what it asks of the car ---- */
+.flag-panel {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px 8px 12px;
+  border-radius: 8px;
+  background: rgba(10, 12, 18, 0.72);
+  border-left: 10px solid #ffd400;
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  animation: flag-wave 1s steps(2) infinite;
+}
+.flag-panel[hidden] { display: none; }
+.flag-panel b { color: #ffd400; font-size: 18px; font-weight: 900; }
+.flag-panel span { font-size: 13px; }
+#flag-speed { font-variant-numeric: tabular-nums; padding: 2px 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); }
+#flag-speed.over { background: #ff3b2f; color: #fff; }
+@keyframes flag-wave { 50% { border-left-color: #8a7400; } }
+.flag-panel.sc b { color: #ffc800; letter-spacing: 0.12em; }
+.standings .pen { color: #ff8a3c; font-weight: 800; margin-left: 4px; }
 #flash.best { color: #c77dff; }
 #flash.warn { color: #ff5a3c; }
 #surface {

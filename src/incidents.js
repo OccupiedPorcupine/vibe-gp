@@ -15,6 +15,7 @@
 // which only the main camera draws, so the monitor's camera never sees itself.
 import * as THREE from 'three/webgpu';
 import { texture, uv, vec2 } from 'three/tsl';
+import { slipAngle, spinning } from './flags.js';
 
 export const MONITOR_LAYER = 2;
 const RES = [480, 270];
@@ -36,7 +37,6 @@ const KINDS = {
   spin: { label: 'SPIN', weight: 2 },
   off: { label: 'OFF', weight: 1 },
 };
-const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 /**
  * Put a unit quad that hangs on `camera` (one unit in front of it) exactly over the screen
@@ -245,8 +245,7 @@ export class IncidentMonitor {
 
   /** How far the car is sliding: angle between where it points and where it's going (rad). */
   slip(p) {
-    const v = Math.hypot(p.vel.x, p.vel.z);
-    return v < 8 ? 0 : Math.abs(angleDiff(Math.atan2(p.vel.x, p.vel.z), p.yaw));
+    return slipAngle(p);
   }
 
   /** What, if anything, is going wrong for entry e right now. */
@@ -263,7 +262,7 @@ export class IncidentMonitor {
     if (p.wallHit > 0.35) return 'crash';
     if (hit > 6) return 'contact';
     const v = Math.abs(p.speed);
-    if ((v > 10 && this.slip(p) > 0.7) || (v > 8 && Math.abs(p.yawRate) > 2.6)) return 'spin';
+    if (spinning(p)) return 'spin'; // the same test that puts out a yellow (flags.js)
     if (p.surface === 'gravel' && v > 20) return 'off';
     return null;
   }

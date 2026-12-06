@@ -25,6 +25,8 @@ import { DAMAGE } from './damage.js';
 import { Sound } from './sound.js';
 import { Race, LEVELS as AI_LEVELS, AIDriver, Entry, racingLine, STYLES, raceLaps, marshalLift } from './ai.js';
 import { MarshalCrane } from './marshals.js';
+import { SafetyCarView } from './safetyCarView.js';
+import { YELLOW } from './flags.js';
 import { FreeCam } from './freecam.js';
 import { IncidentMonitor } from './incidents.js';
 import { Director } from './director.js';
@@ -209,6 +211,7 @@ async function start() {
         race, physics, path: track.path, field: race?.entries ?? [entry],
         driver: new AIDriver(entry, race?.line ?? soloLine.line, { pace: 0.9, reaction: 0, seed: 4242, style: { ...STYLES.smooth, mistakes: 0 } }),
       };
+      autopilot.driver.race = race; // it keeps to the flags (src/flags.js) for you
     }
     return autopilot.driver.drive(autopilot.field, race ? race.sinceGreen : startLights.holding ? 0 : 99, dt);
   }
@@ -290,6 +293,7 @@ async function start() {
   const boxMarker = new BoxMarker(); // big green arrow in the pit lane beside the player's box
   scene.add(boxMarker.group);
   const crane = new MarshalCrane(scene); // lifts retired cars off the track (no-resets mode)
+  const safetyCar = new SafetyCarView(scene); // src/flags.js brings it out
   const shapes = new ShapeOverlay(scene); // the cars' collision boxes (key O), off to start with
 
   let track = null;
@@ -334,7 +338,7 @@ async function start() {
     physics.abs = settings.get('abs');
     physics.damageOn = settings.get('damage');
   };
-  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', chaos: 'AI CHAOS', graphics: 'GRAPHICS', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
+  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', graphics: 'GRAPHICS', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
   settings.onChange = (id, on) => {
     if (id === 'map') hud.setMapMode(on);
     if (id === 'music') sound.setMusic(on);
@@ -404,8 +408,35 @@ async function start() {
         scene.add(e.car.group, e.car.debris);
       }
       race.onFinish = (e, place) => {
+        // (with a penalty to serve, the place on the road isn't the result yet: onResult)
+        if (e.isPlayer) {
+          // (a place still owed under yellow at the flag is a penalty too)
+          const pen = (e.penalty ?? 0) + race.flags.debtsOf(e).length * YELLOW.penalty;
+          if (pen) timer.flash = { text: `P${place} ON THE ROAD · +${pen} S PENALTY`, until: timer.time + 6, warn: true };
+        } else if (place === 1 && !race.player.finished) timer.flash = { text: `CHEQUERED FLAG · ${e.team.name.toUpperCase()} WINS`, until: timer.time + 3 };
+      };
+      race.onResult = (e, place) => {
         if (e.isPlayer) timer.flash = { text: place === 1 ? 'YOU WIN!' : `FINISHED P${place}`, until: timer.time + 6, best: place === 1 };
-        else if (place === 1 && !race.player.finished) timer.flash = { text: `CHEQUERED FLAG · ${e.team.name.toUpperCase()} WINS`, until: timer.time + 3 };
+      };
+      // yellow flags (src/flags.js): what the stewards say to the car you're driving
+      race.flags.onEvent = (e, kind, info) => {
+        // the safety car, for everyone
+        const sc = { sc: 'SAFETY CAR DEPLOYED · NO OVERTAKING', scIn: 'SAFETY CAR IN THIS LAP', restart: 'RESTART · NO OVERTAKING UNTIL THE LINE', green: 'GREEN FLAG · RACING' }[kind];
+        if (sc) {
+          timer.flash = { text: sc, until: timer.time + 3, warn: kind === 'sc' };
+          return;
+        }
+        if (e !== (driving ? watching : race.player)) return;
+        const other = info.other ? (info.other.isSC ? 'THE SAFETY CAR' : info.other.isPlayer ? 'YOUR CAR' : info.other.team.name.toUpperCase()) : '';
+        // (under the safety car or a local yellow: as it was when the place was taken)
+        const under = info.sc ?? race.flags.underSC ? 'THE SAFETY CAR' : 'YELLOW';
+        const text = {
+          owe: `OVERTAKING UNDER ${under} · LET ${other} BY`,
+          given: 'PLACE GIVEN BACK',
+          speeding: `SPEEDING UNDER ${under} · WARNING ${info.warnings}`,
+          penalty: `+${info.seconds} S PENALTY · ${info.why === 'overtake' ? 'OVERTAKING' : 'SPEEDING'} UNDER ${under}`,
+        }[kind];
+        timer.flash = { text, until: timer.time + (kind === 'given' ? 1.5 : 3), warn: kind !== 'given' };
       };
       race.onRetire = (e) => {
         monitor.retired(e, freecam.active);
@@ -451,6 +482,7 @@ async function start() {
       for (let i = 0; i < 4; i++) c.setWheelVisible(i, out ? out.wheelOn[i] : true);
     }
     crane.update(race?.entries, carOf);
+    safetyCar.update(race, dt, camera);
   }
 
   /**
@@ -802,7 +834,7 @@ async function start() {
           menu.refreshBest(track.def.id);
         }
         // the AI cars, then car-to-car contact (after the timer, so a finish flash wins)
-        race?.stepAI(startLights.holding, FIXED, { damage: settings.get('damage'), resets: aiResets(), takeover: driving ? watching : null, controls });
+        race?.stepAI(startLights.holding, FIXED, { damage: settings.get('damage'), resets: aiResets(), safetyCar: settings.get('safetyCar'), takeover: driving ? watching : null, controls });
         // debris from crashes: flying, sliding, and in the way of every car (debris.js)
         stepDebris(fleet(), track.path, FIXED);
         wreckCheck();
@@ -843,6 +875,7 @@ async function start() {
     const label = watching ? `${camMode} · ${watching.team.name}${driving ? ' · YOU' : ''}` : camMode;
     hud.update(viewed, timer, label, driving ? watching.pitStop : watching ? null : pitStop, paused ? 0 : dt);
     hud.updateRace(now / 1000);
+    hud.updateFlag(race, driving ? watching : watching ? null : race?.player);
     sound.update(viewed, { camera, mode: camMode, racing: !menu.visible && !paused });
     if (import.meta.env.DEV) {
       window.__game = { shapes, rig, freecam, monitor, race, physics, timer, startLights, track, pitStop, crews, loadTrack, TRACKS, menu, car, setTeam, TEAMS, scene, sun, floods, renderer, sound };
