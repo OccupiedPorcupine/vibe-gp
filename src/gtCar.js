@@ -47,14 +47,29 @@ const ARCH_IN = 0.68; // m from the centre line: the arch's inner wall, behind t
 const SIDE = [0, 0.05, 0.12, 0.2, 0.28, 0.36, 0.44, 0.52, 0.6, 0.68, 0.76, 0.84, 0.92, 1];
 const BULGE = SIDE.map((f) => (f < 0.3 ? 0.9 + 0.1 * Math.sin((f / 0.3) * (Math.PI / 2)) : 1 - 0.04 * ((f - 0.3) / 0.7) ** 2));
 
-/** The body's section at z, interpolated (smoothly) between SECTIONS. */
+// Each of the sections' numbers through them, as a monotone cubic (Fritsch-Carlson): smooth
+// across the sections (eased straight lines kinked there, and the paint's reflections broke
+// up into bands), with no overshoot where they change fast (the windscreen's foot)
+const SLOPES = SECTIONS[0].map((_, k) => {
+  if (k === 0) return null;
+  const n = SECTIONS.length, d = [];
+  for (let i = 0; i < n - 1; i++) d.push((SECTIONS[i + 1][k] - SECTIONS[i][k]) / (SECTIONS[i + 1][0] - SECTIONS[i][0]));
+  return SECTIONS.map((_, i) => {
+    if (i === 0) return d[0];
+    if (i === n - 1) return d[n - 2];
+    if (d[i - 1] * d[i] <= 0) return 0;
+    return (2 * d[i - 1] * d[i]) / (d[i - 1] + d[i]); // harmonic mean: stays monotone
+  });
+});
+
+/** The body's section at z, interpolated smoothly between SECTIONS. */
 function sectionAt(z) {
   let i = 0;
   while (i < SECTIONS.length - 2 && SECTIONS[i + 1][0] < z) i++;
-  const a = SECTIONS[i], b = SECTIONS[i + 1];
-  const t = Math.max(0, Math.min(1, (z - a[0]) / (b[0] - a[0])));
-  const u = t * t * (3 - 2 * t) * 0.5 + t * 0.5; // a little easing at the sections
-  return a.map((v, k) => v + (b[k] - v) * u);
+  const a = SECTIONS[i], b = SECTIONS[i + 1], h = b[0] - a[0];
+  const t = Math.max(0, Math.min(1, (z - a[0]) / h));
+  const h00 = 2 * t ** 3 - 3 * t ** 2 + 1, h10 = t ** 3 - 2 * t ** 2 + t, h01 = -2 * t ** 3 + 3 * t ** 2, h11 = t ** 3 - t ** 2;
+  return a.map((v, k) => (k === 0 ? z : h00 * v + h10 * h * SLOPES[k][i] + h01 * b[k] + h11 * h * SLOPES[k][i + 1]));
 }
 
 /** The left half of the section's outline at z, from the underside's centre to the top's: [x, y]. */
@@ -138,19 +153,26 @@ function paintMaterial() {
   // two red pinstripes up the bonnet's power domes, and the tail's upper edge
   const pin = band(ax, 0.3, 0.325, 0.003).mul(band(p.z, 0.62, 2.12, 0.01)).mul(above(p.y, 0.7, 0.01));
   const tail = band(p.y, 0.86, 0.885, 0.003).mul(below(p.z, -2.3, 0.01));
-  // the wheel arches' inner walls: matt black
-  const arch = below(ax, ARCH_IN + 0.05, 0.01).mul(below(p.y, GT.wheelR + ARCH + 0.02, 0.01))
-    .mul(band(p.z, GT.frontAxle - ARCH - 0.05, GT.frontAxle + ARCH + 0.05, 0.01).add(band(p.z, GT.rearAxle - ARCH - 0.05, GT.rearAxle + ARCH + 0.05, 0.01)));
+  // the wheel arches, matt black: the inner walls and the lip stepping in to them from the
+  // flank (within the arch's circle; the lip's faces turn up and fore-and-aft, and in gloss
+  // they caught the sky as a pale ring round each wheel)
+  const inArch = (a) => below(p.z.sub(a).mul(p.z.sub(a)).add(p.y.sub(GT.wheelR).mul(p.y.sub(GT.wheelR))).sqrt(), ARCH + 0.035, 0.008);
+  const arch = max(inArch(GT.frontAxle), inArch(GT.rearAxle)).mul(above(ax, 0.4, 0.01));
+  // satin black trim low down: the side skirts below the flash, the bumpers' lower edges
+  // (they tuck under, facing the ground: in gloss they took on its colour)
+  const trim = max(below(p.y, flashY.sub(0.015), 0.01).mul(above(ax, 0.8, 0.02)), below(p.y, 0.3, 0.01)).mul(arch.oneMinus());
   let c = color(PAINT.black);
   c = mix(c, color(PAINT.red), max(max(flash, pin), tail).clamp(0, 1).mul(arch.oneMinus()));
   c = mix(c, color(PAINT.glass), glass);
   c = mix(c, color(0x050505), arch);
   const m = new THREE.MeshPhysicalNodeMaterial();
   m.colorNode = c;
-  m.roughnessNode = mix(mix(float(0.24), float(0.02), glass), float(0.95), arch);
-  m.metalnessNode = mix(mix(float(0.08), float(0.85), glass), float(0), arch);
-  m.clearcoatNode = arch.oneMinus();
-  m.clearcoatRoughnessNode = float(0.05);
+  // (gloss, but a half-strength clearcoat: a big black body in full clearcoat took on the
+  // environment's colour, olive in the green, all over its flanks)
+  m.roughnessNode = mix(mix(mix(float(0.3), float(0.6), trim), float(0.02), glass), float(0.95), arch);
+  m.metalnessNode = mix(mix(float(0.05), float(0.85), glass), float(0), arch);
+  m.clearcoatNode = arch.oneMinus().mul(trim.oneMinus()).mul(mix(float(0.45), float(1), glass));
+  m.clearcoatRoughnessNode = float(0.08);
   return m;
 }
 
