@@ -64,7 +64,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
     sector = flags.sectorOf(sp.trackS);
     if (flags.until[sector] > flags.time) outAt = race.sinceGreen;
   }
-  if (going === undefined && race.sinceGreen > stopUntil && sp.speed > 15) going = race.sinceGreen;
+  if (going === undefined && race.sinceGreen > stopUntil && !flags.trouble(stopper)) going = race.sinceGreen; // going again (or out of the way)
   if (outAt !== undefined && !(flags.until[sector] > flags.time)) {
     inAt = race.sinceGreen;
     log.push(`${inAt.toFixed(1)} s  yellow in, sector ${sector}`);
@@ -92,7 +92,7 @@ const checks = [
   ['slowed through it', d('penalties') - d('overtakes') === 0, `worst ${worst.toFixed(1)} m/s over the yellow's speed (${worstWho || '-'}, tolerance ${YELLOW.tolerance}); ${d('speeding')} speeding warnings`],
   ['round the stopped car', past.size > 0 && stuck.length === 0, `${past.size} cars got past it${stuck.length ? `; not: ${stuck.map(name).join(' ')}` : ''}`],
   ['no overtakes kept', d('overtakes') === 0, `${d('passes')} passes, ${d('givenBack')} given back, ${d('overtakes')} penalised`],
-  ['yellow in', inAt !== undefined && going !== undefined && inAt - going < YELLOW.hold + 6, inAt !== undefined ? `${inAt.toFixed(1)} s, ${(inAt - (going ?? NaN)).toFixed(1)} s after it got going (hold ${YELLOW.hold} s)` : 'never'],
+  ['yellow in', inAt !== undefined && going !== undefined && inAt - going < YELLOW.hold + 6, inAt !== undefined ? `${inAt.toFixed(1)} s, ${(inAt - (going ?? NaN)).toFixed(1)} s after it got going or out of the way (hold ${YELLOW.hold} s)` : 'never'],
   ['finished', race.finishOrder.length > 0, `${race.finishOrder.length} finished, ${race.entries.filter((e) => e.retired).length} retired, in ${race.sinceGreen.toFixed(0)} s`],
 ];
 let ok = true;
