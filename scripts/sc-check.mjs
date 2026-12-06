@@ -15,14 +15,15 @@ const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
-const { Race, AIDriver, teamPace } = await import('../src/ai.js');
+const { Race, AIDriver, teamPace, raceLaps } = await import('../src/ai.js');
 const { SC, queuedTo } = await import('../src/flags.js');
 
 const id = process.argv[2] || 'monaco', seed = +(process.argv[3] ?? 1);
 const stopAt = +(process.argv[4] ?? 70), stopFor = +(process.argv[5] ?? 30);
 const P = new TrackPath(TRACKS.find((t) => t.id === id));
 const player = new CarPhysics(P, P.gridPose(0));
-const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: 10, laps: 5, seed });
+// 5 laps, or about 25 km on a long lap (the Nordschleife: 1), as the game sets it
+const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: 10, laps: raceLaps(5, P.length), seed });
 player.reset(race.playerGrid());
 race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1), seed: 99 });
 race.player.driver.race = race;
@@ -40,6 +41,8 @@ race.flags.onEvent = (e, kind, info) => {
   const t = race.sinceGreen.toFixed(1);
   if (!e) {
     log.push(`${t} s  ${kind}`);
+    // (the first safety car is the one for the stopped car: a later one, for something else, isn't judged)
+    if (at[kind] !== undefined || (kind !== 'sc' && at.green !== undefined)) return;
     at[kind] = race.sinceGreen;
     if (kind === 'sc') {
       orderOut = running().map(name);
@@ -62,12 +65,13 @@ race.flags.onEvent = (e, kind, info) => {
 
 const dt = 1 / 120;
 let hold = 3.6;
-while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length && race.time < 60 * 20) {
+while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length && race.time < 60 * 20 * Math.max(1, (race.laps * P.length) / 25000)) {
   const holding = hold > 0;
   hold -= dt;
   // the car that stops: the one running fifth at stopAt, braked to a standstill on the line
   if (!stopper && race.sinceGreen > stopAt) {
-    stopper = race.order.filter((e) => !e.isPlayer && !e.retired && !e.physics.onPitLane)[4];
+    // (one on the asphalt: a car off in a run-off isn't the scenario)
+    stopper = race.order.filter((e) => !e.isPlayer && !e.retired && !e.physics.onPitLane && Math.abs(e.physics.lateral) < P.hw)[4];
     stopUntil = race.sinceGreen + stopFor;
     const drive = stopper.driver.drive.bind(stopper.driver);
     stopper.driver.drive = (...a) => (race.sinceGreen < stopUntil ? { steer: 0, throttle: 0, brake: 1, parked: true } : drive(...a));
@@ -84,7 +88,7 @@ if (queue) console.log(`  queue as it came in (gap to the car in front, m and s)
 // the order kept: the cars that neither pitted nor dropped out under it, in the same order
 const kept = (list) => list.filter((n) => {
   const e = race.entries.find((x) => name(x) === n);
-  return e && e.stops === stopsOut?.get(e) && !e.retired;
+  return e && e.stops === stopsOut?.get(e) && !e.retired && !(e.finished && e.finishTime <= at.green);
 });
 const a = kept(orderOut ?? []), b = kept(orderGreen).filter((n) => a.includes(n));
 const checks = [
