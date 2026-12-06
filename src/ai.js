@@ -43,6 +43,42 @@ const STAMP = 20, STAMP_OFFSET = 400;
 export const MARSHAL = { wait: 4, lift: 3, height: 6, reach: 2.5 }; // timing loops every 20 m, from 400 m behind the line
 const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
 
+/**
+ * Squeezing past stopped cars (a wreck, a car the marshals haven't reached, one getting
+ * itself going): the AI finds the widest gap beside them, between the walls (or a little
+ * past the kerbs where there's no wall), and creeps through it rather than driving into the
+ * back of them. still: m/s under which a car counts as stopped; range: m ahead it plans for;
+ * cluster: m along the track that stopped cars count as one blockage; edge: m it keeps from
+ * a wall face; open: m past the kerbs it uses where there's no wall; margin: m of clearance
+ * beside its own width; v0 / perM: its speed through the gap, m/s, and the extra per m of
+ * room to spare; wait: s it waits, stopped, behind a blockage with no gap before trying its
+ * own way out (recover).
+ */
+const SQUEEZE = { still: 2.5, range: 160, cluster: 9, edge: 0.35, open: 1.5, margin: 0.5, v0: 4, perM: 7, wait: 20 };
+const HALF_W = Math.max(HULL.y1, -HULL.y0); // the car's half width (m)
+
+/**
+ * Where a car (its HULL) is across the track at sample i: { lo, hi } lateral (m), and
+ * { back, front }: m along the track from its centre.
+ */
+function extentOn(P, i, op, out = {}) {
+  const lx = P.leftX(i), lz = P.leftZ(i), h = P.heading[i];
+  const tx = Math.sin(h), tz = Math.cos(h);
+  const fx = Math.sin(op.yaw), fz = Math.cos(op.yaw), cx = Math.cos(op.yaw), cz = -Math.sin(op.yaw);
+  out.lo = out.back = Infinity;
+  out.hi = out.front = -Infinity;
+  for (const x of [HULL.x0, HULL.x1]) {
+    for (const y of [HULL.y0, HULL.y1]) {
+      const wx = fx * x + cx * y, wz = fz * x + cz * y;
+      const a = wx * lx + wz * lz, b = wx * tx + wz * tz;
+      out.lo = Math.min(out.lo, a); out.hi = Math.max(out.hi, a);
+      out.back = Math.min(out.back, b); out.front = Math.max(out.front, b);
+    }
+  }
+  out.lo += op.lateral; out.hi += op.lateral;
+  return out;
+}
+
 /** Minimum-curvature racing line and its speed profile for a TrackPath. */
 export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs) scales corner speeds per segment of this length
 
@@ -482,8 +518,11 @@ export class AIDriver {
     let blocker = null, blockerLat = 0, blockerD = Infinity, blockerLine = 0, blockerExtra = 0, beside = null, besideLat = 0, besideDl = 0, besideExtra = 0;
     // the first seconds after the start the pack is bunched: give everyone more room
     const startGap = sinceGreen < 8 ? 4 : 0;
+    // stopped cars in the way: a way round them (they're left out of the traffic below)
+    const sq = (this.squeeze = this.pit ? null : this.squeezePlan(field, s, range));
     for (const o of field) {
       if (o === this.entry || o.physics.ghost) continue;
+      if (sq && !sq.blocked && sq.cars.has(o)) continue;
       const op = o.physics;
       const d = lapDelta(op.trackS, s, L);
       if (d <= -6 || d >= range) continue;
@@ -580,6 +619,20 @@ export class AIDriver {
       if (this.rejoin.dist > REJOIN_HOLD || v > this.line.vAt(s) * this.pace * REJOIN_PACE) this.rejoin = null;
       else want = clampLat(rejoinLat(P)) - lineLat;
     }
+    // squeezing past: across to the gap, slowing to creep through it, quicker the more room
+    // there is; still moving across with the blockage close: slower still
+    let squeezing = false;
+    if (sq && !sq.blocked) {
+      squeezing = true;
+      urgent = true;
+      want = sq.lat - this.line.latAt(s + Math.max(0, sq.d));
+      const vSq = SQUEEZE.v0 + SQUEEZE.perM * sq.slack;
+      vt = Math.min(vt, Math.sqrt(vSq ** 2 + 2 * PARAMS.brakeDecel * 0.5 * Math.max(0, sq.d - 4)));
+      const across = Math.abs(car.lateral - sq.lat);
+      if (sq.d < 12 && across > 0.6 + sq.slack / 2) vt = Math.min(vt, 1.5 + Math.max(0, sq.d) * 0.3);
+    }
+    // no way through: wait behind it for the marshals (it doesn't count as being stuck)
+    this.waiting = sq?.blocked && sq.d > 3 && sq.d < 30 ? (this.waiting ?? 0) + dt : 0;
     vt = Math.min(vt, follow);
     // emergency: about to run into the back of someone, whatever the plan
     if (this.closeBehind) {
@@ -597,7 +650,7 @@ export class AIDriver {
 
     // --- steering: pure pursuit on the (offset) line ---
     const look = 7 + v * 0.28;
-    const ahead = this.line.limits(s + look);
+    const ahead = squeezing ? { right: sq.lo + HALF_W, left: sq.hi - HALF_W } : this.line.limits(s + look);
     const tLat = Math.max(ahead.right, Math.min(ahead.left, this.line.latAt(s + look) + this.offset));
     const tgt = P.poseAt(s + look, tLat);
     const aim = Math.atan2(tgt.x - car.position.x, tgt.z - car.position.z);
@@ -607,7 +660,7 @@ export class AIDriver {
     const heading = P.heading[P.wrap(car.trackIndex < 0 ? 0 : car.trackIndex)];
     const back = Math.abs(Math.atan2(Math.sin(heading - car.yaw), Math.cos(heading - car.yaw))) > 1.8;
     if (back) this.mistake = null; // spun round: whatever went wrong is over
-    if (v < 2 || back) this.stuck += dt;
+    if ((v < 2 || back) && !(this.waiting > 0 && this.waiting < SQUEEZE.wait && !back)) this.stuck += dt;
     else this.stuck = Math.max(0, this.stuck - dt * 2);
     if (this.resets) {
       this.rec = null;
@@ -642,6 +695,69 @@ export class AIDriver {
       brake: v > vt + 0.3 ? Math.min(1, (v - vt) / 1.5) : 0,
       ...tc,
     };
+  }
+
+  /**
+   * Stopped cars ahead in our path: plan a way past them (see SQUEEZE). Returns null (none
+   * in the way), or { d, end, cars, lat, lo, hi, slack } (d: m to the blockage, end: m to
+   * its far end; the gap from lo to hi, lat where to aim in it, slack: m to spare), or the
+   * same with blocked: true and no gap (no way through: wait behind it).
+   */
+  squeezePlan(field, s, range) {
+    const car = this.entry.physics, P = car.track, L = P.length;
+    const stopped = (this.sqStopped ??= []);
+    stopped.length = 0;
+    for (const o of field) {
+      if (o === this.entry) continue;
+      const op = o.physics;
+      if (op.ghost || Math.abs(op.speed) > SQUEEZE.still || op.onPitLane !== car.onPitLane) continue;
+      const d = lapDelta(op.trackS, s, L);
+      if (d < -12 || d > Math.min(range, SQUEEZE.range)) continue;
+      const ext = extentOn(P, P.wrap(op.trackIndex < 0 ? 0 : op.trackIndex), op);
+      if (d + ext.front < HULL.x0) continue; // already behind us
+      stopped.push({ o, d, ext });
+    }
+    if (!stopped.length) return null;
+    // the nearest one our path runs into
+    const pathLat = (d) => this.line.latAt(s + d) + this.offset;
+    let first = null;
+    for (const c of stopped) {
+      const at = d => (d < 10 ? car.lateral + (pathLat(d) - car.lateral) * (Math.max(0, d) / 10) : pathLat(d));
+      const l = at(c.d);
+      if (l + HALF_W + SQUEEZE.margin / 2 > c.ext.lo && l - HALF_W - SQUEEZE.margin / 2 < c.ext.hi && (!first || c.d < first.d)) first = c;
+    }
+    if (!first) return null;
+    // everything stopped around it, and the room between the walls there
+    const from = first.d + first.ext.back - SQUEEZE.cluster, to = first.d + first.ext.front + SQUEEZE.cluster;
+    const cars = new Set(), spans = [];
+    let end = -Infinity;
+    for (const c of stopped) {
+      if (c.d + c.ext.front < from || c.d + c.ext.back > to) continue;
+      cars.add(c.o);
+      spans.push([c.ext.lo, c.ext.hi]);
+      end = Math.max(end, c.d + c.ext.front);
+    }
+    let left = Infinity, right = Infinity;
+    for (let d = from; d <= to; d += P.ds) {
+      const i = P.wrap(Math.round((s + d) / P.ds));
+      left = Math.min(left, P.openL[i] ? P.hw + KERB_WIDTH + SQUEEZE.open : P.wallL[i] - SQUEEZE.edge);
+      right = Math.min(right, P.openR[i] ? P.hw + KERB_WIDTH + SQUEEZE.open : P.wallR[i] - SQUEEZE.edge);
+    }
+    spans.sort((a, b) => a[0] - b[0]);
+    // the gaps between them, and the one that takes us least far off our path
+    const need = 2 * HALF_W + SQUEEZE.margin;
+    const want = pathLat(first.d);
+    let best = null, lo = -right;
+    for (let k = 0; k <= spans.length; k++) {
+      const hi = k < spans.length ? spans[k][0] : left;
+      if (hi - lo >= need) {
+        const lat = Math.max(lo + need / 2, Math.min(hi - need / 2, want));
+        if (!best || Math.abs(lat - want) < Math.abs(best.lat - want)) best = { lat, lo, hi, slack: hi - lo - need };
+      }
+      if (k < spans.length) lo = Math.max(lo, spans[k][1]);
+    }
+    const retired = [...cars].some((o) => o.retired);
+    return best ? { d: first.d + first.ext.back, end, cars, retired, ...best } : { d: first.d + first.ext.back, end, cars, retired, blocked: true };
   }
 
   /**
