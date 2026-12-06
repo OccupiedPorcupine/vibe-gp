@@ -1687,6 +1687,7 @@ export class Race {
       e.marshal = null;
       e.cleared = false;
       e.penalty = 0; // s added to its race time (overtaking or speeding under yellow)
+      e.resultIn = false; // its place is final (see onResult)
       e.physics.ghost = false;
       e.stops = 0;
       e.pitStop?.reset();
@@ -1772,6 +1773,13 @@ export class Race {
       }
     }
     this.rank();
+    // a finished car's result stands once no car still running can beat its race time
+    // (penalties included) and it owes no place under yellow (src/flags.js): onResult
+    for (const e of this.finishOrder) {
+      if (e.resultIn || this.sinceGreen <= this.raceTime(e) || this.flags.owes(e)) continue;
+      e.resultIn = true;
+      this.onResult?.(e, e.position);
+    }
   }
 
   /** The marshals at a retired car (see MARSHAL). */

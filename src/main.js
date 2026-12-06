@@ -25,6 +25,7 @@ import { DAMAGE } from './damage.js';
 import { Sound } from './sound.js';
 import { Race, LEVELS as AI_LEVELS, AIDriver, Entry, racingLine, STYLES, raceLaps, marshalLift } from './ai.js';
 import { MarshalCrane } from './marshals.js';
+import { YELLOW } from './flags.js';
 import { FreeCam } from './freecam.js';
 import { IncidentMonitor } from './incidents.js';
 import { Director } from './director.js';
@@ -405,8 +406,15 @@ async function start() {
         scene.add(e.car.group, e.car.debris);
       }
       race.onFinish = (e, place) => {
+        // (with a penalty to serve, the place on the road isn't the result yet: onResult)
+        if (e.isPlayer) {
+          // (a place still owed under yellow at the flag is a penalty too)
+          const pen = (e.penalty ?? 0) + race.flags.debtsOf(e).length * YELLOW.penalty;
+          if (pen) timer.flash = { text: `P${place} ON THE ROAD · +${pen} S PENALTY`, until: timer.time + 6, warn: true };
+        } else if (place === 1 && !race.player.finished) timer.flash = { text: `CHEQUERED FLAG · ${e.team.name.toUpperCase()} WINS`, until: timer.time + 3 };
+      };
+      race.onResult = (e, place) => {
         if (e.isPlayer) timer.flash = { text: place === 1 ? 'YOU WIN!' : `FINISHED P${place}`, until: timer.time + 6, best: place === 1 };
-        else if (place === 1 && !race.player.finished) timer.flash = { text: `CHEQUERED FLAG · ${e.team.name.toUpperCase()} WINS`, until: timer.time + 3 };
       };
       // yellow flags (src/flags.js): what the stewards say to the car you're driving
       race.flags.onEvent = (e, kind, info) => {
