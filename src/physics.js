@@ -877,12 +877,14 @@ export class CarPhysics {
     const downforce = qd * P.ClA * (1 - aeroLoss) * da.floor;
     const lossL = dmg.wingLoss(0) * DAMAGE.wingAeroShare, lossR = dmg.wingLoss(1) * DAMAGE.wingAeroShare;
     // each axle's floor against its ride height: the nominal downforce held by the springs is
-    // the ride height's reference (the one this speed has on a flat road), and the body's heave,
-    // pitch and the ground under the wheels (the previous substep's compressions) move it
+    // the ride height's reference (the one this speed has on a flat road), and the body's heave
+    // and pitch move it
     const Wh = this.wheels, SUR = SUSPENSION, RD = RIDE;
     const nomF = (qd * P.ClA * P.aeroBalance) / 2, nomR = (qd * P.ClA * (1 - P.aeroBalance)) / 2; // per wheel
-    const rhF = RD.front + nomF / SUR.kFront - ((Wh[0].c ?? 0) + (Wh[1].c ?? 0)) / 2;
-    const rhR = RD.rear + nomR / SUR.kRear - ((Wh[2].c ?? 0) + (Wh[3].c ?? 0)) / 2;
+    // the body corner above the road plane (the heave and pitch, the left and right averaging
+    // the roll out): a kerb under a wheel lifts that side of the body, it doesn't lower the floor
+    const rhF = RD.front + nomF / SUR.kFront + this.z - this.pitch * A_FRONT;
+    const rhR = RD.rear + nomR / SUR.kRear + this.z + this.pitch * B_REAR;
     const fs = AIR.floorShare;
     const kF = 1 - fs + fs * floorFactor(rhF, RD.front), kR = 1 - fs + fs * floorFactor(rhR, RD.rear);
     this.rideF = rhF;
