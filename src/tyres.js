@@ -25,6 +25,8 @@
 //    loses grip a little at a time, then falls off a cliff near the end of its life
 //    (wearGrip), and the thinner tread heats up quicker, so worn tyres overheat.
 
+import { TYRE_WORK } from './tracks/tyrework.js';
+
 /** Normalised Magic Formula: x is slip / peak slip, so the peak is at x = 1. */
 export class SlipCurve {
   constructor(C, E) {
@@ -198,8 +200,12 @@ export const TYRE = {
   cliff: [0.72, 1], // wear over which the rest goes: the tyre "falls off the cliff"
   cliffLoss: 0.22, // grip lost over the cliff
   wornHeat: 0.45, // share of the tread's heat capacity gone with it at wear 1 (worn tyres run hot)
+  // wear per metre from how hard the tyre works: wearBase + wearWork · use², over the track's
+  // average of that (tyreWork), times the compound's rate (see updateTyreState in physics.js)
+  wearBase: 0.4, // rolling alone, cruising gently
+  wearWork: 1.85, // at the limit: braking, traction or cornering
   wearSlide: 2.5, // extra wear per unit of slide past 80% of the limit
-  racingScrub: 1.2, // wear in racing against the clean-driving rate (the sliding adds it), on average
+  racingScrub: 1.2, // wear in racing against the compound's clean-driving rate (sliding)
 };
 
 /**
@@ -213,6 +219,18 @@ export const COMPOUNDS = {
   hard: { id: 'hard', name: 'HARD', letter: 'H', hex: 0xeeeeee, css: '#eeeeee', grip: 0.965, tOpt: 112, wear: 0.018 },
 };
 export const COMPOUND_LIST = [COMPOUNDS.soft, COMPOUNDS.medium, COMPOUNDS.hard];
+
+const WORK_LIST = Object.values(TYRE_WORK);
+const WORK_DEFAULT = [0, 1].map((a) => (WORK_LIST.length ? WORK_LIST.reduce((s, w) => s + w[a], 0) / WORK_LIST.length : 1));
+/**
+ * How hard a racing lap of `track` works each axle's tyres, [front, rear]
+ * (src/tracks/tyrework.js): wear divides by it, so on every circuit a racing lap wears each
+ * axle as much as the distance alone used to, and only where in the lap the wear happens
+ * (and how hard a driver is on the brakes and the throttle) changes.
+ */
+export function tyreWork(track) {
+  return TYRE_WORK[track?.def?.id] ?? WORK_DEFAULT;
+}
 
 /**
  * Tread fraction a set of `compound` wears per km of clean driving on `track` (a TrackPath),

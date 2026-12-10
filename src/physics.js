@@ -31,7 +31,7 @@
 // (toe-out pulls the car, camber costs grip); damaged tyres grip less and drag.
 import { CAR_DIMS, WHEELS } from './car.js';
 import { KERB_WIDTH, PIT, SAUSAGE } from './trackPath.js';
-import { SURFACES, TYRE, COMPOUNDS, tyreForce, tempGrip, wearGrip, peakForce, rollingCoef, tyreWearRate } from './tyres.js';
+import { SURFACES, TYRE, COMPOUNDS, tyreForce, tempGrip, wearGrip, peakForce, rollingCoef, tyreWearRate, tyreWork } from './tyres.js';
 import { CarDamage, DAMAGE } from './damage.js';
 import { carBoxes, boxGone, GROUND } from './carShape.js';
 
@@ -339,6 +339,7 @@ export class CarPhysics {
   /** track: a TrackPath (centreline, kerbs, wall offsets). */
   constructor(track, pose) {
     this.track = track;
+    this.workNorm = tyreWork(track).map((x) => 1 / x); // front, rear axle: see updateTyreState
     this.reset(pose);
   }
 
@@ -418,9 +419,12 @@ export class CarPhysics {
       kappa: 0,
       alpha: 0,
       slide: 0, // combined slip / peak slip (>1 = sliding)
+      peak: 0, // N: the most force the tyre can make (cornering; braking and traction get muLongScale more)
+      use: 0, // share of that limit the tyre is using, braking, traction and cornering combined (0..1)
       temp: TYRE.tBlanket,
       dirt: 0,
       wear: 0, // 0 = new tread, 1 = worn out
+      wearDist: 0, // what the tread would have worn by distance and sliding alone (see updateTyreState)
       damage: 0, // tyre collision damage (see damage.js)
       susp: 0, // suspension damage at this corner
       toe: 0, // rad of toe from bent suspension
@@ -468,6 +472,7 @@ export class CarPhysics {
       w.temp = TYRE.tBlanket;
       w.dirt = 0;
       w.wear = 0;
+      w.wearDist = 0;
     }
     this.damage.repairTyres();
   }
@@ -856,6 +861,7 @@ export class CarPhysics {
       w.load = 0;
       w.fy = 0;
       w.slide = 0;
+      w.use = 0;
       w.slipPower = 0;
       w.rollSpeed = 0;
     }
@@ -958,6 +964,7 @@ export class CarPhysics {
       w.grip = c.grip * tempGrip(w.temp, c.tOpt) * (1 - TYRE.dirtGripLoss * w.dirt) * wearGrip(w.wear)
         * (1 - DAMAGE.tyreGripLoss * w.damage) * (1 - DAMAGE.suspGripLoss * w.susp) * (w.front ? 1 : P.rearGrip);
       const peak = peakForce(S, fz) * w.grip;
+      w.peak = peak;
       const used = peak > 0 ? Math.min(1, Math.abs(w.fy || 0) / peak) : 1;
       w.capX = peak * TYRE.muLongScale * Math.sqrt(Math.max(0.1, 1 - used * used));
     }
@@ -1053,6 +1060,8 @@ export class CarPhysics {
       w.slide = tf.slide;
       w.fy = tf.fy;
       w.slipPower = Math.abs(tf.fx * (om * w.r - wvx)) + Math.abs(tf.fy * wvy);
+      // on the friction ellipse: the longitudinal axis is muLongScale longer
+      w.use = w.peak > 0 ? Math.min(1, Math.hypot(tf.fx / TYRE.muLongScale, tf.fy) / w.peak) : 0;
       w.rollSpeed = Math.abs(wvx);
 
       // traction control cuts torque on wheelspin
@@ -1267,8 +1276,24 @@ export class CarPhysics {
       const d = (w.rollSpeed || 0) * dt;
       if (w.surface.dirt > 0) w.dirt += (1 - w.dirt) * Math.min(1, w.surface.dirt * d);
       else w.dirt *= Math.exp(-d / TYRE.dirtCleanLength);
-      const scrub = 1 + TYRE.wearSlide * Math.max(0, w.slide - 0.8);
-      w.wear = Math.min(1, w.wear + (d / 1000) * this.wearRate() * scrub);
+      // Wear comes from how hard the tyre works, not just how far it rolls. use is the force it
+      // carries against its limit, braking, traction and cornering together (the friction
+      // ellipse), so hard braking and hard acceleration count as much as cornering does. Below
+      // the limit the tread's slip grows with that force, so the rubber it scrubs off per metre
+      // (force × slip) goes with use²: twice the force, four times the wear. A small base
+      // covers the rolling alone, and sliding past the limit adds its own on top. use rather
+      // than slipPower (that energy in watts): slipPower grows with downforce and speed, so
+      // the fast sweepers would swamp the braking and traction zones it is meant to show.
+      // workNorm divides by the track's racing average for the axle (tyreWork), so a lap there
+      // wears each axle as before: stint lengths and the car's balance as it wears hold on
+      // every circuit (the rears, which drive the car, would otherwise wear well ahead of the
+      // fronts on a track of long straights, and the car would grow loose).
+      const work = (TYRE.wearBase + TYRE.wearWork * w.use * w.use) * this.workNorm[w.front ? 0 : 1] + TYRE.wearSlide * Math.max(0, w.slide - 0.8);
+      w.wear = Math.min(1, w.wear + (d / 1000) * this.wearRate() * work);
+      // the same by distance and sliding alone: over a lap the two agree on average (workNorm),
+      // but this one goes evenly round it, so the AI's pit planning reads it (read part-way
+      // round, the real wear depends on which corners are still to come)
+      w.wearDist = Math.min(1, w.wearDist + (d / 1000) * this.wearRate() * (1 + TYRE.wearSlide * Math.max(0, w.slide - 0.8)));
     }
   }
 
