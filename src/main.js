@@ -966,6 +966,10 @@ async function start() {
       director.render(renderer, scene, carOf);
       sun.shadow.autoUpdate = true;
       previewDt = 0;
+    } else {
+      // a frame without a redraw (half rate) still lines the pictures up with the camera
+      if (monitor.shown) monitor.fit();
+      director.fit();
     }
     quality?.update(frame, paused || menu.visible || document.hidden);
     renderer.render(scene, camera);

@@ -137,12 +137,16 @@ export class Director {
     }
     this.turn = (this.turn + PER_FRAME) % Math.max(1, live.length);
     renderer.setRenderTarget(prev);
+    // a retired car's last picture stays up, dimmed by its frame
+    for (const t of this.tiles) t.quad.visible = !!t.entry && t.drawn;
+    this.fit();
+  }
+
+  /** Line the quads up with their frames: every frame, drawn or not (see Monitor.fit). */
+  fit() {
+    if (!this.on) return;
     if (!this.rects) this.rects = this.tiles.map((t) => t.view.getBoundingClientRect());
-    this.tiles.forEach((t, i) => {
-      // a retired car's last picture stays up, dimmed by its frame
-      t.quad.visible = !!t.entry && t.drawn;
-      if (t.quad.visible) fitQuad(t.quad, this.rects[i], this.camera);
-    });
+    this.tiles.forEach((t, i) => t.quad.visible && fitQuad(t.quad, this.rects[i], this.camera));
   }
 
   /** Every car's position while it's on (for the AI cars' level of detail: every car is a camera). */
