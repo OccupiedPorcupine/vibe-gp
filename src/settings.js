@@ -7,8 +7,9 @@ const KEY = 'vibegp.settings';
 const DEFAULTS = {
   tc: true, abs: true, damage: true,
   music: true, musicVol: 100, sound: true, sfxVol: 100,
-  ai: true, aiLevel: 'normal', laps: 5, noResets: false, chaos: 40,
+  ai: true, aiLevel: 'normal', laps: 5, noResets: false, chaos: 40, safetyCar: true,
   graphics: 'auto',
+  map: 'zoomed', // the minimap: 'full' (the whole track north-up) | 'zoomed' | 'tilted' (satnav-style)
   boxes: false, // the collision boxes overlay (debug; also key O)
 };
 
@@ -28,14 +29,16 @@ const ROWS = [
   { tab: 'race', id: 'damage', name: 'Damage', desc: 'Collision damage. Turning it off repairs the car' },
   { tab: 'race', group: 'Opponents', id: 'ai', name: 'AI opponents', desc: 'Race the other ten teams. Restarts the race' },
   { tab: 'race', id: 'aiLevel', name: 'Difficulty', desc: 'How hard the AI cars push. Restarts the race', choices: ['easy', 'normal', 'hard', 'expert'], needs: 'ai' },
-  { tab: 'race', id: 'laps', name: 'Race length', desc: 'Laps per race. Restarts the race', choices: [3, 5, 10, 20], needs: 'ai' },
+  { tab: 'race', id: 'laps', name: 'Race length', desc: 'Laps per race (on the 25 km Nordschleife, about the same distance: 1-4 laps). Restarts the race', choices: [3, 5, 10, 20], needs: 'ai' },
   { tab: 'race', id: 'chaos', name: 'Chaos', desc: 'Low is tidy racing. High means late braking, divebombs and crashes', range: [0, 100, 5], needs: 'ai' },
   { tab: 'race', id: 'noResets', name: 'No resets', desc: 'Crashed AI cars aren\'t put back on track: they recover or retire', needs: 'ai' },
+  { tab: 'race', id: 'safetyCar', name: 'Safety car', desc: 'Comes out when the track is blocked: the field queues behind it, no overtaking, until it comes in', needs: 'ai' },
   { tab: 'audio', group: 'Music', id: 'music', name: 'Play music', desc: 'The background track' },
   { tab: 'audio', id: 'musicVol', name: 'Volume', aria: 'Music volume', range: [0, 100, 5], unit: '%', needs: 'music' },
   { tab: 'audio', group: 'Sound effects', id: 'sound', name: 'Play sound effects', desc: 'Engine, tyres, wind, crashes and start lights' },
   { tab: 'audio', id: 'sfxVol', name: 'Volume', aria: 'Sound effects volume', range: [0, 100, 5], unit: '%', needs: 'sound' },
   { tab: 'display', group: 'Graphics', id: 'graphics', name: 'Quality', desc: 'Auto lowers the resolution when the frame rate drops. Low suits slower computers. Reloads the game', choices: ['auto', 'high', 'low'] },
+  { tab: 'display', group: 'HUD', id: 'map', name: 'Map', desc: 'The whole track north-up, or zoomed in and turning with your car like a satnav, flat or tilted (key N)', choices: ['full', 'zoomed', 'tilted'] },
   { tab: 'display', group: 'Debug', id: 'boxes', name: 'Collision boxes', desc: 'Every car\'s collision boxes, red where they touch another car (key O)', session: true },
 ];
 const SESSION = new Set(ROWS.filter((r) => r.session).map((r) => r.id));

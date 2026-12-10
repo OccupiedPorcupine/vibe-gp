@@ -3,6 +3,7 @@
 //   node scripts/ai-check.mjs <trackId> [laps] [opponents] [level: easy|normal|hard|expert]
 //   NORESETS=1 node scripts/ai-check.mjs ...   (no-resets mode: stuck cars recover or retire)
 //   CHAOS=0..1 node scripts/ai-check.mjs ...    (the AI chaos setting; default 0.4)
+//   SC=0 node scripts/ai-check.mjs ...          (no safety car)
 //
 // Prints each car's best lap, finishing order, wall contact (touch: frames touching a wall;
 // wall: frames with wallHit over 0.05, which holds from a hit while the car stays touching;
@@ -33,8 +34,9 @@ const race = new Race(P, playerTeam, player, TEAMS, { opponents, laps, level, se
 console.log(`racing line built in ${(performance.now() - t0).toFixed(0)} ms; ${race.entries.length} cars, ${laps} laps of ${def.name} (${P.length.toFixed(0)} m)`);
 player.reset(race.playerGrid());
 race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1, level), seed: 99 });
+race.player.driver.race = race; // so it keeps to the flags (src/flags.js) as the others do
 
-const stats = new Map(race.entries.map((e) => [e, { wall: 0, touch: 0, pinRun: 0, pinned: 0, pinnedTime: 0, off: 0, respawn: 0, lapStart: null, best: Infinity, lastLap: 0 }]));
+const stats = new Map(race.entries.map((e) => [e, { wall: 0, touch: 0, pinRun: 0, pinned: 0, pinnedTime: 0, off: 0, respawn: 0, lapStart: null, best: Infinity, lastLap: 0, laps: [] }]));
 const origRespawn = AIDriver.prototype.respawn;
 AIDriver.prototype.respawn = function (field) {
   stats.get(this.entry).respawn++;
@@ -49,12 +51,12 @@ const dt = 1 / 120;
 let hold = 3.6;
 const tSim = performance.now();
 let frames = 0;
-while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length && race.time < 60 * 20) {
+while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length && race.time < Math.max(60 * 20, (laps * P.length) / 25)) { // 20 min, or 25 m/s on average on a long lap
   const holding = hold > 0;
   hold -= dt;
   const ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
   player.step(holding ? { ...ctl, hold: true } : ctl, dt);
-  race.stepAI(holding, dt, { resets: !process.env.NORESETS });
+  race.stepAI(holding, dt, { resets: !process.env.NORESETS, safetyCar: process.env.SC !== '0' });
   frames++;
   for (const e of race.entries) {
     const s = stats.get(e);
@@ -87,8 +89,10 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
     }
     if (['grass', 'gravel', 'runoff'].includes(e.physics.surface)) s.off++;
     if (e.lap !== s.lastLap && e.lap >= 1) {
-      if (s.lapStart !== null && !e.finished) s.best = Math.min(s.best, race.time - s.lapStart);
-      if (s.lapStart !== null && e.finished && s.lastLap < e.lap) s.best = Math.min(s.best, race.time - s.lapStart);
+      if (s.lapStart !== null && (!e.finished || s.lastLap < e.lap)) {
+        s.best = Math.min(s.best, race.time - s.lapStart);
+        s.laps[s.lastLap - 1] = race.time - s.lapStart;
+      }
       s.lapStart = race.time;
       s.lastLap = e.lap;
     }
@@ -102,9 +106,23 @@ for (const s of stats.values()) if (s.pinRun > 1) s.pinnedTime += s.pinRun;
 }
 console.log(`car-to-car contacts: ${CONTACTS.touches} (hard, > 5 m/s: ${CONTACTS.hard}), launches: ${CONTACTS.launches}`);
 if (CONTACTS.parts.size) console.log(`  by parts: ${[...CONTACTS.parts].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);
+{
+  const f = race.flags.stats;
+  console.log(`flags: ${f.yellows} yellows, ${f.safetyCars} safety cars; under yellow or the safety car ${f.overtakes} overtakes, ${f.speeding} speeding warnings, ${f.penalties} penalties`);
+}
 console.log(`pit stops: ${pits.stops} (boxes ${[...pits.boxes].sort((a, b) => a - b).join(' ')}), pit lane ${pits.stops ? (pits.laneTime / pits.stops).toFixed(1) : '--'} s a stop on average; pit-lane wall frames ${pits.wall}${pits.wall ? ` (by box: ${[...pits.byBox].sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k}: ${n}`).join(', ')})` : ''}`);
 console.log(`simulated ${(race.time).toFixed(0)} s in ${(ms / 1000).toFixed(1)} s (${((ms / frames) * 1000 / race.entries.length).toFixed(0)} µs per car-step)`);
+{
+  // the field's median time on each lap (a lap over 10% slower than that car's best, a pit stop
+  // or an incident, left out): fuel burning off and tyres wearing show as a trend
+  const rows = [];
+  for (let k = 0; k < laps; k++) {
+    const t = [...stats.values()].filter((s) => s.laps[k] && s.laps[k] <= s.best * 1.1).map((s) => s.laps[k]).sort((a, b) => a - b);
+    rows.push(`L${k + 1} ${t.length ? formatTime(t[t.length >> 1]) : '--'}`);
+  }
+  console.log(`field median lap: ${rows.join('  ')}; fuel left ${race.entries.map((e) => e.physics.fuel?.toFixed(0)).join(' ')} kg`);
+}
 for (const e of race.order) {
   const s = stats.get(e);
-  console.log(`P${String(e.position).padEnd(3)} ${e.team.name.padEnd(13)} grid ${String(e.slot + 1).padStart(2)}  ${e.finished ? formatTime(e.finishTime) : e.retired ? 'RETIRED  ' : 'DNF      '}  best ${s.best < Infinity ? formatTime(s.best) : '--'}  pace ${e.driver.pace.toFixed(3)} ${(e.style?.name ?? '').padEnd(10)} ${stints.get(e).join('-').padEnd(16)} wear ${Math.round(Math.max(...e.physics.wheels.map((w) => w.wear)) * 100)}%  touch ${String(s.touch).padStart(4)}  wall ${String(s.wall).padStart(4)}  pinned ${s.pinned}  off ${(s.off * dt).toFixed(1).padStart(5)} s  respawns ${s.respawn}  mistakes ${e.driver?.mistakes ?? 0}${e.driver?.missedBox ? `  MISSED BOX ${e.driver.missedBox}` : ''}`);
+  console.log(`P${String(e.position).padEnd(3)} ${e.team.name.padEnd(13)} grid ${String(e.slot + 1).padStart(2)}  ${e.finished ? formatTime(race.raceTime(e)) : e.retired ? 'RETIRED  ' : 'DNF      '}  best ${s.best < Infinity ? formatTime(s.best) : '--'}  pace ${e.driver.pace.toFixed(3)} ${(e.style?.name ?? '').padEnd(10)} ${stints.get(e).join('-').padEnd(16)} wear ${Math.round(Math.max(...e.physics.wheels.map((w) => w.wear)) * 100)}%  touch ${String(s.touch).padStart(4)}  wall ${String(s.wall).padStart(4)}  pinned ${s.pinned}  off ${(s.off * dt).toFixed(1).padStart(5)} s  respawns ${s.respawn}${e.penalty ? `  PENALTY ${e.penalty} s` : ''}  mistakes ${e.driver?.mistakes ?? 0}${e.driver?.missedBox ? `  MISSED BOX ${e.driver.missedBox}` : ''}`);
 }

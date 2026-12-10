@@ -130,7 +130,7 @@ export const CIRCUITS = {
     // under the Fairmont hotel): a median filter drops the spikes. From Portier to the Nouvelle Chicane
     // the DEM has the sea, the hotel and the hillside above the tunnel, and at Rascasse-Anthony Noghes
     // the buildings beside the road: both bridged. Mapzen follows the Beau Rivage climb better than EU-DEM.
-    elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 60, tol: 2, range: 42, smooth: 40, gaps: [[1430, 2140], [2870, 3080]] },
+    elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 60, tol: 2, range: 42, gaps: [[1430, 2140], [2870, 3080]] },
   },
   barcelona: {
     name: 'Circuit de Barcelona-Catalunya', country: 'Spain', realLength: 4657, dir: 'cw',
@@ -228,7 +228,7 @@ export const CIRCUITS = {
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
     scenery: { trees: 0.06, conifer: 0.1, city: true, sea: -28 }, // the Caspian is 28 m below sea level
-    elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 100, tol: 2, smooth: 40, range: 26.8 },
+    elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 100, tol: 2, range: 26.8 },
   },
   singapore: {
     name: 'Marina Bay', country: 'Singapore', realLength: 4940, dir: 'ccw', width: 13,
@@ -384,5 +384,80 @@ export const CIRCUITS = {
     // 55 m (German Wikipedia, Nürburgring infobox), from the Veedol-Schikane at the top down to the
     // Dunlop/Goodyear hairpin. EU-DEM shows 53.5 m with the same shape and no steps; scaled to the figure.
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, range: 55 },
+  },
+  nordschleife: {
+    name: 'Nürburgring Nordschleife', country: 'Germany', realLength: 25378, dir: 'cw',
+    // the 24h-race layout: the Nordschleife (20.832 km) and the GP-Strecke without the
+    // Mercedes-Arena, 25.378 km (24h Nürburgring since 2002). The lap search finds it as the cycle
+    // closest to that length: through the 'Variante 24h-Rennen' past the Mercedes-Arena, onto the
+    // Nordschleife at T13 (the Sabine-Schmitz-Kurve) and back onto the start straight from Hohenrain.
+    center: [50.355, 6.965], radius: 6000,
+    start: [50.3340012, 6.9452991], // the GP-Strecke's start-finish line, OSM node 3099078401 (as the GP track)
+    // the Nordschleife is 8-12 m wide and the GP section 14 m; the game has one width per track:
+    // 12 m throughout. minGap as the GP-Strecke's (its default, 14 + 7.5 m), so the Goodyear-Kehre's
+    // legs stay as far apart as there
+    width: 12, minGap: 21.5,
+    // OSM's pit lane is the GP layout's: it leaves the GP's back straight before its last corners.
+    // The 24h lap turns off for the Nordschleife just before that point and comes back onto the
+    // start straight from Hohenrain (the chicane was built in 1967 to slow cars for the pit
+    // entry), so the lane's first part is cut and it leaves the start straight after Hohenrain
+    pitFrom: [50.337399, 6.947198], pitTrim: [230, 0],
+    // OSM names minus the link roads; the GP section's corners as signed in 2026 (see nurburgring);
+    // OSM's 'Ford-Kurve' is the GP's PAGID Racing Kurve (T7)
+    corners: [
+      ['RAVENOL-S', 50.331897, 6.940961], ['PAGID Racing Kurve', 50.327395, 6.940486], ['Goodyear-Kehre', 50.324030, 6.934326],
+      ['Michael-Schumacher-S', 50.327272, 6.937247], ['Sabine-Schmitz-Kurve', 50.339344, 6.948299], ['Hatzenbogen', 50.337397, 6.945153],
+      ['Hatzenbach', 50.338453, 6.937909], ['Hocheichen', 50.340649, 6.933499], ['Quiddelbacher Höhe', 50.343332, 6.928777],
+      ['Flugplatz', 50.348010, 6.926631], ['Schwedenkreuz', 50.355469, 6.924248], ['Aremberg', 50.357972, 6.920026],
+      ['Fuchsröhre', 50.361575, 6.927787], ['Adenauer Forst', 50.366330, 6.931641], ['Metzgesfeld', 50.371214, 6.937593],
+      ['Kallenhard', 50.373742, 6.934546], ['Spiegelkurve', 50.376106, 6.936743], ['Dreifach-Rechts', 50.377866, 6.938667],
+      ['Wehrseifen', 50.376126, 6.943138], ['Breidscheid', 50.377478, 6.950392], ['Exmühle', 50.378594, 6.951197],
+      ['Lauda-Links', 50.379771, 6.957644], ['Bergwerk', 50.380676, 6.961141], ['Senkenlinks', 50.375749, 6.962731],
+      ['Kesselchen', 50.373704, 6.975550], ['Mutkurve', 50.372259, 6.979855], ['Klostertal', 50.374131, 6.984659],
+      ['Karussell', 50.371725, 6.985657], ['Hohe Acht', 50.375154, 6.993927], ['Hedwigshöhe', 50.376015, 6.999383],
+      ['Wippermann', 50.375089, 7.001078], ['Eschbach', 50.372247, 7.002960], ['Brünnchen', 50.369177, 7.005549],
+      ['Eiskurve', 50.368612, 7.001428], ['Pflanzgarten', 50.363995, 6.999641], ['Sprunghügel', 50.361785, 6.995446],
+      ['Stefan-Bellof-S', 50.359492, 6.992525], ['Schwalbenschwanz', 50.358572, 6.984884], ['Mini-Karussell', 50.357689, 6.981152],
+      ['Galgenkopf', 50.354430, 6.986319], ['Döttinger Höhe', 50.349992, 6.976202], ['Antoniusbuche', 50.343307, 6.959496],
+      ['Tiergarten', 50.340565, 6.955921], ['Hohenrain', 50.338215, 6.953339],
+    ],
+    about: `Nürburgring 24h layout, in the Eifel hills: the Nordschleife and the Grand Prix circuit
+      without the Mercedes-Arena (25.378 km), driven clockwise.`,
+    kerbNote: 'red/white kerbs',
+    kerb: [RED, WHITE],
+    scenery: { trees: 0.5, conifer: 0.7 },
+    // ~290-300 m (German Wikipedia; nuerburgring.de: ~300 m, lowest 320 m at Breidscheid), highest at
+    // the start and Hohe Acht; compared with that figure, not scaled to it. Steepest climb 17-18%
+    // (Karussell to Hohe Acht: the capped profile has 17.6% there), steepest drop ~11% (quoted for
+    // the Fuchsröhre). Features, lap metres:
+    //  - Quiddelbacher Höhe: the blind brow before Flugplatz, ~420 m radius in the DEM itself; the
+    //    1500 m cap alone left the profile up to 10 m under the data over 600 m. Made a 500 m crest.
+    //  - Flugplatz: the brow at the top of the climb (+8% to -13% in the data). GT3 cars fly there
+    //    at ~220-240 km/h, so a ~400 m vertical radius: the weight lifts off from ~230 km/h (the
+    //    game's downforce keeps the car on the road; it goes light).
+    //  - Pflanzgarten: the compression at the foot of the drop, then the jump over the brow after it.
+    //  - Wehrseifen: the DEM has the drop into Wehrseifen at -17% (-21% unsmoothed), steeper than the
+    //    circuit's published steepest (11%): spread out to that over the same 650 m. (Its window ends
+    //    where the data has eased: ending it on the steep part left the cap 17 m off the data after it.)
+    //  - The Sprunghügel (Pflanzgarten 2, ~19 760): the DEM has only a soft brow there (-1% to -6%,
+    //    R ~900 m); made a 500 m crest, so cars go light over it. Not sharper: it sits in a ~220 m
+    //    bend, where a car that flew would leave the road.
+    //  - Brünnchen is a dip in the data (-6% to +6%), which the cap already rounds; there's no
+    //    documented figure to shape it to, so it's left as the data has it.
+    elevation: {
+      dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, checkRange: 295,
+      // a little under the default cap (1/1500): the fit on this long lap lands a hair past it otherwise
+      maxCurv: 1 / 1550,
+      features: [
+        { name: 'Quiddelbacher Höhe', from: 6250, to: 6540, crest: { at: 6405, radius: 500 } },
+        { name: 'Flugplatz', from: 6560, to: 6990, crest: { at: 6790, radius: 400 } },
+        { name: 'Wehrseifen', from: 10550, to: 11200, peakGrade: 0.11 },
+        { name: 'Pflanzgarten (compression)', from: 19120, to: 19455, dip: { at: 19275, radius: 500 } },
+        // the jump's window starts after the fast right-hander before it (19 380-19 450), so the car
+        // isn't going light in that corner
+        { name: 'Pflanzgarten (jump)', from: 19460, to: 19640, crest: { at: 19575, radius: 350 } },
+        { name: 'Sprunghügel', from: 19650, to: 19900, crest: { at: 19760, radius: 500 } },
+      ],
+    },
   },
 };

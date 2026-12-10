@@ -18,7 +18,8 @@
 //     are road-traffic directions, so they are ignored), else the config's `dir`.
 //  4. Start line: the circuit's raceway=finish (or start-finish) node (the timing line), else
 //     raceway=start, else `start` (lat/lon), else abeam the middle of the pit lane.
-//  5. Pit lane (`pitOpen: { at: [[from, to]], note }` in the config: lap metres where only paint
+//  5. Pit lane (`pitFrom: [lat, lon]` near its entry where the lap can't tell which end that is;
+//     `pitOpen: { at: [[from, to]], note }` in the config: lap metres where only paint
 //     separates it from the track, so the game builds no pit wall there): raceway ways tagged as a pit lane (raceway=pit_lane/pitlane, service=pit_lane
 //     or "pit" in the name), chained into the longest path that leaves and rejoins the
 //     lap, oriented in the racing direction.
@@ -317,9 +318,15 @@ out body;`;
         // orient: the lane runs the same way as the lap, so going from its entry to its exit
         // covers less than half a lap (judged at the ends: mid-lane the nearest bit of track
         // can be another section, e.g. Monaco's lane between the start straight and the Pool)
+        // `pitFrom` (lat/lon near the entry end) settles it where that fails: a lane that spans
+        // most of the lap (the Nordschleife's 24h layout reuses the GP-Strecke's lane)
         const qa = nearestOn(sm, pp[0]), qb = nearestOn(sm, pp[pp.length - 1]);
         let d = qb.s - qa.s;
         d = ((d % L) + L * 1.5) % L - L / 2;
+        if (c.pitFrom) {
+          const f = proj(...c.pitFrom);
+          d = Math.hypot(pp[pp.length - 1][0] - f[0], pp[pp.length - 1][1] - f[1]) - Math.hypot(pp[0][0] - f[0], pp[0][1] - f[1]);
+        }
         if (d < 0) pp.reverse();
         // make the ends meet the lap: extend each end to the nearest lap point if it stops short
         // (to 4 m from the centreline, not onto it, so the lane's walls start clear of the far side)

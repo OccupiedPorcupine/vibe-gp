@@ -6,56 +6,36 @@
 // origin (the inverse of the equirectangular projection its points were made with),
 // sampled every 10 m from the start line, and looked up on the OpenTopoData public API
 // (https://www.opentopodata.org, max 100 points per request, 1 request per second).
-// The raw heights are filtered (optional median to drop spikes, then the smoothest
-// profile within a tolerance band of the data), calibrated against the circuit's
-// published figures, and stored every 20 m as metres above sea level.
+// The raw heights are filtered (optional median to drop spikes), then made into the
+// smoothest profile within a tolerance band of the data whose vertical curvature never
+// exceeds a cap (a minimum vertical-curve radius, 1500 m by default): smoothProfile in
+// scripts/elevation-profile.mjs. Real roads change slope over vertical curves hundreds of
+// metres long; the band alone gave straight grades meeting at kinks. The profile is
+// calibrated against the circuit's published figures and stored every 10 m, to the
+// millimetre (coarser rounding shows as ripples in the grade), as metres above sea level.
+// It prints the profile's steepest grade, tightest radius and largest change of grade
+// per 100 m; scripts/elevation-report.mjs measures them as the game sees them.
 //
-// Calibration against real-life references:
+// Settings per circuit: scripts/elevation-sources.mjs. Calibration against real-life
+// references:
 //  - `range`: the published highest-to-lowest difference (Formula 1's "Highs and lows -
-//    which F1 track has the most elevation changes?" article). The filtered DEM profile
-//    is scaled about its mean to match it; the shape (where the track climbs and falls)
-//    stays the terrain data's.
-//  - `features`: short features the DEM's 25-30 m cells blur, given their documented
-//    peak gradient. Inside [from, to] (lap metres from the start line) the profile is
-//    rebuilt with the same heights and slopes at both ends and the same total climb,
-//    but with the climb concentrated so the steepest point reaches `peakGrade`, at the
-//    place the data has its steepest point.
+//    which F1 track has the most elevation changes?" article). The DEM profile is scaled
+//    about its mean to match it; the shape (where the track climbs and falls) stays the
+//    terrain data's.
+//  - `features`: short features the DEM's 25-30 m cells blur: a steep climb or drop
+//    (`peakGrade`) or a sharp crest or dip (`crest` / `dip` with a radius). Inside
+//    [from, to] (lap metres from the start line) the profile takes the feature's shape
+//    (shapeFeature in scripts/elevation-profile.mjs) with the cap lifted to what it
+//    needs; outside, the cap holds, so the feature joins the rest of the lap smoothly.
 // Raw lookups are cached in node_modules/.cache/elevation so re-runs don't refetch.
 import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { TRACKS } from '../src/tracks/index.js';
 import { TrackPath } from '../src/trackPath.js';
-import { CIRCUITS } from './circuits.mjs';
+import { SOURCES } from './elevation-sources.mjs';
+import { smoothProfile, shapeFeature, featureKappa, profileStats, MAX_CURV } from './elevation-profile.mjs';
 
-// Per-track source, filtering and real-life references.
-const SOURCES = {
-  // Mapzen terrain tiles show the Eau Rouge dip (~388 m) and the climb over Raidillon
-  // cleanly; eudem25m directly has forest-canopy bumps (Speaker's Corner).
-  // ±2 m turns the DEM's steps on Kemmel and Blanchimont into steady ~3% climbs.
-  // F1: 102.2 m from Malmedy (T7, highest) down to Paul Frère (T15, lowest).
-  // Raidillon's gradient is widely quoted as 17%; the DEM resolves only ~14%.
-  spa: {
-    dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 0, tol: 2, range: 102.2,
-    features: [{ name: 'Eau Rouge-Raidillon', from: 890, to: 1260, peakGrade: 0.17 }],
-  },
-  // On circuits this flat the global DEMs' 1-2 m noise swamps the real shape, so these
-  // use survey LiDAR of the track surface (centimetre accuracy) instead. The result is
-  // only compared with F1's published range, not scaled to it (`checkRange`).
-  // F1: 11.3 m, most notably the drop after Stowe down to Vale and Club.
-  silverstone: {
-    provider: 'ea-lidar', label: 'Environment Agency LiDAR Composite DTM 1 m (© Environment Agency)',
-    median: 0, tol: 0.15, checkRange: 11.3,
-  },
-  // F1: 5.2 m ("almost as flat as the rowing lake beside it").
-  montreal: {
-    provider: 'nrcan-hrdem', label: 'NRCan HRDEM Mosaic DTM (LiDAR, Open Government Licence - Canada)',
-    median: 0, tol: 0.15, checkRange: 5.2,
-  },
-};
-// circuits imported by scripts/import-track.mjs keep their elevation settings in scripts/circuits.mjs
-// (`elevation: { dataset | provider, label, median, tol, range | checkRange | maxRange, features }`)
-for (const [cid, c] of Object.entries(CIRCUITS)) if (c.elevation) SOURCES[cid] = c.elevation;
 const SAMPLE = 10; // m between lookups
-const STORE = 20; // m between stored heights
+const STORE = 10; // m between stored heights
 
 const id = process.argv[2];
 const def = TRACKS.find((t) => t.id === id);
@@ -331,83 +311,32 @@ const gauss = (arr, sigmaM) => {
     return s / w;
   });
 };
-// Smoothest profile within ±tol of the data. A plain low-pass filter either leaves
-// the DEM's 1-2 m wiggles as hills on the straights or flattens real features; this
-// turns wiggles inside the error band into steady grades and keeps anything bigger.
-// Alternating projections: smooth, then clamp back into the band, repeatedly.
-const base = gauss(h, 15); // removes the 1 m quantisation steps
-// steep ground (Raidillon) is pinned closer to the data so it keeps its gradient
+// The target: the data with the DEMs' 1 m quantisation steps rounded off. How closely the
+// profile must follow it: ±tol, but steep ground (Raidillon) is pinned closer so it keeps
+// its gradient.
+const base = gauss(h, 15);
 const tol = base.map((_, i) => {
   const g = Math.abs(at(base, i + 1) - at(base, i - 1)) / (2 * SAMPLE);
   return src.tol + (Math.min(src.tol, 0.6) - src.tol) * Math.min(1, Math.max(0, (g - 0.05) / 0.04));
 });
-h = gauss(base, 150);
-for (let it = 0; it < 400; it++) {
-  h = gauss(h, 30).map((v, i) => Math.min(base[i] + tol[i], Math.max(base[i] - tol[i], v)));
-}
-h = gauss(h, src.smooth ?? 15); // round off the kinks where the profile touches the band
-
+const wrap = (i) => ((i % n) + n) % n;
 const range = (arr) => Math.max(...arr) - Math.min(...arr);
-const slope = (arr, i) => (at(arr, i + 1) - at(arr, i - 1)) / (2 * SAMPLE);
-const dataRange = range(h);
-if (src.checkRange) console.log(`range ${dataRange.toFixed(2)} m from the data, ${src.checkRange} m published (F1)`);
+const scaleAbout = (arr, k) => {
+  const mean = arr.reduce((s, v) => s + v, 0) / arr.length;
+  return arr.map((v) => mean + (v - mean) * k);
+};
+const KAPPA = src.maxCurv ?? MAX_CURV;
+// solved 5% under the cap: the game's cubic between the stored heights overshoots a little
+const SOLVE_KAPPA = 0.95 * KAPPA;
 
-// calibrate the total climb to the published figure (maxRange: only ever scale down to it,
-// for flat circuits with no published figure where the DEM's noise adds false hills)
-if (src.maxRange && dataRange > src.maxRange) {
-  const mean = h.reduce((s, v) => s + v, 0) / n, k = src.maxRange / dataRange;
-  h = h.map((v) => mean + (v - mean) * k);
-  console.log(`scaled down from ${dataRange.toFixed(1)} m to the ${src.maxRange} m cap`);
-}
-if (src.range) {
-  const mean = h.reduce((s, v) => s + v, 0) / n, k = src.range / dataRange;
-  h = h.map((v) => mean + (v - mean) * k);
-}
-
-// sharpen features the DEM blurs (see the header)
-for (const f of src.features ?? []) {
-  const i0 = Math.round(f.from / SAMPLE), i1 = Math.round(f.to / SAMPLE), L = (i1 - i0) * SAMPLE;
-  const dh = at(h, i1) - at(h, i0), g0 = slope(h, i0), g1 = slope(h, i1);
-  let iPk = i0;
-  for (let i = i0; i <= i1; i++) if (Math.abs(slope(h, i)) > Math.abs(slope(h, iPk))) iPk = i;
-  const dataPeak = Math.abs(slope(h, iPk));
-  const c = Math.min(0.8, Math.max(0.2, (iPk - i0) / (i1 - i0)));
-  const warp = Math.log(0.5) / Math.log(c); // puts the bump's peak at c
-  // grade = linear blend of the end slopes + a bump; sharper bump (p) = higher peak
-  const build = (p) => {
-    const bump = (u) => Math.sin(Math.PI * u ** warp) ** p;
-    let area = 0;
-    const steps = i1 - i0;
-    for (let k = 0; k < steps; k++) area += bump((k + 0.5) / steps) / steps;
-    const A = (dh / L - (g0 + g1) / 2) / area;
-    const grade = (u) => g0 * (1 - u) + g1 * u + A * bump(u);
-    let peak = 0;
-    for (let k = 0; k <= 200; k++) peak = Math.max(peak, Math.abs(grade(k / 200)));
-    return { grade, peak };
-  };
-  let lo = 1, hi = 40;
-  for (let it = 0; it < 50; it++) {
-    const mid = (lo + hi) / 2;
-    if (build(mid).peak < f.peakGrade) lo = mid;
-    else hi = mid;
-  }
-  const { grade, peak } = build(lo);
-  // integrate the new grade from the start of the window (sub-stepped)
-  let y = at(h, i0);
-  for (let i = i0 + 1; i <= i1; i++) {
-    for (let k = 0; k < 10; k++) y += grade((i - i0 - 1 + (k + 0.5) / 10) / (i1 - i0)) * SAMPLE / 10;
-    h[((i % n) + n) % n] = y;
-  }
-  console.log(`${f.name}: ${dh.toFixed(1)} m over ${L} m, peak grade ${(peak * 100).toFixed(1)}% (terrain data ${(dataPeak * 100).toFixed(1)}%)`);
-}
-
-// bridges: where the centreline crosses itself (Suzuka), make sure the upper road clears
-// the lower one. The DEM is bare earth (bridges removed), so it only knows the ground.
+// bridges: where the centreline crosses itself (Suzuka), the upper road must clear the lower
+// one. The DEM is bare earth (bridges removed), so it only knows the ground.
 // `bridge: { clearance, upper: 'later' | 'earlier', blend, lowerShare }`: road-to-road height
 // at the crossing, which pass is on top, over how many metres each side the change is eased
 // in, and how much of it the lower road takes (default half).
+const crossings = [];
 if (src.bridge) {
-  const { clearance, upper = 'later', blend = 300, lowerShare = 0.5 } = src.bridge;
+  const { upper = 'later' } = src.bridge;
   const segX = (i, j) => {
     const a = (k) => [P.px[k % P.N], P.pz[k % P.N]];
     const [p1, p2, p3, p4] = [a(i), a(i + 1), a(j), a(j + 1)];
@@ -417,44 +346,98 @@ if (src.bridge) {
   for (let i = 0; i < P.N; i++) {
     for (let j = i + 20; j < P.N; j++) {
       if (P.N - j + i < 20 || !segX(i, j)) continue;
-      const si = i * P.ds, sj = j * P.ds;
-      const [sUp, sLo] = upper === 'later' ? [sj, si] : [si, sj];
-      const iu = Math.round(sUp / SAMPLE), il = Math.round(sLo / SAMPLE);
-      const gap = at(h, iu) - at(h, il);
-      const need = clearance - gap;
-      const r = Math.round(blend / SAMPLE);
-      if (need > 0) {
-        for (let k = -r; k <= r; k++) {
-          const w = 0.5 * (1 + Math.cos((Math.PI * k) / r)) * need;
-          h[(((iu + k) % n) + n) % n] += w * (1 - lowerShare);
-          h[(((il + k) % n) + n) % n] -= w * lowerShare;
-        }
-      }
-      console.log(`bridge at s=${sUp.toFixed(0)} over s=${sLo.toFixed(0)}: ${gap.toFixed(1)} m apart in the data, ${Math.max(gap, clearance).toFixed(1)} m after`);
+      const [sUp, sLo] = upper === 'later' ? [j * P.ds, i * P.ds] : [i * P.ds, j * P.ds];
+      crossings.push({ iu: Math.round(sUp / SAMPLE), il: Math.round(sLo / SAMPLE), sUp, sLo });
     }
   }
 }
+/** Raise the upper road and lower the lower one by `need` (m) at each crossing, eased in. */
+function separate(arr, needs) {
+  const { blend = 300, lowerShare = 0.5 } = src.bridge;
+  const r = Math.round(blend / SAMPLE);
+  crossings.forEach((c, x) => {
+    if (!(needs[x] > 0)) return;
+    for (let k = -r; k <= r; k++) {
+      const w = 0.5 * (1 + Math.cos((Math.PI * k) / r)) * needs[x];
+      arr[wrap(c.iu + k)] += w * (1 - lowerShare);
+      arr[wrap(c.il + k)] -= w * lowerShare;
+    }
+  });
+}
 
+/** The profile for a target: features shaped, roads separated, then smoothed and capped. */
+function profileFor(target0, extraClearance, scale) {
+  // the band is the data's error: scaled with it
+  const target = [...target0], tolF = tol.map((t) => t * scale), kappa = new Array(n).fill(SOLVE_KAPPA), log = [];
+  // features the DEM blurs: their shape, pinned close, with the cap lifted to what they need
+  for (const f of src.features ?? []) {
+    log.push(shapeFeature(target, f, SAMPLE));
+    const k = featureKappa(f, SAMPLE, target);
+    for (let i = Math.round(f.from / SAMPLE); i <= Math.round(f.to / SAMPLE); i++) {
+      kappa[wrap(i)] = Math.max(SOLVE_KAPPA, k);
+      tolF[wrap(i)] = Math.min(tolF[wrap(i)], f.tol ?? 0.05); // the shape is ours: follow it
+    }
+  }
+  if (crossings.length) separate(target, crossings.map((c, x) => src.bridge.clearance - (target[c.iu] - target[c.il]) + extraClearance[x]));
+  return { ...smoothProfile(target, { tol: tolF, kappa, ds: SAMPLE }), log };
+}
+
+// calibrate the total climb to the published figure (maxRange: only ever scale down to it,
+// for flat circuits with no published figure where the DEM's noise adds false hills). The
+// smoothing trims peaks a little, so scale the target and smooth again until it matches.
+let target = base, extra = crossings.map(() => 0), res, dataRange, scale = 1;
+for (let it = 0; it < 6; it++) {
+  res = profileFor(target, extra, scale);
+  const r = range(res.y);
+  dataRange ??= r;
+  // bridges: add whatever clearance the smoothing took away
+  const short = crossings.map((c) => src.bridge.clearance - (res.y[c.iu] - res.y[c.il]));
+  const goal = src.range ?? (src.maxRange && dataRange > src.maxRange ? src.maxRange : null);
+  const rangeOk = !goal || Math.abs(r - goal) < 0.02;
+  if (rangeOk && short.every((d) => d < 0.02)) break;
+  if (!rangeOk) {
+    target = scaleAbout(target, goal / r);
+    scale *= goal / r;
+  }
+  extra = extra.map((e, x) => e + Math.max(0, short[x]));
+}
+h = res.y;
+for (const line of res.log) console.log(line);
+for (const c of crossings) console.log(`bridge at s=${c.sUp.toFixed(0)} over s=${c.sLo.toFixed(0)}: ${(at(base, c.iu) - at(base, c.il)).toFixed(1)} m apart in the data, ${(h[c.iu] - h[c.il]).toFixed(1)} m after`);
+if (src.checkRange) console.log(`range ${dataRange.toFixed(2)} m from the data, ${src.checkRange} m published (F1)`);
+if (src.maxRange && dataRange > src.maxRange) console.log(`scaled down from ${dataRange.toFixed(1)} m to the ${src.maxRange} m cap`);
+console.log(res.outside > 0.05
+  ? `${res.outside.toFixed(2)} m outside the ±tol band at s=${res.at * SAMPLE} (the curvature cap wins there)`
+  : 'within the ±tol band everywhere');
+const skip = (src.features ?? []).map((f) => [f.from - 30, f.to + 30]);
+const st = profileStats(h, SAMPLE, skip);
+console.log(`steepest ${(st.maxGrade * 100).toFixed(1)}%, min vertical radius ${(1 / st.maxCurv).toFixed(0)} m, ` +
+  `largest slope change ${(st.maxSlopeChange * 100).toFixed(1)}% per 100 m (outside features)`);
+
+// stored every STORE metres, to the millimetre: coarser rounding shows as ripples in the
+// grade (0.1 m every 20 m is a 0.5% step)
 const m = Math.round(P.length / STORE);
 const out = [];
 for (let k = 0; k < m; k++) {
   const f = (k / m) * n, i = Math.floor(f), t = f - i;
-  out.push(+(at(h, i) * (1 - t) + at(h, i + 1) * t).toFixed(1));
+  // cubic (Catmull-Rom) between the 10 m samples, as the game reads the stored ones
+  const p0 = at(h, i - 1), p1 = at(h, i), p2 = at(h, i + 1), p3 = at(h, i + 2);
+  out.push(+(0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t)).toFixed(3));
 }
 const lo = Math.min(...out), hi = Math.max(...out);
-console.log(`${def.name}: ${out.length} heights, ${lo} .. ${hi} m (range ${(hi - lo).toFixed(1)} m), start ${out[0]} m`);
+console.log(`${def.name}: ${out.length} heights, ${lo.toFixed(2)} .. ${hi.toFixed(2)} m (range ${(hi - lo).toFixed(2)} m), start ${out[0].toFixed(2)} m`);
 
 const rows = [];
-for (let k = 0; k < out.length; k += 12) rows.push('  ' + out.slice(k, k + 12).join(', ') + ',');
+for (let k = 0; k < out.length; k += 10) rows.push('  ' + out.slice(k, k + 10).map((v) => v.toFixed(3)).join(', ') + ',');
 mkdirSync('src/tracks/elevation', { recursive: true });
 writeFileSync(
   `src/tracks/elevation/${id}.js`,
   `// Generated by scripts/fetch-elevation.mjs: do not edit by hand.
 // ${def.name} centreline height above sea level (m), evenly spaced around the lap from the
 // start line (about every ${STORE} m), in the racing direction.
-// Source: ${src.label}${src.provider ? ', road-surface median within ' + ROAD_R + ' m of the centreline' : ' via OpenTopoData'}, sampled every ${SAMPLE} m${src.gaps ? `, bridged over ${src.gaps.map(([a, b]) => `${a}-${b} m`).join(', ')}` : ''}${src.median ? `, ${src.median} m median filter` : ''}, smoothest profile within ±${src.tol} m of the data${src.smooth ? `, smoothed (sigma ${src.smooth} m)` : ''}.
-// ${src.range ? `Calibrated to real-life figures: total range ${src.range} m (data ${dataRange.toFixed(1)} m)` : src.maxRange && dataRange > src.maxRange ? `Scaled down to a ${src.maxRange} m range (data ${dataRange.toFixed(1)} m)` : `Not calibrated: data range ${dataRange.toFixed(1)} m${src.checkRange ? ` (published ${src.checkRange} m)` : ''}`}${(src.features ?? []).map((f) => `; ${f.name} peak gradient ${f.peakGrade * 100}%`).join('')}${src.bridge ? `; roads ${src.bridge.clearance} m apart where they cross` : ''}.
-// Range ${lo} .. ${hi} m.
+// Source: ${src.label}${src.provider ? ', road-surface median within ' + ROAD_R + ' m of the centreline' : ' via OpenTopoData'}, sampled every ${SAMPLE} m${src.gaps ? `, bridged over ${src.gaps.map(([a, b]) => `${a}-${b} m`).join(', ')}` : ''}${src.median ? `, ${src.median} m median filter` : ''}, smoothest profile within ±${src.tol} m of the data with a vertical radius of at least ${Math.round(1 / KAPPA)} m.
+// ${src.range ? `Calibrated to real-life figures: total range ${src.range} m (data ${dataRange.toFixed(1)} m)` : src.maxRange && dataRange > src.maxRange ? `Scaled down to a ${src.maxRange} m range (data ${dataRange.toFixed(1)} m)` : `Not calibrated: data range ${dataRange.toFixed(1)} m${src.checkRange ? ` (published ${src.checkRange} m)` : ''}`}${(src.features ?? []).map((f) => `; ${f.name} ${f.peakGrade ? `peak gradient ${f.peakGrade * 100}%` : f.crest ? `crest, ${f.crest.radius} m radius` : f.dip ? `dip, ${f.dip.radius} m radius` : 'as the data has it'}`).join('')}${src.bridge ? `; roads ${src.bridge.clearance} m apart where they cross` : ''}.
+// Range ${lo.toFixed(2)} .. ${hi.toFixed(2)} m.
 export default [
 ${rows.join('\n')}
 ];

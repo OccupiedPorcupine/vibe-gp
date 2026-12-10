@@ -2,6 +2,7 @@
 // comparing the model against photos of the real car. Dev tool, not part of the game.
 //
 //   studio.html?team=<id>[&view=grid|side|front|rear|top|three|threeRear][&w=1600&h=1000]
+//   (team=safetycar: the safety car, src/gtCar.js)
 //
 // Sets window.__studio = { ready, renderer, adapter } once the frame is drawn
 // (scripts/car-shot.mjs waits for it to take screenshots).
@@ -10,6 +11,7 @@ import { Car, MIRROR_LAYER, PARKED } from './car.js';
 import { TEAMS, teamById } from './teams.js';
 import { skyNode } from './materials.js';
 import { setDecalResolution } from './decals.js';
+import { GTCar } from './gtCar.js';
 
 setDecalResolution(4200); // close-ups for comparing against photos: the logos at full sharpness
 
@@ -26,7 +28,8 @@ const VIEWS = {
 const GRID = ['three', 'side', 'threeRear', 'front', 'top', 'rear'];
 
 const q = new URLSearchParams(location.search);
-const team = teamById(q.get('team') ?? TEAMS[0].id);
+const gt = q.get('team') === 'safetycar';
+const team = gt ? null : teamById(q.get('team') ?? TEAMS[0].id);
 const view = q.get('view') ?? 'grid';
 const W = +(q.get('w') ?? innerWidth), H = +(q.get('h') ?? innerHeight);
 
@@ -68,9 +71,9 @@ async function main() {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const car = new Car(team);
+  const car = gt ? new GTCar() : new Car(team);
   scene.add(car.group);
-  car.update(PARKED, 0);
+  car.update(PARKED, 0, gt ? 'orange' : undefined);
 
   const names = view === 'grid' ? GRID : [view];
   const cols = names.length > 1 ? 3 : 1, rows = Math.ceil(names.length / cols);
@@ -113,8 +116,8 @@ async function main() {
   await new Promise((r) => requestAnimationFrame(r));
   document.querySelectorAll('.lbl').forEach((e) => e.remove());
   draw();
-  document.getElementById('info').textContent = `${team.name} ${team.car} — ${adapter}`;
-  window.__studio = { ready: true, adapter, team: team.id };
+  document.getElementById('info').textContent = `${gt ? 'Safety car Mercedes-AMG GT 63 Pro' : `${team.name} ${team.car}`} — ${adapter}`;
+  window.__studio = { ready: true, adapter, team: gt ? 'safetycar' : team.id };
 }
 
 main().catch((e) => {

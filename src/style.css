@@ -307,6 +307,33 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
   transition: opacity 0.25s, transform 0.25s;
 }
 #flash.show { opacity: 1; transform: translate(-50%, 0); }
+/* ---- flags (src/flags.js): a yellow, and what it asks of the car ---- */
+.flag-panel {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 16px 8px 12px;
+  border-radius: 8px;
+  background: rgba(10, 12, 18, 0.72);
+  border-left: 10px solid #ffd400;
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  animation: flag-wave 1s steps(2) infinite;
+}
+.flag-panel[hidden] { display: none; }
+.flag-panel b { color: #ffd400; font-size: 18px; font-weight: 900; }
+.flag-panel span { font-size: 13px; }
+#flag-speed { font-variant-numeric: tabular-nums; padding: 2px 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.1); }
+#flag-speed.over { background: #ff3b2f; color: #fff; }
+@keyframes flag-wave { 50% { border-left-color: #8a7400; } }
+.flag-panel.sc b { color: #ffc800; letter-spacing: 0.12em; }
+.standings .pen { color: #ff8a3c; font-weight: 800; margin-left: 4px; }
 #flash.best { color: #c77dff; }
 #flash.warn { color: #ff5a3c; }
 #surface {
@@ -421,6 +448,9 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 .wing-ind { position: absolute; top: 0; left: 0; right: 0; height: 5px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }
 .wing-ind i { border-radius: 2px; background: #3fa34d; }
 .wing-ind i.lost { background: transparent; outline: 1px dashed #ff2a2a; outline-offset: -1px; }
+/* brake temperature, one bar per axle, between that axle's tyres */
+.brake { position: absolute; left: 49px; top: 9px; width: 8px; height: 30px; border-radius: 3px; background: #4c8dff; }
+.brake.rear { top: 43px; }
 .tyre.slide { border-color: #fff; }
 .tyre.kerb { box-shadow: 0 0 0 2px #e10600; }
 .tyre.grass { box-shadow: 0 0 0 2px #3fa34d; }
@@ -446,6 +476,18 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 #damage-car line.part.lost { stroke: #ff2a2a; stroke-width: 1; }
 .map { top: 16px; right: 64px; width: 200px; height: 200px; padding: 10px; }
 #minimap { width: 100%; height: 100%; display: block; }
+/* the minimap's views (Settings > Display > Map, key N): full north-up, or zoomed satnav-style */
+#minimap:not(.gps) .map-gps, #minimap.gps .map-full { display: none; }
+.map.gps { overflow: hidden; padding: 0; }
+.map.gps #minimap { transform-origin: 50% 75%; }
+/* 2.5D: tilted back in perspective, the road ahead receding; the panel clips it */
+.map.gps #minimap.tilted { transform: perspective(260px) rotateX(48deg) scale(1.35); will-change: transform; }
+#map-next {
+  position: absolute; left: 0; right: 0; top: 6px; text-align: center; pointer-events: none;
+  font-size: 11px; font-weight: 700; letter-spacing: 0.04em; color: #fff; text-shadow: 0 1px 2px #000;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 6px;
+}
+.map:not(.gps) #map-next { display: none; }
 #hud.menu-open > :not(#error) { display: none; }
 
 /* ---- track selector ---- */
@@ -580,6 +622,7 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
   .dash { top: 8px; left: calc(max(8px, env(safe-area-inset-left)) + 134px); transform: scale(0.6); }
   .damage-map { top: 84px; left: max(8px, env(safe-area-inset-left)); transform: scale(0.45); }
   .map { top: 60px; right: max(8px, env(safe-area-inset-right)); transform: scale(0.45); transform-origin: top right; }
+  #map-next { font-size: 22px; } /* the panel is shown at 0.45: ~10 px */
   .pause-btn kbd, .pause-hint { display: none; }
   .standings { top: 150px; left: max(8px, env(safe-area-inset-left)); transform: scale(0.5); transform-origin: top left; }
   .settings-btn { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 44px; height: 44px; }

@@ -32,7 +32,7 @@
 import { renderMusic } from './music.js';
 import { BANDS_HZ, ENGINE } from './engineProfile.js';
 
-const REDLINE = 13000; // rpm at physics.rpm = 1 (its idle, 0.45, is then a realistic ~5800)
+const REDLINE = 13000; // rpm at physics.rpm = 1: ENGINE.limiter in physics.js (idle, 5800 rpm, is 0.45)
 // set by comparing the game's output with the recording, through the same analysis
 const HARMONIC_LEVEL = 9;
 const NOISE_LEVEL = 85;
@@ -533,12 +533,11 @@ export class Sound {
   }
 
   updateEngine(car, doppler, racing) {
-    // reversing: the gearbox model holds rpm at idle, so rev up with the speed instead
+    // the engine's real revs (physics.js: car.rpm is revs / limiter; an upshift drops them 11-15%
+    // from 3rd up, as in the recordings). Reversing, the gearbox model holds the revs at idle,
+    // so rev up with the speed instead
     const reverse = car.gear === 'R';
-    let norm = clamp(reverse ? 0.45 + Math.abs(car.speed) * 0.03 : car.rpm, 0.18, 1);
-    // the gearbox model drops further per shift than a real one: in the recordings each
-    // upshift falls about 15%, so narrow the rev range once the car is under way
-    if (car.gear >= 2) norm = 1 - (1 - norm) * 0.6;
+    const norm = clamp(reverse ? 0.45 + Math.abs(car.speed) * 0.03 : car.rpm, 0.18, 1);
     const throttle = car.throttle;
     const load = throttle ** 0.8;
     this.glide(this.cycle.offset, ((norm * REDLINE) / 120) * doppler, 0.018);

@@ -18,6 +18,8 @@ const { CarPhysics, PARAMS } = await import('../src/physics.js');
 const { formatTime } = await import('../src/race.js');
 const { TEAMS, teamGarage } = await import('../src/teams.js');
 const { PitStop } = await import('../src/pitStop.js');
+const { SOURCES } = await import('./elevation-sources.mjs');
+const { profileStats, MAX_CURV, MAX_SLOPE_CHANGE } = await import('./elevation-profile.mjs');
 
 const id = process.argv[2];
 const outDir = process.argv[3] || 'track-check';
@@ -48,14 +50,41 @@ console.log(`tightest radius:  ${tight.radius.toFixed(1)} m at s=${tight.s.toFix
   console.log(`elevation:        ${P.elevationRange.toFixed(1)} m range, steepest ${(P.grade[gi] * 100).toFixed(1)}% at s=${(gi * P.ds).toFixed(0)}` +
     (P.vcurv[ci] > 0 ? `, tightest dip R ${(1 / P.vcurv[ci]).toFixed(0)} m at s=${(ci * P.ds).toFixed(0)}` : '') +
     (P.vcurv[cr] < 0 ? `, tightest crest R ${(-1 / P.vcurv[cr]).toFixed(0)} m at s=${(cr * P.ds).toFixed(0)}` : ''));
+  // how gradually it climbs and falls (scripts/elevation-report.mjs): documented features
+  // (and the ~30 m joins at their ends) may be sharper
+  if (P.elevationRange > 0) {
+    const skip = (SOURCES[def.id]?.features ?? []).map((f) => [f.from - 30, f.to + 30]);
+    const st = profileStats(Array.from(P.py), P.ds, skip);
+    console.log(`vertical curves:  min radius ${(1 / st.maxCurv).toFixed(0)} m at s=${st.curvAt.toFixed(0)}, grade changes up to ${(st.maxSlopeChange * 100).toFixed(1)}% per 100 m, ripple ${(st.jitter * 100).toFixed(2)}%` +
+      (skip.length ? ` (outside ${skip.length} feature${skip.length > 1 ? 's' : ''})` : ''));
+    // stored at the old method's 20 m spacing: not regenerated yet (measured, not judged)
+    const pending = P.length / def.elevation.length > 15;
+    if (pending) console.log('                  (old smoothing method: regenerate with scripts/fetch-elevation.mjs)');
+    else if (st.maxCurv > MAX_CURV * 1.02) problems.push(`vertical curve of radius ${(1 / st.maxCurv).toFixed(0)} m at s=${st.curvAt.toFixed(0)} (target at least ${(1 / MAX_CURV).toFixed(0)} m): regenerate with scripts/fetch-elevation.mjs`);
+    if (!pending && st.maxSlopeChange > MAX_SLOPE_CHANGE * 1.02) problems.push(`grade changes by ${(st.maxSlopeChange * 100).toFixed(1)}% within 100 m at s=${st.slopeAt.toFixed(0)} (target at most ${(MAX_SLOPE_CHANGE * 100).toFixed(1)}%)`);
+  }
   // crests a car would go weightless over at the speed it takes them
   const vlim = speedProfile(P, true);
   // the profile only limits braking: also cap how fast the car can accelerate out of corners
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 1; i <= P.N; i++) vlim[i % P.N] = Math.min(vlim[i % P.N], Math.sqrt(vlim[i - 1] ** 2 + 2 * 8 * P.ds));
   }
+  // documented crests (a `crest` feature, scripts/elevation-sources.mjs) are meant to: reported, not problems
+  const crests = (SOURCES[def.id]?.features ?? []).filter((f) => f.crest);
+  const told = new Set();
   for (let i = 0; i < P.N; i++) {
     const v = Math.min(vlim[i], 95);
+    const s = i * P.ds, f = crests.find((c) => s >= c.from && s <= c.to);
+    if (f && P.vcurv[i] < 0) {
+      if (!told.has(f) && v * v * -P.vcurv[i] > 9.81) {
+        told.add(f);
+        // its tightest point
+        let k = i;
+        for (let j = Math.ceil(f.from / P.ds); j * P.ds <= f.to; j++) if (P.vcurv[P.wrap(j)] < P.vcurv[k]) k = P.wrap(j);
+        console.log(`documented crest: ${f.name} (R ${(-1 / P.vcurv[k]).toFixed(0)} m at s=${(k * P.ds).toFixed(0)}): the weight lifts off above ${(Math.sqrt(-9.81 / P.vcurv[k]) * 3.6).toFixed(0)} km/h (downforce keeps the car on the road)`);
+      }
+      continue;
+    }
     if (v * v * -P.vcurv[i] > 9.81) {
       problems.push(`crest at s=${(i * P.ds).toFixed(0)} (R ${(-1 / P.vcurv[i]).toFixed(0)} m) unloads the car fully at ${(v * 3.6).toFixed(0)} km/h`);
       break;
@@ -245,6 +274,7 @@ function speedProfile(path, closed, cap = () => 95) {
 function simulateLap(viaPit, laps = 1) {
   const car = new CarPhysics(P, P.gridPose(0));
   car.damageOn = false; // a wall brush shouldn't skew the reference lap time
+  car.wearScale = 0; // nor worn tyres: two of the Nordschleife's 25 km laps take them past the cliff
   const dt = 1 / 120;
   const vlim = speedProfile(P, true);
   const vpit = pit && speedProfile(pit, false, (j) => (j * pit.ds >= pit.limitStart - 5 && j * pit.ds <= pit.limitEnd ? PIT.speedLimit - 0.5 : 95));
@@ -252,7 +282,7 @@ function simulateLap(viaPit, laps = 1) {
   let wallFrames = 0, offFrames = 0, frames = 0, pitWallFrames = 0, pitOffFrames = 0, pitVmax = 0;
   let phase = 'main'; // main -> pit -> done (once, on the first timed lap)
   let lapsDone = 0;
-  while (time < 600) {
+  while (time < Math.max(600, ((laps + 1) * P.length) / 20)) { // the lead-in and the laps, at 20 m/s on a long lap
     // tighter line-following in the narrow pit lane
     const look = phase === 'pit' ? 6 + Math.abs(car.speed) * 0.2 : 10 + Math.abs(car.speed) * 0.35;
     let tgt, vt;

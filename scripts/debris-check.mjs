@@ -28,7 +28,8 @@ const check = (ok, label, detail = '') => {
 };
 
 const DT = 1 / 120;
-const P = new TrackPath(TRACKS.find((t) => t.id === 'suzuka'));
+let P = new TrackPath(TRACKS.find((t) => t.id === 'suzuka'));
+const LEVEL = new TrackPath({ ...TRACKS.find((t) => t.id === 'suzuka'), elevation: undefined }); // the same circuit, level
 const S0 = -120; // on the grid straight
 
 /** A car s metres along the straight, `lat` left, at `speed`. */
@@ -127,9 +128,15 @@ console.log('debris on Suzuka start straight');
 // 2. a car at 70 m/s, coasting, runs into a piece in its path. Against the same car with
 // nothing in the way: it hardly slows, the piece flies off, and the part that reached it
 // first is damaged. A wing half standing on its endplate (0.25 m tall) catches the front
-// wing; a flat strip of floor (6 cm) passes under the wing (5 cm off the road) and is hit
-// by the floor; one in a tyre's path is run over by it.
-for (const [label, lat, hz, part] of [['standing wing half', 0.6, 0.12, 'wing'], ['flat floor strip', 0.6, 0.03, 'floor'], ['piece in a tyre track', 0.95, 0.03, 'tyre']]) {
+// wing; a flat strip of floor (3 cm) passes under the wing (4 cm off the road) and is hit by
+// the floor; one in a tyre's path is run over by it. On the level circuit: a cm of margin is
+// all there is between the strip and the wing's underside, and the road's slope and curve
+// under the car and its ride height would otherwise decide which part it reaches first. (The
+// car coasts straight along a straight that isn't quite: it ends up a few dm right of the line,
+// so the floor strip is laid on the centre line, where it holds for any of several positions.)
+const REAL = P;
+P = LEVEL;
+for (const [label, lat, hz, part] of [['standing wing half', 0.6, 0.12, 'wing'], ['flat floor strip', 0, 0.015, 'floor'], ['piece in a tyre track', 0.95, 0.015, 'tyre']]) {
   const c = car(0, 0, 70), clear = car(0, 0, 70);
   c.drive = clear.drive = { steer: 0, throttle: 0, brake: 0 };
   const p = piece(40, -lat); // right of the centre line: the car's right wing / tyre
@@ -145,6 +152,7 @@ for (const [label, lat, hz, part] of [['standing wing half', 0.6, 0.12, 'wing'],
   check(lvl > 0.05 && lvl < 0.7, `  ${part} damaged, not destroyed`, `${lvl.toFixed(2)}; total ${damageTotal(c).toFixed(2)}`);
   check(clear.speed - c.speed < 1.5, '  the car hardly slows', `${(clear.speed - c.speed).toFixed(2)} m/s slower than with no piece`);
 }
+P = REAL;
 
 // 2b. a car creeping at 5 m/s pushes a piece along without damage
 {
