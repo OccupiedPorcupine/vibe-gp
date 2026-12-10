@@ -1067,6 +1067,12 @@ export class AIDriver {
     // off far more than that difference alone predicts.
     let warm = tempGrip(cold, c.tOpt) / tempGrip(cold, COMPOUNDS.medium.tOpt);
     if (warm < 1) warm **= 1 + 2 * Math.min(1, Math.max(0, (c.tOpt - 10 - cold) / 25));
+    // and against the profile's own tyres: it was learned (scripts/ai-learn.mjs) on warm
+    // mediums, 95-110 °C, near the window's centre. A set below that has less grip than the
+    // profile counts on, whatever the compound: out of the pits, or on a lap that doesn't
+    // heat the fronts (#88: front tyres at 70-85 °C went through the Nordschleife's tight
+    // corners at the plan's speed, front tyres past their peak at every pass)
+    warm *= tempGrip(cold, COMPOUNDS.medium.tOpt);
     // more grip than a medium: only some of it is used (all of it made the softs runaway
     // leaders, and traffic is where the extra speed hurts)
     if (warm * c.grip > 1) warm = (1 + (warm * c.grip - 1) * SOFT_USE) / c.grip;
