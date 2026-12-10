@@ -189,6 +189,10 @@ function fenceMaterial() {
   m.transparent = true;
   m.depthWrite = false;
   m.side = THREE.DoubleSide;
+  // one draw for both faces: three.js otherwise draws a transparent double-sided material
+  // twice, back faces then front. The same colour either side and no depth writes, so the
+  // order they blend in doesn't show
+  m.forceSinglePass = true;
   return m;
 }
 

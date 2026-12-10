@@ -10,7 +10,7 @@
 import { MOBILE } from './quality.js';
 import * as THREE from 'three/webgpu';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { color, float, vec3, mix, step, fract, floor, abs, smoothstep as sstep, positionLocal, positionWorld, normalWorld, mx_noise_float, bumpMap } from 'three/tsl';
+import { color, float, vec3, mix, step, fract, floor, abs, smoothstep as sstep, positionLocal, positionWorld, normalWorld, mx_noise_float, bumpMap, attribute } from 'three/tsl';
 import { PIT } from './trackPath.js';
 import { nightU } from './night.js';
 import { LAND_KINDS } from './land.js';
@@ -294,19 +294,37 @@ function broadleafGeometry() {
 }
 
 /**
+ * A tree: crown and trunk in one geometry (one draw per tile), `trunk` = 1 on the trunk.
+ * Position and normal only: the materials need nothing else.
+ */
+function treeGeometry({ crown, trunk }) {
+  const parts = [[crown, 0], [trunk, 1]].map(([g, flag]) => {
+    const p = new THREE.BufferGeometry();
+    p.setAttribute('position', g.attributes.position);
+    p.setAttribute('normal', g.attributes.normal);
+    p.setIndex(g.index);
+    p.setAttribute('trunk', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(flag), 1));
+    return p;
+  });
+  return mergeGeometries(parts);
+}
+
+/**
  * Foliage: darker low down and in the crown's hollows, lighter on leafy clumps (fakes
  * self-shadowing), with a clumpy bump so crowns read as masses of leaves or needles
- * rather than smooth plastic. Local units: the tree is ~1 tall before instancing.
+ * rather than smooth plastic; each tree tinted by its `tint` (per instance). The trunk is
+ * plain bark. Local units: the tree is ~1 tall before instancing.
  */
-function foliageMaterial(tipLight, clumpScale) {
+function treeMaterial(tipLight, clumpScale) {
   const m = new THREE.MeshStandardNodeMaterial();
   const h = positionLocal.y; // 0..1 up the tree
   const clumps = mx_noise_float(positionLocal.mul(clumpScale)).mul(0.5).add(0.5);
   const leaves = mx_noise_float(positionLocal.mul(clumpScale * 4.3)).mul(0.5).add(0.5);
   const occl = mix(float(0.5), float(1.05), h.mul(0.5).add(clumps.mul(tipLight)).add(leaves.mul(0.15)).clamp(0, 1));
-  m.colorNode = vec3(occl); // multiplied by each tree's instance colour
-  m.normalNode = bumpMap(clumps.mul(0.7).add(leaves.mul(0.3)), 1.2);
-  m.roughnessNode = float(0.85);
+  const trunk = attribute('trunk', 'float');
+  m.colorNode = mix(vec3(occl).mul(attribute('tint', 'vec3')), color(0x4a3a2c), trunk);
+  m.normalNode = bumpMap(clumps.mul(0.7).add(leaves.mul(0.3)).mul(trunk.oneMinus()), 1.2);
+  m.roughnessNode = mix(float(0.85), float(0.95), trunk);
   m.metalnessNode = float(0.0);
   return m;
 }
@@ -389,9 +407,6 @@ export function buildTrees(P, field, stands, group, trackId, scenery, occupied =
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const pos = new THREE.Vector3(), scl = new THREE.Vector3();
   const c = new THREE.Color();
-  const trunkMat = new THREE.MeshStandardNodeMaterial();
-  trunkMat.colorNode = color(0x4a3a2c);
-  trunkMat.roughnessNode = float(0.95);
   const kinds = [
     ['conifer', coniferGeometry(), [0x2c4a30, 0x365632, 0x284530], 0.3, 18],
     ['broadleaf', broadleafGeometry(), [0x426a29, 0x527633, 0x5d7d2e, 0x4a6e31], 0.55, 9],
@@ -408,25 +423,30 @@ export function buildTrees(P, field, stands, group, trackId, scenery, occupied =
       tiles.get(k).push(t);
     }
     if (!tiles.size) continue;
-    const leafMat = foliageMaterial(tipLight, clumpScale);
+    const tree = treeGeometry(geo);
+    geo.crown.dispose();
+    geo.trunk.dispose();
+    const mat = treeMaterial(tipLight, clumpScale);
     for (const list of tiles.values()) {
-      const crown = new THREE.InstancedMesh(geo.crown, leafMat, list.length);
-      const trunk = new THREE.InstancedMesh(geo.trunk, trunkMat, list.length);
+      // the tile's own geometry: the tree's buffers, and this tile's tints
+      const g = new THREE.BufferGeometry();
+      for (const [name, a] of Object.entries(tree.attributes)) g.setAttribute(name, a);
+      g.setIndex(tree.index);
+      const tint = new Float32Array(list.length * 3);
+      const mesh = new THREE.InstancedMesh(g, mat, list.length);
       list.forEach((t, k) => {
         q.setFromAxisAngle(up, t.yaw);
         m.compose(pos.set(t.x, t.y, t.z), q, scl.set(t.width, t.height, t.width));
-        crown.setMatrixAt(k, m);
-        trunk.setMatrixAt(k, m);
+        mesh.setMatrixAt(k, m);
         c.setHex(palette[Math.floor(t.tint * palette.length) % palette.length]);
         c.offsetHSL(0, 0, (t.tint * 7 % 1 - 0.5) * 0.05);
-        crown.setColorAt(k, c);
+        c.toArray(tint, k * 3);
       });
-      crown.castShadow = true;
-      crown.receiveShadow = true;
-      trunk.receiveShadow = true;
-      crown.computeBoundingSphere();
-      trunk.computeBoundingSphere();
-      group.add(crown, trunk);
+      g.setAttribute('tint', new THREE.InstancedBufferAttribute(tint, 3));
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.computeBoundingSphere();
+      group.add(mesh);
     }
   }
 }

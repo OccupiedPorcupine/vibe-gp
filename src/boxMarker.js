@@ -46,6 +46,7 @@ export class BoxMarker {
     // light beam from the box up to the arrow, fading out towards the top
     const beamMat = new THREE.MeshBasicNodeMaterial({
       transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+      forceSinglePass: true, // additive: both faces in one draw, the order makes no difference
     });
     beamMat.colorNode = color(this.tint);
     beamMat.opacityNode = smoothstep(1.0, 0.0, uv().y).mul(0.35).mul(this.pulse);

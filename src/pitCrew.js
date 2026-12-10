@@ -61,29 +61,34 @@ const POSE = {
   signal: pose(0.02, [0, 0.05, 0, 0.05], [-2.9, 0.15, -0.15, -0.35, 0.1, -0.7]),
 };
 
-/** Instanced copies of one part: matrices (and colours) refilled every frame. */
+/**
+ * Instanced copies of one part: matrices (and colours) refilled every frame. `colors`: true
+ * for instance colours (multiplying the material's), or an instanced attribute of the
+ * geometry's to write them into instead.
+ */
 class Pool {
-  constructor(geo, mat, cap, colors = false) {
+  constructor(geo, mat, cap, colors = false, castShadow = true) {
     this.cap = cap;
     this.mesh = new THREE.InstancedMesh(geo, mat, cap);
-    this.mesh.frustumCulled = false; // spread along the whole lane: cull nothing
-    this.mesh.castShadow = true;
+    this.mesh.frustumCulled = false; // until PitCrews gives it the lane's bounds
+    this.mesh.castShadow = castShadow;
     this.mesh.receiveShadow = true;
-    if (colors) this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+    if (colors === true) this.mesh.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
+    this.colors = colors === true ? this.mesh.instanceColor : colors || null;
     this.n = 0;
   }
 
   push(m, col) {
     if (this.n >= this.cap) return;
     this.mesh.setMatrixAt(this.n, m);
-    if (col && this.mesh.instanceColor) this.mesh.setColorAt(this.n, col);
+    if (col && this.colors) col.toArray(this.colors.array, this.n * 3);
     this.n++;
   }
 
   end() {
     this.mesh.count = this.n;
     this.mesh.instanceMatrix.needsUpdate = true;
-    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+    if (this.colors) this.colors.needsUpdate = true;
     this.n = 0;
   }
 }
@@ -214,27 +219,45 @@ export class PitCrews {
     this.pools = {
       pelvis: new Pool(boxGeometry(0.34, 0.2, 0.22), suit, people, true),
       torso: new Pool(boxGeometry(0.42, 0.5, 0.25), suit, people, true),
-      stripe: new Pool(boxGeometry(0.43, 0.07, 0.26), suit, people, true),
+      // (no shadow from the stripe, visor, gloves or shoes: theirs falls within the torso's,
+      // the helmet's, the arms' and the legs')
+      stripe: new Pool(boxGeometry(0.43, 0.07, 0.26), suit, people, true, false),
       helmet: new Pool(sphereGeometry(0.135, 16, 10, [1, 1.05, 1.1]), helmet, people, true),
-      visor: new Pool(boxGeometry(0.2, 0.07, 0.06), visor, people),
+      visor: new Pool(boxGeometry(0.2, 0.07, 0.06), visor, people, false, false),
       upperArm: new Pool(boxGeometry(0.1, 0.29, 0.11), suit, people * 2, true),
       foreArm: new Pool(boxGeometry(0.09, 0.27, 0.09), suit, people * 2, true),
-      glove: new Pool(boxGeometry(0.09, 0.1, 0.07), dark, people * 2),
+      glove: new Pool(boxGeometry(0.09, 0.1, 0.07), dark, people * 2, false, false),
       thigh: new Pool(boxGeometry(0.15, 0.45, 0.16), suit, people * 2, true),
       shin: new Pool(boxGeometry(0.12, 0.45, 0.13), suit, people * 2, true),
-      shoe: new Pool(boxGeometry(0.11, 0.07, 0.27), dark, people * 2),
+      shoe: new Pool(boxGeometry(0.11, 0.07, 0.27), dark, people * 2, false, false),
       gun: new Pool(boxGeometry(0.09, 0.12, 0.3), gun, people),
       jackBar: new Pool(boxGeometry(0.045, 0.045, 1), metal, people),
       jackFoot: new Pool(boxGeometry(0.3, 0.1, 0.36), dark, people),
       rim: new Pool(discX(TYRE_R * 0.63, TYRE_W * 0.42, 24), rim, tyres),
     };
+    // every compound's tyres in one draw, coloured per instance
     const tyreGeo = tyreGeometry(TYRE_R, TYRE_W, 0.63, 48);
-    this.tyrePools = new Map(COMPOUND_LIST.map((c) => {
-      const m = tyreMaterial(TYRE_R, c.hex);
-      this.materials.push(m);
-      return [c, new Pool(tyreGeo, m, tyres)];
-    }));
-    for (const p of [...Object.values(this.pools), ...this.tyrePools.values()]) this.group.add(p.mesh);
+    const compound = new THREE.InstancedBufferAttribute(new Float32Array(tyres * 3), 3);
+    tyreGeo.setAttribute('compound', compound);
+    const tyreMat = tyreMaterial(TYRE_R, 0xffffff, { perInstance: true });
+    this.materials.push(tyreMat);
+    this.pools.tyre = new Pool(tyreGeo, tyreMat, tyres, compound);
+    this.compoundColor = new Map(COMPOUND_LIST.map((c) => [c, new THREE.Color(c.hex)]));
+    // everyone stays by the garages and their boxes: one sphere round all of that culls the
+    // lot (the instances move every frame, so three.js can't work it out). Away from the pit
+    // lane nobody is drawn, nor drawn into the shadow map.
+    const bounds = new THREE.Box3(), at = new THREE.Vector3();
+    for (let s = pit.garageStart; s <= pit.garageEnd + 5; s += 5) {
+      const p = pit.poseAt(Math.min(s, pit.garageEnd));
+      bounds.expandByPoint(at.set(p.x, p.y, p.z));
+    }
+    bounds.expandByScalar(25); // the boxes on one side, inside the garages on the other
+    const sphere = bounds.getBoundingSphere(new THREE.Sphere());
+    for (const p of Object.values(this.pools)) {
+      p.mesh.boundingSphere = sphere;
+      p.mesh.frustumCulled = true;
+      this.group.add(p.mesh);
+    }
 
     // scratch
     this._m = new THREE.Matrix4();
@@ -593,11 +616,11 @@ export class PitCrews {
         this.toWorld(crew, g.x, TYRE_W / 2, g.z, this._v);
         this._q2.setFromAxisAngle(this._v2.set(0, 0, 1), Math.PI / 2).premultiply(this._q.setFromAxisAngle(this._up, crew.box.yaw));
         m.compose(this._v, this._q2, this._s);
-        this.tyrePools.get(g.compound).push(m);
+        P.tyre.push(m, this.compoundColor.get(g.compound));
         P.rim.push(m);
       }
     }
-    for (const pool of [...Object.values(P), ...this.tyrePools.values()]) pool.end();
+    for (const pool of Object.values(P)) pool.end();
   }
 
   drawJack(crew, p, hands, facing) {
@@ -629,16 +652,16 @@ export class PitCrews {
       q.slerp(hq, t.blend);
     }
     m.compose(pos, q, this._s);
-    this.tyrePools.get(t.compound).push(m);
+    this.pools.tyre.push(m, this.compoundColor.get(t.compound));
     this.pools.rim.push(m);
   }
 
   dispose() {
     if (!this.pools) return;
-    const geos = new Set([...Object.values(this.pools), ...this.tyrePools.values()].map((p) => p.mesh.geometry));
+    const geos = new Set(Object.values(this.pools).map((p) => p.mesh.geometry));
     for (const g of geos) g.dispose();
     for (const m of this.materials) m.dispose();
-    for (const p of [...Object.values(this.pools), ...this.tyrePools.values()]) p.mesh.dispose();
+    for (const p of Object.values(this.pools)) p.mesh.dispose();
   }
 }
 
