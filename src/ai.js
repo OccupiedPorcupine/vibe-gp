@@ -600,7 +600,7 @@ export class AIDriver {
         const owesUs = !!flags && flags.owesTo(o, this.entry);
         if (Math.abs(opLat - planned) < width || (d < 12 && !owesUs)) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
         // the nearest car we're catching is the one to pass
-        const needPass = (closing > st.pass || (vt > opV + 2 && d < 20) || (owesUs && d < 25)) && !(yellow && !flags.passable(o, this.entry));
+        const needPass = (closing > st.pass || (vt > opV + 2 && d < 20) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry));
         if (needPass && d < blockerD) {
           blocker = op;
           blockerLat = opLat;

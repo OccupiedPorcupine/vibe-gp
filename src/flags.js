@@ -68,6 +68,8 @@ export const YELLOW = {
   giveBack: 10, // s to give back a place taken under yellow before it's a penalty ...
   grace: 20, // ... and up to this much longer while it's being given back: the car owed it within
   retake: 100, // this many m behind (or alongside), going after it (see retakePace)
+  passFrom: 60, // m: it starts out of line to go by from this far back (with #89's longer look at
+  // the car ahead's speed it otherwise sat in its wake, braking for it)
   retakePace: 1, // the car owed the place goes after it at this share of the line's speed at
   // least, with no yellow cap (and no speeding warnings): one at the yellow's speed would never
   // catch a car lifting to that speed, nor get past it
