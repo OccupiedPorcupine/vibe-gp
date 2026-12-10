@@ -167,11 +167,12 @@ function paintMaterial() {
   c = mix(c, color(0x050505), arch);
   const m = new THREE.MeshPhysicalNodeMaterial();
   m.colorNode = c;
-  // (gloss, but a half-strength clearcoat: a big black body in full clearcoat took on the
+  // (gloss, but a light clearcoat: a big black body in full clearcoat took on the
   // environment's colour, olive in the green, all over its flanks)
   m.roughnessNode = mix(mix(mix(float(0.3), float(0.6), trim), float(0.02), glass), float(0.95), arch);
   m.metalnessNode = mix(mix(float(0.05), float(0.85), glass), float(0), arch);
-  m.clearcoatNode = arch.oneMinus().mul(trim.oneMinus()).mul(mix(float(0.45), float(1), glass));
+  m.clearcoatNode = arch.oneMinus().mul(trim.oneMinus()).mul(mix(float(0.35), float(1), glass));
+  m.specularIntensityNode = mix(float(0.5), float(1), glass); // (the paint's own reflectance, damped likewise)
   m.clearcoatRoughnessNode = float(0.08);
   return m;
 }
