@@ -305,9 +305,7 @@ const PIT_MISS = 15; // m past where the lane should have taken the car (it neve
 const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
-// share of the race distance a set of mediums lasts (see Race). 0.69 with racingScrub at its
-// measured 1.05 gives the same wear scaling as 0.6 did with the 1.2 it was before
-const MEDIUM_LIFE = 0.69;
+const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (see Race)
 // Pit exit: the lane's last REJOIN_SEEN m (past the limit line) count as already on the track,
 // at the merge point (rejoinLat), so traffic sees a car coming out before it is in the way.
 // The car rejoining holds that side of the track until it's up to speed (REJOIN_PACE of the
@@ -1053,11 +1051,12 @@ export class AIDriver {
    */
   tyreGrip(car) {
     const c = car.compound ?? COMPOUNDS.medium;
-    let wear = 0, cold = Infinity;
-    for (const w of car.wheels) {
-      wear += w.wear / 4;
-      cold = Math.min(cold, w.temp);
-    }
+    let cold = Infinity;
+    for (const w of car.wheels) cold = Math.min(cold, w.temp);
+    // the worse axle's wear: braking wears the fronts and traction the rears, and the car
+    // only has the grip of its more worn end (both the fade and the cliff below go by it)
+    const W = car.wheels;
+    const wear = Math.max((W[0].wear + W[1].wear) / 2, (W[2].wear + W[3].wear) / 2);
     // and their temperature, against what a medium would have at the same temperature
     // (hards take longer to come in, softs grip sooner). Below its window a compound with
     // less grip than the medium is driven with extra care: in the races, cold hards slid

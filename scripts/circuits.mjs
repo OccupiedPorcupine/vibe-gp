@@ -432,7 +432,7 @@ export const CIRCUITS = {
     // one lap is four or five of a GP circuit: at the compounds' own rates a set of softs would be
     // over the cliff inside a lap, and race-distance scaling bottoms out on a short race
     tyreLaps: { soft: 2.5, medium: 5, hard: 10 },
-    tyreScrub: 0.91, // long full-throttle runs: a lap works the tyres less than most
+    tyreScrub: 1.03, // long full-throttle runs: a lap slides the tyres less than racingScrub has it
     // ~290-300 m (German Wikipedia; nuerburgring.de: ~300 m, lowest 320 m at Breidscheid), highest at
     // the start and Hohe Acht; compared with that figure, not scaled to it. Steepest climb 17-18%
     // (Karussell to Hohe Acht: the capped profile has 17.6% there), steepest drop ~11% (quoted for

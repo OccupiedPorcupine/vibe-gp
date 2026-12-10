@@ -31,7 +31,7 @@
 // (toe-out pulls the car, camber costs grip); damaged tyres grip less and drag.
 import { CAR_DIMS, WHEELS } from './car.js';
 import { KERB_WIDTH, PIT, SAUSAGE } from './trackPath.js';
-import { SURFACES, TYRE, COMPOUNDS, tyreForce, tempGrip, wearGrip, peakForce, rollingCoef, tyreWearRate } from './tyres.js';
+import { SURFACES, TYRE, COMPOUNDS, tyreForce, tempGrip, wearGrip, peakForce, rollingCoef, tyreWearRate, tyreWork } from './tyres.js';
 import { CarDamage, DAMAGE } from './damage.js';
 import { carBoxes, boxGone, GROUND } from './carShape.js';
 
@@ -339,6 +339,7 @@ export class CarPhysics {
   /** track: a TrackPath (centreline, kerbs, wall offsets). */
   constructor(track, pose) {
     this.track = track;
+    this.workNorm = 1 / tyreWork(track); // see updateTyreState
     this.reset(pose);
   }
 
@@ -1281,7 +1282,9 @@ export class CarPhysics {
       // covers the rolling alone, and sliding past the limit adds its own on top. use rather
       // than slipPower (that energy in watts): slipPower grows with downforce and speed, so
       // the fast sweepers would swamp the braking and traction zones it is meant to show.
-      const work = TYRE.wearBase + TYRE.wearWork * w.use * w.use + TYRE.wearSlide * Math.max(0, w.slide - 0.8);
+      // workNorm divides by the track's racing average on its hardest-worked wheel (tyreWork),
+      // so a lap there wears that wheel as before and stint lengths hold on every circuit.
+      const work = (TYRE.wearBase + TYRE.wearWork * w.use * w.use) * this.workNorm + TYRE.wearSlide * Math.max(0, w.slide - 0.8);
       w.wear = Math.min(1, w.wear + (d / 1000) * this.wearRate() * work);
     }
   }

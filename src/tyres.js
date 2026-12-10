@@ -25,6 +25,8 @@
 //    loses grip a little at a time, then falls off a cliff near the end of its life
 //    (wearGrip), and the thinner tread heats up quicker, so worn tyres overheat.
 
+import { TYRE_WORK } from './tracks/tyrework.js';
+
 /** Normalised Magic Formula: x is slip / peak slip, so the peak is at x = 1. */
 export class SlipCurve {
   constructor(C, E) {
@@ -198,16 +200,12 @@ export const TYRE = {
   cliff: [0.72, 1], // wear over which the rest goes: the tyre "falls off the cliff"
   cliffLoss: 0.22, // grip lost over the cliff
   wornHeat: 0.45, // share of the tread's heat capacity gone with it at wear 1 (worn tyres run hot)
-  // wear per metre from how hard the tyre works: wearBase + wearWork · use², times the
-  // compound's rate (see updateTyreState in physics.js). use² averages about 0.32 over racing
-  // laps of Suzuka, Monaco, Spa and the Nordschleife, so on average a lap wears as it did when
-  // wear went with distance alone. Tracks differ now: a racing lap wears about 1.09× the clean
-  // rate at Suzuka, 1.26× at Monaco (all braking and traction), 0.92× at Spa and 0.91× on the
-  // Nordschleife (long full-throttle runs), against about 1.04× everywhere before
+  // wear per metre from how hard the tyre works: wearBase + wearWork · use², over the track's
+  // average of that (tyreWork), times the compound's rate (see updateTyreState in physics.js)
   wearBase: 0.4, // rolling alone, cruising gently
   wearWork: 1.85, // at the limit: braking, traction or cornering
   wearSlide: 2.5, // extra wear per unit of slide past 80% of the limit
-  racingScrub: 1.05, // wear in racing against the clean-driving rate, on average over those tracks (measured)
+  racingScrub: 1.2, // wear in racing against the compound's clean-driving rate (sliding)
 };
 
 /**
@@ -221,6 +219,17 @@ export const COMPOUNDS = {
   hard: { id: 'hard', name: 'HARD', letter: 'H', hex: 0xeeeeee, css: '#eeeeee', grip: 0.965, tOpt: 112, wear: 0.018 },
 };
 export const COMPOUND_LIST = [COMPOUNDS.soft, COMPOUNDS.medium, COMPOUNDS.hard];
+
+const WORK_LIST = Object.values(TYRE_WORK);
+const WORK_DEFAULT = WORK_LIST.length ? WORK_LIST.reduce((a, b) => a + b, 0) / WORK_LIST.length : 1;
+/**
+ * How hard a racing lap of `track` works its hardest-worked tyre (src/tracks/tyrework.js):
+ * wear divides by it, so every circuit's racing lap wears that tyre as much as the distance
+ * alone used to, and only where in the lap the wear happens depends on the driving.
+ */
+export function tyreWork(track) {
+  return TYRE_WORK[track?.def?.id] ?? WORK_DEFAULT;
+}
 
 /**
  * Tread fraction a set of `compound` wears per km of clean driving on `track` (a TrackPath),
