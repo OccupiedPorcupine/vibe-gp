@@ -261,6 +261,7 @@ export const STYLES = {
   rookie: { name: 'Rookie', corner: 1.005, brake: 1.06, gap: 0.85, room: 0, pass: 1, mistakes: 0.45, snap: 0.5, tyreCare: 0.5, wobble: 2.5, late: 0.95, tyres: [0.4, 0.5, 0.1], pitWear: 0.76, endWear: 0.9 },
 };
 const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the wear in full (see tyreGrip), by the cliff
+const LOCK_LIFT = { steer: 0.95, slide: 1.05 }; // full lock and front slide past which the throttle is lifted (see drive)
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced'];
@@ -738,9 +739,14 @@ export class AIDriver {
       return { steer: Math.max(-1, Math.min(1, err * 3.5)), throttle: 1, brake: 0, tc: false };
     }
     const gain = m?.kind === 'wide' && into > m.apex * 0.6 ? 3.5 * m.under : 3.5;
+    const steer = Math.max(-1, Math.min(1, err * gain));
+    // at full lock with the fronts past their peak the car is understeering: more throttle only
+    // pushes it wider (out of the pit exit at a heading to the track, the Nordschleife's
+    // hairpins: #88, #94). Lift until they bite again
+    const pinned = Math.abs(steer) > LOCK_LIFT.steer && Math.max(car.wheels[0].slide, car.wheels[1].slide) > LOCK_LIFT.slide;
     return {
-      steer: Math.max(-1, Math.min(1, err * gain)),
-      throttle: v < vt ? 1 : 0,
+      steer,
+      throttle: v < vt && !pinned ? 1 : 0,
       brake: v > vt + 0.3 ? Math.min(1, (v - vt) / 1.5) : 0,
       ...tc,
     };
