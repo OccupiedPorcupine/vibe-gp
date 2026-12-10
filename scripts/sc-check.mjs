@@ -85,7 +85,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   const ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
   player.step(holding ? { ...ctl, hold: true } : ctl, dt);
   race.stepAI(holding, dt, { resets: false, safetyCar: true });
-  if (!after && at.green !== undefined && race.sinceGreen > at.green + YELLOW.giveBack + 0.5) after = counts();
+  if (!after && at.green !== undefined && race.sinceGreen > at.green + YELLOW.giveBack + YELLOW.grace + 0.5) after = counts();
 }
 after ??= counts();
 

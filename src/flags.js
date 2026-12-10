@@ -8,9 +8,10 @@
 //
 // In a yellow every car (the AI and the player) slows to at most YELLOW.slow of the AI
 // line's speed, and doesn't overtake. A car that passes one still racing there has
-// YELLOW.giveBack s to let it by again (every place it took: each is a debt of its own); if
-// it doesn't, or takes the flag still owing it, a time penalty. The car it's owed to may pass
-// it to take the place back. A debt lapses if that car stops, gets into trouble, pits or
+// YELLOW.giveBack s to let it by again (every place it took: each is a debt of its own), and
+// up to YELLOW.grace s more while the car it's owed to is still close behind it (YELLOW.retake);
+// if it doesn't, or takes the flag still owing it, a time penalty. The car it's owed to goes
+// after it, past the yellow's cap (YELLOW.retakePace), and may pass it to take the place back. A debt lapses if that car stops, gets into trouble, pits or
 // retires. A car that is stopped, crawling, in the pit lane or that brought the yellow out may
 // be passed. Speeding through a yellow earns a warning; YELLOW.warnings of them, a penalty.
 //
@@ -61,7 +62,11 @@ export const YELLOW = {
   warnings: 3, // speeding warnings that make a penalty
   penalty: 5, // s: overtaking under yellow, or one speeding warning too many
   giveBack: 10, // s to give back a place taken under yellow before it's a penalty ...
-  grace: 5, // ... and up to this much longer while the car owed it is right there (12 m behind or alongside)
+  grace: 20, // ... and up to this much longer while it's being given back: the car owed it within
+  retake: 100, // this many m behind (or alongside), going after it (see retakePace)
+  retakePace: 1, // the car owed the place goes after it at this share of the line's speed at
+  // least, with no yellow cap (and no speeding warnings): one at the yellow's speed would never
+  // catch a car lifting to that speed, nor get past it
   near: 40, // m: two cars closer than this are watched for passes
   going: 8, // m/s: a car has got going from the grid once past this (until then it isn't 'stopped')
   settle: 5, // s a retired car beyond the marshals' reach stands still before it stops counting
@@ -291,7 +296,7 @@ export class Flags {
       const why = to.finished ? null : this.trouble(to);
       const lapsed = e.retired || to.retired || first || (to.isSC && !race.sc) || (!to.finished && (tp.onPitLane || tp.ghost || to.still > 1 || (!!why && why !== 'stopped')));
       if (lapsed) this.owe.settle(e, to);
-      else if (this.time > o.until && this.time < o.until + YELLOW.grace && !e.finished && lapDelta(e.physics.trackS, tp.trackS, L) < 12) continue; // being given back now
+      else if (!e.finished && this.time > o.until && this.time < o.until + YELLOW.grace && this.givingBack(e, o, L)) continue;
       else if (this.time > o.until || e.finished) {
         this.owe.settle(e, to);
         this.stats.overtakes++;
@@ -411,7 +416,7 @@ export class Flags {
   }
 
   /** Is a car that owes e a place under yellow on the road ahead of it, within `range` m? */
-  owedAhead(e, range = 150) {
+  owedAhead(e, range = YELLOW.retake) {
     const L = this.race.path.length, s = e.physics.trackS;
     for (const [by, l] of this.owe.map) {
       if (!l.some((d) => d.to === e)) continue;
@@ -419,6 +424,16 @@ export class Flags {
       if (d > 0 && d < range) return true;
     }
     return false;
+  }
+
+  /**
+   * Is e (owing debt o) letting the car it owes by? That car is within YELLOW.retake m behind
+   * it (or alongside): going after the place (YELLOW.retakePace), so not losing touch unless
+   * e is driving away from it. (How long that takes varies a lot: from a few seconds on a
+   * straight to most of a lap round Monaco's hairpins, hence the long YELLOW.grace.)
+   */
+  givingBack(e, o, L) {
+    return lapDelta(e.physics.trackS, o.to.physics.trackS, L) < YELLOW.retake;
   }
 
   /** Does e owe car `to` a place? */
@@ -481,7 +496,8 @@ export class Flags {
       // (the safety car just deployed caps the whole circuit at once: a few seconds to slow,
       // except in a local yellow)
       const settling = this.sc.phase === 'out' && this.sc.t < SC.warnAfter && this.yellowAt(p.trackS) < 0;
-      const fast = !e.finished && !e.retired && !p.onPitLane && !settling && this.restricted(p.trackS) && p.speed > this.capAt(p.trackS) + YELLOW.tolerance;
+      // (nor a car going after a place it's owed: YELLOW.retakePace)
+      const fast = !e.finished && !e.retired && !p.onPitLane && !settling && this.restricted(p.trackS) && p.speed > this.capAt(p.trackS) + YELLOW.tolerance && !this.owedAhead(e, YELLOW.retake);
       if (!fast) {
         w.speeding = 0;
         return;

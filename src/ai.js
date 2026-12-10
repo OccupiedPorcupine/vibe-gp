@@ -535,9 +535,10 @@ export class AIDriver {
     const flags = this.race?.flags;
     const yellow = !!flags && flags.restricted(s);
     if (this.race?.sc && field === this.race.entries) field = this.race.scField;
-    // (taking back a place owed: up to just under what counts as speeding, to catch the car
-    // that's letting us by)
-    if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08) + (flags.owedAhead(this.entry) ? YELLOW.tolerance * 0.8 : 0));
+    // (taking back a place owed: no cap, and at YELLOW.retakePace of the line at least, to
+    // catch the car that's letting us by and get past it)
+    if (flags?.owedAhead(this.entry)) vt *= Math.max(1, YELLOW.retakePace / (this.pace + this.wobble));
+    else if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08));
     // places taken under yellow: let those cars back past (slow while one's close behind)
     if (flags) for (const owed of flags.debtsOf(this.entry)) {
       const d = lapDelta(owed.to.physics.trackS, s, L);
