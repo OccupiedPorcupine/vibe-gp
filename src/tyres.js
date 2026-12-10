@@ -221,11 +221,12 @@ export const COMPOUNDS = {
 export const COMPOUND_LIST = [COMPOUNDS.soft, COMPOUNDS.medium, COMPOUNDS.hard];
 
 const WORK_LIST = Object.values(TYRE_WORK);
-const WORK_DEFAULT = WORK_LIST.length ? WORK_LIST.reduce((a, b) => a + b, 0) / WORK_LIST.length : 1;
+const WORK_DEFAULT = [0, 1].map((a) => (WORK_LIST.length ? WORK_LIST.reduce((s, w) => s + w[a], 0) / WORK_LIST.length : 1));
 /**
- * How hard a racing lap of `track` works its hardest-worked tyre (src/tracks/tyrework.js):
- * wear divides by it, so every circuit's racing lap wears that tyre as much as the distance
- * alone used to, and only where in the lap the wear happens depends on the driving.
+ * How hard a racing lap of `track` works each axle's tyres, [front, rear]
+ * (src/tracks/tyrework.js): wear divides by it, so on every circuit a racing lap wears each
+ * axle as much as the distance alone used to, and only where in the lap the wear happens
+ * (and how hard a driver is on the brakes and the throttle) changes.
  */
 export function tyreWork(track) {
   return TYRE_WORK[track?.def?.id] ?? WORK_DEFAULT;

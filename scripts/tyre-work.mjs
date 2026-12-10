@@ -3,13 +3,13 @@
 //   node scripts/tyre-work.mjs [trackId ...]     (default: every track; the rest are kept)
 //
 // Tyre wear goes with how hard each tyre works (updateTyreState in src/physics.js): per metre,
-// TYRE.wearBase + TYRE.wearWork · use², over the track's TYRE_WORK. That divisor is measured
-// here: headless 3-lap AI races (seeds 41 and 42, every car, the pit lane and the grid left
-// out), the distance-weighted mean of wearBase + wearWork · use² on each of the four wheels,
-// and the largest of the four. So the hardest-worked wheel, the one the pit wall, the HUD and
-// the AI's pit planning watch, wears a racing lap as it did when wear went with distance
-// alone, on every circuit: race-distance scaling and stint lengths hold. Within the lap,
-// braking and traction zones wear the tread several times as fast as the straights.
+// TYRE.wearBase + TYRE.wearWork · use², over the track's TYRE_WORK for that axle. The divisors
+// are measured here: headless 3-lap AI races (seeds 41 and 42, every car, the pit lane and the
+// grid left out), the distance-weighted mean of wearBase + wearWork · use² on each wheel, the
+// larger of each axle's two: [front, rear]. So each axle wears a racing lap as it did when wear
+// went with distance alone, on every circuit: race-distance scaling, stint lengths and the
+// car's balance as its tyres wear all hold. Within the lap, braking and traction zones wear
+// the tread several times as fast as the straights.
 // Regenerate after changing the car physics, the AI or a track.
 import { writeFileSync, readFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
@@ -91,9 +91,9 @@ const table = { ...TYRE_WORK };
 for (const id of ids) {
   const mine = runs.filter((r) => r.id === id);
   const per = [0, 1, 2, 3].map((i) => mine.reduce((a, r) => a + r.work[i], 0) / mine.reduce((a, r) => a + r.d[i], 0));
-  table[id] = Math.round(Math.max(...per) * 1000) / 1000;
+  table[id] = [Math.max(per[0], per[1]), Math.max(per[2], per[3])].map((x) => Math.round(x * 1000) / 1000);
   console.log(`${id}: ${per.map((x) => x.toFixed(3)).join(' ')} -> ${table[id]}`);
 }
-const body = Object.keys(table).sort().map((id) => `  ${id}: ${table[id]},`).join('\n');
+const body = Object.keys(table).sort().map((id) => `  ${id}: [${table[id].join(', ')}],`).join('\n');
 const header = readFileSync(FILE, 'utf8').split('export const TYRE_WORK')[0];
 writeFileSync(FILE, `${header}export const TYRE_WORK = {\n${body}\n};\n`);

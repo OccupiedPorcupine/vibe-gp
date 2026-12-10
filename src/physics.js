@@ -339,7 +339,7 @@ export class CarPhysics {
   /** track: a TrackPath (centreline, kerbs, wall offsets). */
   constructor(track, pose) {
     this.track = track;
-    this.workNorm = 1 / tyreWork(track); // see updateTyreState
+    this.workNorm = tyreWork(track).map((x) => 1 / x); // front, rear axle: see updateTyreState
     this.reset(pose);
   }
 
@@ -1284,9 +1284,11 @@ export class CarPhysics {
       // covers the rolling alone, and sliding past the limit adds its own on top. use rather
       // than slipPower (that energy in watts): slipPower grows with downforce and speed, so
       // the fast sweepers would swamp the braking and traction zones it is meant to show.
-      // workNorm divides by the track's racing average on its hardest-worked wheel (tyreWork),
-      // so a lap there wears that wheel as before and stint lengths hold on every circuit.
-      const work = (TYRE.wearBase + TYRE.wearWork * w.use * w.use) * this.workNorm + TYRE.wearSlide * Math.max(0, w.slide - 0.8);
+      // workNorm divides by the track's racing average for the axle (tyreWork), so a lap there
+      // wears each axle as before: stint lengths and the car's balance as it wears hold on
+      // every circuit (the rears, which drive the car, would otherwise wear well ahead of the
+      // fronts on a track of long straights, and the car would grow loose).
+      const work = (TYRE.wearBase + TYRE.wearWork * w.use * w.use) * this.workNorm[w.front ? 0 : 1] + TYRE.wearSlide * Math.max(0, w.slide - 0.8);
       w.wear = Math.min(1, w.wear + (d / 1000) * this.wearRate() * work);
       // the same by distance and sliding alone: over a lap the two agree on average (workNorm),
       // but this one goes evenly round it, so the AI's pit planning reads it (read part-way
