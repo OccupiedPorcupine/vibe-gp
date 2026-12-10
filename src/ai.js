@@ -261,7 +261,7 @@ export const STYLES = {
   rookie: { name: 'Rookie', corner: 1.005, brake: 1.06, gap: 0.85, room: 0, pass: 1, mistakes: 0.45, snap: 0.5, tyreCare: 0.5, wobble: 2.5, late: 0.95, tyres: [0.4, 0.5, 0.1], pitWear: 0.76, endWear: 0.9 },
 };
 const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the wear in full (see tyreGrip), by the cliff
-const LOCK_LIFT = { steer: 0.95, slide: 1.05 }; // full lock and front slide past which the throttle is lifted (see drive)
+const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 8 }; // full lock, front slide and metres off the line past which the throttle is lifted (see drive)
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced'];
@@ -740,10 +740,11 @@ export class AIDriver {
     }
     const gain = m?.kind === 'wide' && into > m.apex * 0.6 ? 3.5 * m.under : 3.5;
     const steer = Math.max(-1, Math.min(1, err * gain));
-    // at full lock with the fronts past their peak the car is understeering: more throttle only
-    // pushes it wider (out of the pit exit at a heading to the track, the Nordschleife's
-    // hairpins: #88, #94). Lift until they bite again
-    const pinned = Math.abs(steer) > LOCK_LIFT.steer && Math.max(car.wheels[0].slide, car.wheels[1].slide) > LOCK_LIFT.slide;
+    // at full lock with the fronts past their peak, and well off the line, the car is
+    // understeering across the road: more throttle only pushes it wider (out of the pit exit at
+    // a heading to the track: #94). Lift until the fronts bite again. (Not for the corners
+    // where the car sits at full lock on the line: the lone lap slowed 1-2% for it)
+    const pinned = Math.abs(steer) > LOCK_LIFT.steer && Math.max(car.wheels[0].slide, car.wheels[1].slide) > LOCK_LIFT.slide && Math.abs(car.lateral - lineLat - this.offset) > LOCK_LIFT.off;
     return {
       steer,
       throttle: v < vt && !pinned ? 1 : 0,
