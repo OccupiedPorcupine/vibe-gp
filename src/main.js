@@ -175,16 +175,31 @@ async function start() {
   let mirrorEvery = 1; // frames per mirror redraw (the two mirrors take turns)
   let mirrorsOn = true;
   let previewEvery = 1; // frames per redraw of the incident monitor and director mode's tiles
-  const ratio = (k) => () => renderer.setPixelRatio(Math.max(minRatio, maxRatio * k));
+  // a resolution rung: down to k of the screen's ratio (never under minRatio); passed over
+  // when it wouldn't lower the ratio any further. Undo puts back the ratio it replaced.
+  const resolution = (k) => {
+    const to = () => Math.max(minRatio, maxRatio * k);
+    let before = maxRatio;
+    return {
+      name: `resolution ${Math.round(k * 100)}%`,
+      available: () => to() < renderer.getPixelRatio() - 1e-3,
+      apply: () => { before = renderer.getPixelRatio(); renderer.setPixelRatio(to()); },
+      undo: () => renderer.setPixelRatio(before),
+    };
+  };
   const quality = GRAPHICS === 'high' ? null : new QualityGovernor([
     // a mirror redraw is the whole scene again (135-175 draws); at half rate it's hard to see
     { name: 'mirrors at half rate', available: () => !MOBILE, apply: () => (mirrorEvery = 2), undo: () => (mirrorEvery = 1) },
-    { name: 'resolution 85%', available: () => maxRatio * 0.85 > minRatio, apply: ratio(0.85), undo: ratio(1) },
+    resolution(0.85),
     { name: 'shadow map 1024', available: () => SHADOW_SIZE > 1024, apply: () => sun.shadow.mapSize.setScalar(1024), undo: () => sun.shadow.mapSize.setScalar(SHADOW_SIZE) },
-    { name: 'resolution 70%', available: () => maxRatio * 0.7 > minRatio, apply: ratio(0.7), undo: ratio(0.85) },
+    resolution(0.7),
     { name: 'mirrors off', available: () => !MOBILE, apply: () => { mirrorsOn = false; car.clearMirrors(renderer); }, undo: () => (mirrorsOn = true) },
     { name: 'monitors at half rate', apply: () => (previewEvery = 2), undo: () => (previewEvery = 1) },
     { name: 'nearer detail cut-offs', apply: () => setLodScale(0.6), undo: () => setLodScale(1) },
+    // last, for a device short of fill rate: on down to minRatio (0.6 on Auto, 0.5 on Low),
+    // as far as the old adaptive resolution went
+    resolution(0.5),
+    resolution(0.3),
   ], {
     onStep: (rung, note) => {
       if (import.meta.env.DEV) console.info(`quality: ${rung.name}`);
