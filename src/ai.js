@@ -260,6 +260,7 @@ export const STYLES = {
   smooth: { name: 'Smooth', corner: 0.99, brake: 0.95, gap: 1.3, room: 0.3, pass: 2.5, mistakes: 0.02, snap: 0.2, tyreCare: 1, wobble: 0.6, late: 1.1, tyres: [0.15, 0.55, 0.3], pitWear: 0.66, endWear: 0.76 },
   rookie: { name: 'Rookie', corner: 1.005, brake: 1.06, gap: 0.85, room: 0, pass: 1, mistakes: 0.45, snap: 0.5, tyreCare: 0.5, wobble: 2.5, late: 0.95, tyres: [0.4, 0.5, 0.1], pitWear: 0.76, endWear: 0.9 },
 };
+const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the wear in full (see tyreGrip), by the cliff
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced'];
@@ -1063,7 +1064,13 @@ export class AIDriver {
     // more grip than a medium: only some of it is used (all of it made the softs runaway
     // leaders, and traffic is where the extra speed hurts)
     if (warm * c.grip > 1) warm = (1 + (warm * c.grip - 1) * SOFT_USE) / c.grip;
-    return c.grip * warm * (1 - (1 - wearGrip(wear)) * this.style.tyreCare);
+    // a driver who doesn't look after their tyres still respects a dying set: the allowance for
+    // wear goes to its full loss as the set reaches the cliff, so nobody drives to grip the
+    // tyres no longer have (fresh and half-worn sets are unchanged)
+    const [cliff] = TYRE.cliff;
+    const t = Math.min(1, Math.max(0, (wear - TYRE_CARE_FROM) / (cliff - TYRE_CARE_FROM)));
+    const care = this.style.tyreCare + (1 - this.style.tyreCare) * t * t * (3 - 2 * t);
+    return c.grip * warm * (1 - (1 - wearGrip(wear)) * care);
   }
 
   /**
