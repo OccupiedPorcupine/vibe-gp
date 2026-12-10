@@ -579,7 +579,10 @@ export class AIDriver {
         // following its present speed is how you run into the back of it
         // (and how hard it's braking already: its speed a moment from now)
         const opNow = Math.max(0, op.speed + Math.min(0, op.longAccel ?? 0) * 0.6);
-        const opV = Math.min(opNow, this.line.vAt(op.trackS + 5 + Math.max(0, op.speed) * 0.4));
+        // (looking 1.2 s down the road, not 0.4: cars brake at 3-4 g into a corner, and a follower
+        // that only sees the car ahead's speed 0.4 s on is going too fast to stop behind it:
+        // the first corner at Suzuka, #85)
+        const opV = Math.min(opNow, this.line.vAt(op.trackS + 5 + Math.max(0, op.speed) * 1.2));
         const closing = v - opV;
         if (closing > 15 && d < closing * 3) urgent = true; // a slow or stopped car ahead
         // about to hit it: closer than a car's length plus the distance to shed the closing
