@@ -8,6 +8,9 @@
 // via / avoid: [lat, lon] points the lap must / must not pass (for multi-layout venues)
 // kerb: the two kerb stripe colours; scenery: see src/terrain.js
 // night: a note, for races held under floodlights (dark sky, floodlight towers: src/night.js)
+// tyreLaps: { soft, medium, hard } laps of racing to the tyre cliff, in place of the compounds'
+//      own wear and the race-distance scaling (tyreWearRate in src/tyres.js); tyreScrub: a racing
+//      lap's wear there against the clean-driving rate, measured, for tyreLaps (TYRE.racingScrub if unset)
 //
 // Lengths and directions: Formula 1 / Wikipedia "List of Formula One circuits".
 // Kerbs: almost every F1 circuit runs red/white kerbs; exceptions are noted per circuit.
@@ -426,6 +429,10 @@ export const CIRCUITS = {
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
     scenery: { trees: 0.5, conifer: 0.7 },
+    // one lap is four or five of a GP circuit: at the compounds' own rates a set of softs would be
+    // over the cliff inside a lap, and race-distance scaling bottoms out on a short race
+    tyreLaps: { soft: 2.5, medium: 5, hard: 10 },
+    tyreScrub: 1.03, // long full-throttle runs: a lap slides the tyres less than racingScrub has it
     // ~290-300 m (German Wikipedia; nuerburgring.de: ~300 m, lowest 320 m at Breidscheid), highest at
     // the start and Hohe Acht; compared with that figure, not scaled to it. Steepest climb 17-18%
     // (Karussell to Hohe Acht: the capped profile has 17.6% there), steepest drop ~11% (quoted for

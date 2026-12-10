@@ -199,6 +199,7 @@ export const TYRE = {
   cliffLoss: 0.22, // grip lost over the cliff
   wornHeat: 0.45, // share of the tread's heat capacity gone with it at wear 1 (worn tyres run hot)
   wearSlide: 2.5, // extra wear per unit of slide past 80% of the limit
+  racingScrub: 1.2, // wear in racing against the clean-driving rate (the sliding adds it), on average
 };
 
 /**
@@ -212,6 +213,23 @@ export const COMPOUNDS = {
   hard: { id: 'hard', name: 'HARD', letter: 'H', hex: 0xeeeeee, css: '#eeeeee', grip: 0.965, tOpt: 112, wear: 0.018 },
 };
 export const COMPOUND_LIST = [COMPOUNDS.soft, COMPOUNDS.medium, COMPOUNDS.hard];
+
+/**
+ * Tread fraction a set of `compound` wears per km of clean driving on `track` (a TrackPath),
+ * times `scale` (a race's wearScale, see Race in ai.js). A track can set its own tyre life,
+ * def.tyreLaps: laps of racing (racingScrub) until each compound reaches the cliff. The
+ * Nordschleife does: its lap is so long that the compounds' own rates would take a set of
+ * softs over the cliff inside a lap. Physics and the AI's pit planning both read wear rates
+ * from here (CarPhysics.wearRate), so they agree.
+ */
+export function tyreWearRate(compound, track, scale = 1) {
+  const laps = track?.def?.tyreLaps?.[compound.id];
+  // a lap's wear against the clean rate there: the track's own (def.tyreScrub, measured) if
+  // it sets one, as how hard a lap works the tyres varies from track to track
+  const scrub = track?.def?.tyreScrub ?? TYRE.racingScrub;
+  const base = laps ? TYRE.cliff[0] / (scrub * laps * (track.length / 1000)) : compound.wear;
+  return base * scale;
+}
 
 /**
  * Rolling-resistance coefficient on `surface` for a contact patch moving at `v` m/s (any

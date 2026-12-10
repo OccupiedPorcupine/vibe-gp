@@ -498,7 +498,7 @@ async function start() {
         timer.flash = { text: `${e.team.name.toUpperCase()} RETIRES`, until: timer.time + 2.5, warn: true };
       };
     }
-    physics.wearScale = race?.wearScale ?? 1; // tyre wear for the race distance; normal alone
+    physics.wearScale = race?.wearScale ?? 1; // tyre wear for the race distance; alone, the track's normal rate
     Object.assign(physics, race?.fuel ?? { startFuel: FUEL.ref, fuelScale: 0 }); // fuel for it; alone, none burnt
     hud.setRace(race);
   }

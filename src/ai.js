@@ -306,7 +306,6 @@ const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car coun
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
 const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (see Race)
-const PIT_SCRUB = 1.2; // tyre wear in racing against the compound's clean-driving rate (sliding)
 // Pit exit: the lane's last REJOIN_SEEN m (past the limit line) count as already on the track,
 // at the merge point (rejoinLat), so traffic sees a car coming out before it is in the way.
 // The car rejoining holds that side of the track until it's up to speed (REJOIN_PACE of the
@@ -844,19 +843,19 @@ export class AIDriver {
     let wear = 0;
     for (const w of car.wheels) wear = Math.max(wear, w.wear);
     // wear per metre on this set: as measured once it has done a few km, else a guess
-    const clean = (car.compound.wear * car.wearScale) / 1000;
+    const clean = car.wearRate() / 1000;
     const run = e.progress - this.stintFrom;
-    const rate = run > 1500 ? Math.max(clean, wear / run) : clean * PIT_SCRUB;
+    const rate = run > 1500 ? Math.max(clean, wear / run) : clean * TYRE.racingScrub;
     const wing = car.damage.wing[0] + car.damage.wing[1] > 0.6 && left > L;
     const pitWear = st.pitWear + this.tyreBias, endWear = st.endWear + this.tyreBias;
     const tyres = wear + rate * (dOff + left) > endWear && wear + rate * (dOff + L) > pitWear;
     if (!tyres && !wing) return null;
     // the compound for the rest of the race: one that needs the fewest stops from here
-    // (wear rates in proportion to the compounds'), chosen between those by the style's
-    // taste in tyres. A rookie sometimes gets it wrong.
-    const per = rate / car.compound.wear;
+    // (wear rates in proportion to the compounds' on this track), chosen between those by
+    // the style's taste in tyres. A rookie sometimes gets it wrong.
+    const per = rate / car.wearRate();
     const stops = (c) => {
-      const need = per * c.wear * left;
+      const need = per * car.wearRate(c) * left;
       return need <= endWear ? 0 : Math.ceil(need / pitWear) - 1;
     };
     const fewest = Math.min(...COMPOUND_LIST.map(stops));
@@ -1608,9 +1607,11 @@ export class Race {
     this.line = racingLine(path);
     // tyre wear for the race distance: a set of mediums lasts about MEDIUM_LIFE of the race
     // before it reaches the cliff, so softs want a stop (or two) and hards just about go
-    // the distance, slowly
+    // the distance, slowly. A track with its own tyre life (def.tyreLaps, see tyreWearRate)
+    // keeps it whatever the distance.
     const raceKm = (laps * path.length) / 1000;
-    this.wearScale = Math.min(8, Math.max(0.5, TYRE.cliff[0] / (COMPOUNDS.medium.wear * PIT_SCRUB * MEDIUM_LIFE * raceKm)));
+    this.wearScale = path.def?.tyreLaps ? 1
+      : Math.min(8, Math.max(0.5, TYRE.cliff[0] / (COMPOUNDS.medium.wear * TYRE.racingScrub * MEDIUM_LIFE * raceKm)));
     playerPhysics.wearScale = this.wearScale;
     // fuel for the race distance: a GP's load, burnt over it (see FUEL in physics.js)
     this.fuel = raceFuel(raceKm);
