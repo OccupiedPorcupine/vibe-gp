@@ -76,7 +76,8 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
     const p = e.physics, d = lapDelta(sp.trackS, p.trackS);
     if (d > 0 && d < 150 && race.sinceGreen < stopUntil && !before.has(e)) before.set(e, race.sinceGreen);
     else if (before.has(e) && d < 0 && d > -150) past.add(e);
-    if (flags.sectorOf(p.trackS) === sector) {
+    // (a car going after a place it's owed isn't held to the cap: YELLOW.retakePace)
+    if (flags.sectorOf(p.trackS) === sector && !flags.owedAhead(e)) {
       const over = p.speed - flags.capAt(p.trackS);
       if (over > worst) (worst = over), (worstWho = name(e));
     }

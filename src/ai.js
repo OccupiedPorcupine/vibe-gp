@@ -536,11 +536,13 @@ export class AIDriver {
     const flags = this.race?.flags;
     const yellow = !!flags && flags.restricted(s);
     if (this.race?.sc && field === this.race.entries) field = this.race.scField;
-    // (taking back a place owed: up to just under what counts as speeding, to catch the car
-    // that's letting us by)
-    if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08) + (flags.owedAhead(this.entry) ? YELLOW.tolerance * 0.8 : 0));
+    // (taking back a place owed: no cap, and at YELLOW.retakePace of the line at least, to
+    // catch the car that's letting us by and get past it)
+    if (flags?.owedAhead(this.entry)) vt *= Math.max(1, YELLOW.retakePace / (this.pace + this.wobble));
+    else if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08));
     // places taken under yellow: let those cars back past (slow while one's close behind)
     if (flags) for (const owed of flags.debtsOf(this.entry)) {
+      if (owed.pit) continue; // (taken on the way into the pits: see Flags.watchPasses)
       const d = lapDelta(owed.to.physics.trackS, s, L);
       if (d < 0 && d > -80) vt = Math.min(vt, Math.max(4, owed.to.physics.speed - 4));
     }
@@ -599,7 +601,7 @@ export class AIDriver {
         const owesUs = !!flags && flags.owesTo(o, this.entry);
         if (Math.abs(opLat - planned) < width || (d < 12 && !owesUs)) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
         // the nearest car we're catching is the one to pass
-        const needPass = (closing > st.pass || (vt > opV + 2 && d < 20) || (owesUs && d < 25)) && !(yellow && !flags.passable(o, this.entry));
+        const needPass = (closing > st.pass || (vt > opV + 2 && d < 20) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry));
         if (needPass && d < blockerD) {
           blocker = op;
           blockerLat = opLat;

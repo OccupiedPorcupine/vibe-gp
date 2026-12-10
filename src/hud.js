@@ -340,7 +340,7 @@ export class Hud {
     if (el.box.hidden) return;
     const other = owe && (owe.to.isSC ? 'THE SAFETY CAR' : owe.to.isPlayer ? 'YOUR CAR' : owe.to.team.name.toUpperCase());
     setText(el.title, owe ? 'GIVE IT BACK' : sc ? { out: 'SAFETY CAR', in: 'SC IN THIS LAP', restart: 'RESTART' }[sc] : 'YELLOW');
-    setText(el.text, owe ? `LET ${other} BY · ${Math.max(0, Math.ceil(owe.until - f.time))} S` : sc ? (sc === 'restart' ? 'NO OVERTAKING UNTIL THE LINE' : 'NO OVERTAKING · CLOSE UP TO THE QUEUE') : `SECTOR ${z + 1} · SLOW DOWN · NO OVERTAKING`);
+    setText(el.text, owe ? `LET ${other} BY` + (owe.until > f.time ? ` · ${Math.ceil(owe.until - f.time)} S` : '') : sc ? (sc === 'restart' ? 'NO OVERTAKING UNTIL THE LINE' : 'NO OVERTAKING · CLOSE UP TO THE QUEUE') : `SECTOR ${z + 1} · SLOW DOWN · NO OVERTAKING`);
     const limited = z >= 0 || !!sc;
     const cap = limited ? f.capAt(p.trackS) : 0;
     setText(el.speed, limited ? `MAX ${Math.round(cap * 3.6)} KM/H` : '');
