@@ -304,7 +304,9 @@ const PIT_MISS = 15; // m past where the lane should have taken the car (it neve
 const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
-const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (see Race)
+// share of the race distance a set of mediums lasts (see Race). 0.69 with racingScrub at its
+// measured 1.05 gives the same wear scaling as 0.6 did with the 1.2 it was before
+const MEDIUM_LIFE = 0.69;
 // Pit exit: the lane's last REJOIN_SEEN m (past the limit line) count as already on the track,
 // at the merge point (rejoinLat), so traffic sees a car coming out before it is in the way.
 // The car rejoining holds that side of the track until it's up to speed (REJOIN_PACE of the

@@ -198,8 +198,16 @@ export const TYRE = {
   cliff: [0.72, 1], // wear over which the rest goes: the tyre "falls off the cliff"
   cliffLoss: 0.22, // grip lost over the cliff
   wornHeat: 0.45, // share of the tread's heat capacity gone with it at wear 1 (worn tyres run hot)
+  // wear per metre from how hard the tyre works: wearBase + wearWork · use², times the
+  // compound's rate (see updateTyreState in physics.js). use² averages about 0.32 over racing
+  // laps of Suzuka, Monaco, Spa and the Nordschleife, so on average a lap wears as it did when
+  // wear went with distance alone. Tracks differ now: a racing lap wears about 1.09× the clean
+  // rate at Suzuka, 1.26× at Monaco (all braking and traction), 0.92× at Spa and 0.91× on the
+  // Nordschleife (long full-throttle runs), against about 1.04× everywhere before
+  wearBase: 0.4, // rolling alone, cruising gently
+  wearWork: 1.85, // at the limit: braking, traction or cornering
   wearSlide: 2.5, // extra wear per unit of slide past 80% of the limit
-  racingScrub: 1.2, // wear in racing against the clean-driving rate (the sliding adds it), on average
+  racingScrub: 1.05, // wear in racing against the clean-driving rate, on average over those tracks (measured)
 };
 
 /**
@@ -224,7 +232,10 @@ export const COMPOUND_LIST = [COMPOUNDS.soft, COMPOUNDS.medium, COMPOUNDS.hard];
  */
 export function tyreWearRate(compound, track, scale = 1) {
   const laps = track?.def?.tyreLaps?.[compound.id];
-  const base = laps ? TYRE.cliff[0] / (TYRE.racingScrub * laps * (track.length / 1000)) : compound.wear;
+  // a lap's wear against the clean rate there: the track's own (def.tyreScrub, measured) if
+  // it sets one, as how hard a lap works the tyres varies from track to track
+  const scrub = track?.def?.tyreScrub ?? TYRE.racingScrub;
+  const base = laps ? TYRE.cliff[0] / (scrub * laps * (track.length / 1000)) : compound.wear;
   return base * scale;
 }
 

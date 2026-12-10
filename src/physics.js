@@ -418,6 +418,8 @@ export class CarPhysics {
       kappa: 0,
       alpha: 0,
       slide: 0, // combined slip / peak slip (>1 = sliding)
+      peak: 0, // N: the most force the tyre can make (cornering; braking and traction get muLongScale more)
+      use: 0, // share of that limit the tyre is using, braking, traction and cornering combined (0..1)
       temp: TYRE.tBlanket,
       dirt: 0,
       wear: 0, // 0 = new tread, 1 = worn out
@@ -856,6 +858,7 @@ export class CarPhysics {
       w.load = 0;
       w.fy = 0;
       w.slide = 0;
+      w.use = 0;
       w.slipPower = 0;
       w.rollSpeed = 0;
     }
@@ -958,6 +961,7 @@ export class CarPhysics {
       w.grip = c.grip * tempGrip(w.temp, c.tOpt) * (1 - TYRE.dirtGripLoss * w.dirt) * wearGrip(w.wear)
         * (1 - DAMAGE.tyreGripLoss * w.damage) * (1 - DAMAGE.suspGripLoss * w.susp) * (w.front ? 1 : P.rearGrip);
       const peak = peakForce(S, fz) * w.grip;
+      w.peak = peak;
       const used = peak > 0 ? Math.min(1, Math.abs(w.fy || 0) / peak) : 1;
       w.capX = peak * TYRE.muLongScale * Math.sqrt(Math.max(0.1, 1 - used * used));
     }
@@ -1053,6 +1057,8 @@ export class CarPhysics {
       w.slide = tf.slide;
       w.fy = tf.fy;
       w.slipPower = Math.abs(tf.fx * (om * w.r - wvx)) + Math.abs(tf.fy * wvy);
+      // on the friction ellipse: the longitudinal axis is muLongScale longer
+      w.use = w.peak > 0 ? Math.min(1, Math.hypot(tf.fx / TYRE.muLongScale, tf.fy) / w.peak) : 0;
       w.rollSpeed = Math.abs(wvx);
 
       // traction control cuts torque on wheelspin
@@ -1267,8 +1273,16 @@ export class CarPhysics {
       const d = (w.rollSpeed || 0) * dt;
       if (w.surface.dirt > 0) w.dirt += (1 - w.dirt) * Math.min(1, w.surface.dirt * d);
       else w.dirt *= Math.exp(-d / TYRE.dirtCleanLength);
-      const scrub = 1 + TYRE.wearSlide * Math.max(0, w.slide - 0.8);
-      w.wear = Math.min(1, w.wear + (d / 1000) * this.wearRate() * scrub);
+      // Wear comes from how hard the tyre works, not just how far it rolls. use is the force it
+      // carries against its limit, braking, traction and cornering together (the friction
+      // ellipse), so hard braking and hard acceleration count as much as cornering does. Below
+      // the limit the tread's slip grows with that force, so the rubber it scrubs off per metre
+      // (force × slip) goes with use²: twice the force, four times the wear. A small base
+      // covers the rolling alone, and sliding past the limit adds its own on top. use rather
+      // than slipPower (that energy in watts): slipPower grows with downforce and speed, so
+      // the fast sweepers would swamp the braking and traction zones it is meant to show.
+      const work = TYRE.wearBase + TYRE.wearWork * w.use * w.use + TYRE.wearSlide * Math.max(0, w.slide - 0.8);
+      w.wear = Math.min(1, w.wear + (d / 1000) * this.wearRate() * work);
     }
   }
 
