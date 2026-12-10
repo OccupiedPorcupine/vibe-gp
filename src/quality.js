@@ -36,8 +36,13 @@ export const ANISOTROPY = MOBILE ? 4 : 16;
 // frame takes 33 ms however light the scene, and judged against 60 Hz every second would be
 // slow and every rung taken. The interval is read off the warm-up's frames: the median of
 // the fastest quarter (the frames that made the next vsync), snapped to a common refresh
-// rate. A device steady at 30 fps on a 60 Hz screen reads the same as a 30 fps cap and is
-// left alone too: it's steady, and the governor is there for stutter.
+// rate.
+//
+// A weak phone rendering a steady 30 fps on a 60 Hz screen reads the same, but stepping it
+// down is what gets it back to 60. So when the interval reads slower than 60 Hz, a probe
+// (main.js: the lowest resolution) runs for 2 s once the warm-up is over: if the frames then
+// come faster, the device was short of GPU, not capped, and it's judged at the rate the
+// probe reached (60 Hz); if they stay at the cap, it's a real cap and is judged at that.
 const BUDGET = 1000 / 60; // ms a frame at 60 Hz: the strictest budget (a 120 Hz screen isn't pushed to 120 fps)
 const SLOW = 1.3; // a second whose 90th percentile frame is slower than this many intervals is slow
 const RATES = [30, 48, 50, 60, 72, 90, 120, 144]; // Hz a measured interval is snapped to
@@ -49,6 +54,11 @@ const AFTER_STEP = 5; // s after a step before judging again
 const AFTER_QUIET = 3; // s after a pause, a menu, a hidden tab or loading
 const HITCH = 0.5; // s: a frame this long is a pause (a tab switched back to, a debugger), not a slow frame
 const NOTE_EVERY = 60; // s: the HUD says so at most this often
+const PROBE_OVER = 1.15; // an interval this many 60 Hz frames or longer (50, 48, 30 Hz) is probed
+const PROBE_FOR = 2; // s the probe runs
+const PROBE_SETTLE = 0.3; // s at its start not measured (the resize, and frames already queued)
+const PROBE_MIN = 20; // probe frames needed to read anything from it
+const PROBE_FASTER = 0.8; // its frames' interval under this share of the measured one: not a cap
 
 /**
  * The display's frame interval (ms) from frame times (ms): the median of the fastest quarter,
@@ -56,9 +66,18 @@ const NOTE_EVERY = 60; // s: the HUD says so at most this often
  * device that renders slower than its screen without vsync): then 60 Hz, as before.
  */
 export function frameInterval(ms) {
-  if (ms.length < MIN_SAMPLES) return null;
-  const sorted = [...ms].sort((a, b) => a - b);
-  const fast = sorted[Math.floor(sorted.length / 8)]; // the median of the fastest quarter
+  const fast = fastQuarter(ms, MIN_SAMPLES);
+  return fast === null ? null : snapInterval(fast);
+}
+
+/** ms: the median of the fastest quarter of frame times (ms); null with fewer than min. */
+function fastQuarter(ms, min) {
+  if (ms.length < min) return null;
+  return [...ms].sort((a, b) => a - b)[Math.floor(ms.length / 8)];
+}
+
+/** ms: the nearest common refresh rate's interval to `fast`, or null if none is close. */
+function snapInterval(fast) {
   let best = null;
   for (const hz of RATES) {
     const iv = 1000 / hz;
@@ -70,12 +89,15 @@ export function frameInterval(ms) {
 /**
  * rungs: [{ name, apply(), undo(), available?() }], cheapest visible change first. A rung
  * that isn't available (already off in this profile) is passed over. onStep(rung, note):
- * a step was taken; note: the HUD may say so (at most once a minute).
+ * a step was taken; note: the HUD may say so (at most once a minute). probe: { apply(),
+ * undo() }, a strong, brief GPU relief that tells a GPU-bound device from a frame cap.
  */
 export class QualityGovernor {
-  constructor(rungs, { onStep } = {}) {
+  constructor(rungs, { onStep, probe } = {}) {
     this.rungs = rungs;
     this.onStep = onStep;
+    this.probe = probe;
+    this.probeAt = null; // s into the running probe (null: not running)
     this.applied = [];
     this.lastNote = -Infinity;
     this.time = 0;
@@ -84,6 +106,7 @@ export class QualityGovernor {
 
   /** A new session (a track loaded): back to the player's settings, and warm up again. */
   reset() {
+    this.stopProbe();
     for (const r of this.applied.reverse()) r.undo();
     this.applied = [];
     this.next = 0; // the next rung to try
@@ -95,6 +118,15 @@ export class QualityGovernor {
     this.samples = []; // the warm-up's frame times (ms), for the display's frame interval
     this.interval = null; // ms, measured at the end of the warm-up (null: not yet, or 60 Hz)
     this.measured = false;
+    this.probed = false; // once per session, and only when the interval reads slower than 60 Hz
+    this.probes = 0; // probes started this session (a pause restarts one)
+  }
+
+  /** Undo a running probe (it finished, or a pause cut it short). */
+  stopProbe() {
+    if (this.probeAt === null) return;
+    this.probe.undo();
+    this.probeAt = null;
   }
 
   /** ms: the frame budget a second is judged against (never stricter than 60 Hz). */
@@ -114,6 +146,7 @@ export class QualityGovernor {
       this.frames.length = 0;
       this.clock = 0;
       this.slow = 0;
+      this.stopProbe(); // cut short: it runs again from the start once the wait is over
       return;
     }
     this.time += dt;
@@ -127,7 +160,9 @@ export class QualityGovernor {
       this.interval = frameInterval(this.samples);
       this.measured = true;
       this.samples = [];
+      this.probed = !this.probe || !(this.interval > PROBE_OVER * BUDGET); // 60 Hz or faster: nothing to tell apart
     }
+    if (!this.probed && this.probeTick(dt)) return;
     this.frames.push(dt * 1000);
     if ((this.clock += dt) < 1) return;
     this.clock = 0;
@@ -136,6 +171,28 @@ export class QualityGovernor {
     this.frames.length = 0;
     this.slow = this.p90 > SLOW * this.budget ? this.slow + 1 : 0;
     if (this.slow >= SLOW_SECONDS) this.step();
+  }
+
+  /** The probe's frame (true while it runs); at its end, judge by what it found. */
+  probeTick(dt) {
+    if (this.probeAt === null) {
+      this.probe.apply();
+      this.probeAt = 0;
+      this.probes++;
+      this.samples = [];
+      return true;
+    }
+    if ((this.probeAt += dt) > PROBE_SETTLE) this.samples.push(dt * 1000);
+    if (this.probeAt < PROBE_FOR) return true;
+    const fast = fastQuarter(this.samples, PROBE_MIN);
+    // faster with the relief: short of GPU, not capped. Judged at the rate it reached (null,
+    // no common rate near: 60 Hz), so it steps down toward it like any stuttering device
+    if (fast !== null && fast < PROBE_FASTER * this.interval) this.interval = snapInterval(fast);
+    this.stopProbe();
+    this.probed = true;
+    this.samples = [];
+    this.wait = AFTER_QUIET; // the frames just after the resize back are no guide
+    return true;
   }
 
   /** One rung down (the next one this profile hasn't already got). */

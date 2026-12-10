@@ -187,6 +187,13 @@ async function start() {
       undo: () => renderer.setPixelRatio(before),
     };
   };
+  // the governor's probe, run once when frames come at 30 (48, 50) fps: the lowest
+  // resolution for 2 s, to tell a GPU-bound device from a frame cap (quality.js)
+  let probeRatio = maxRatio;
+  const probe = {
+    apply: () => { probeRatio = renderer.getPixelRatio(); renderer.setPixelRatio(minRatio); },
+    undo: () => renderer.setPixelRatio(probeRatio),
+  };
   const quality = GRAPHICS === 'high' ? null : new QualityGovernor([
     // a mirror redraw is the whole scene again (135-175 draws); at half rate it's hard to see
     { name: 'mirrors at half rate', available: () => !MOBILE, apply: () => (mirrorEvery = 2), undo: () => (mirrorEvery = 1) },
@@ -201,6 +208,7 @@ async function start() {
     resolution(0.5),
     resolution(0.3),
   ], {
+    probe,
     onStep: (rung, note) => {
       if (import.meta.env.DEV) console.info(`quality: ${rung.name}`);
       if (note) timer.flash = { text: 'GRAPHICS SCALED DOWN', until: timer.time + 2 };
