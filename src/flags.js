@@ -17,7 +17,8 @@
 //
 // What isn't trouble: the grid at the green (a car counts as stopped only once it has got
 // going, past YELLOW.going, and stopped again: not one still waiting to move off or crawling
-// away at the back, however long that takes), and a retired car
+// away at the back, however long that takes), a car queuing at a crawl behind another (the
+// first lap's jam at La Source: YELLOW.queue), and a retired car
 // beyond the marshals' reach (MARSHAL.reach past the asphalt: they leave it where it is) once
 // it has stood still YELLOW.settle s.
 //
@@ -55,7 +56,10 @@ export const YELLOW = {
   warn: 150, // m before a yellow sector the flag is shown
   hold: 4, // s the flag stays out after the trouble there has gone
   reach: 6, // m past the asphalt edge a stopped car still brings out a yellow
-  stopped: 3, // m/s: slower than this, a car on the track counts as stopped
+  stopped: 3, // m/s: slower than this, a car on the track counts as stopped ...
+  stillFor: 1, // ... once it has been for this long (s), and isn't just queuing: a car within
+  queue: 15, // this many m ahead of it, in its way, and slow too (under queueV m/s) means
+  queueV: 10, // traffic (the first lap's jam at La Source), not trouble
   slow: 0.8, // share of the AI line's speed a car may carry in a yellow
   tolerance: 4, // m/s over that before it counts as speeding ...
   speedingFor: 1, // ... for this long (s): a warning
@@ -246,11 +250,22 @@ export class Flags {
     const near = off < YELLOW.reach;
     // retired: until the marshals take it, or (out of their reach) once it has settled there
     if (e.retired) return near && (off < MARSHAL.reach || !(e.still > YELLOW.settle)) ? 'retired' : null;
-    // the grid at the green isn't a stopped car until it has got going
-    if (near && Math.abs(p.speed) < YELLOW.stopped && this.moved.has(e)) return 'stopped';
+    // the grid at the green isn't a stopped car until it has got going; nor is a car held up
+    // in a queue (whichever car holds the queue up is)
+    if (near && Math.abs(p.speed) < YELLOW.stopped && this.moved.has(e) && e.still > YELLOW.stillFor && !this.queuing(e)) return 'stopped';
     if (p.wallHit > 0.35) return 'crash';
     if (spinning(p)) return 'spin';
     return null;
+  }
+
+  /** Is e held up by a slow car just ahead of it, in its way (traffic: YELLOW.queue)? */
+  queuing(e) {
+    const p = e.physics, L = this.race.path.length;
+    return this.race.entries.some((o) => {
+      if (o === e || o.retired || o.physics.onPitLane || Math.abs(o.physics.speed) > YELLOW.queueV) return false;
+      const d = lapDelta(o.physics.trackS, p.trackS, L);
+      return d > 0 && d < YELLOW.queue && Math.abs(o.physics.lateral - p.lateral) < 3.5;
+    });
   }
 
   /** e brought out a yellow that's still out (it may be getting going again). */
