@@ -260,6 +260,7 @@ export const STYLES = {
   smooth: { name: 'Smooth', corner: 0.99, brake: 0.95, gap: 1.3, room: 0.3, pass: 2.5, mistakes: 0.02, snap: 0.2, tyreCare: 1, wobble: 0.6, late: 1.1, tyres: [0.15, 0.55, 0.3], pitWear: 0.66, endWear: 0.76 },
   rookie: { name: 'Rookie', corner: 1.005, brake: 1.06, gap: 0.85, room: 0, pass: 1, mistakes: 0.45, snap: 0.5, tyreCare: 0.5, wobble: 2.5, late: 0.95, tyres: [0.4, 0.5, 0.1], pitWear: 0.76, endWear: 0.9 },
 };
+const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the wear in full (see tyreGrip), by the cliff
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced'];
@@ -536,11 +537,13 @@ export class AIDriver {
     const flags = this.race?.flags;
     const yellow = !!flags && flags.restricted(s);
     if (this.race?.sc && field === this.race.entries) field = this.race.scField;
-    // (taking back a place owed: up to just under what counts as speeding, to catch the car
-    // that's letting us by)
-    if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08) + (flags.owedAhead(this.entry) ? YELLOW.tolerance * 0.8 : 0));
+    // (taking back a place owed: no cap, and at YELLOW.retakePace of the line at least, to
+    // catch the car that's letting us by and get past it)
+    if (flags?.owedAhead(this.entry)) vt *= Math.max(1, YELLOW.retakePace / (this.pace + this.wobble));
+    else if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08));
     // places taken under yellow: let those cars back past (slow while one's close behind)
     if (flags) for (const owed of flags.debtsOf(this.entry)) {
+      if (owed.pit) continue; // (taken on the way into the pits: see Flags.watchPasses)
       const d = lapDelta(owed.to.physics.trackS, s, L);
       if (d < 0 && d > -80) vt = Math.min(vt, Math.max(4, owed.to.physics.speed - 4));
     }
@@ -599,7 +602,7 @@ export class AIDriver {
         const owesUs = !!flags && flags.owesTo(o, this.entry);
         if (Math.abs(opLat - planned) < width || (d < 12 && !owesUs)) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
         // the nearest car we're catching is the one to pass
-        const needPass = (closing > st.pass || (vt > opV + 2 && d < 20) || (owesUs && d < 25)) && !(yellow && !flags.passable(o, this.entry));
+        const needPass = (closing > st.pass || (vt > opV + 2 && d < 20) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry));
         if (needPass && d < blockerD) {
           blocker = op;
           blockerLat = opLat;
@@ -1064,7 +1067,13 @@ export class AIDriver {
     // more grip than a medium: only some of it is used (all of it made the softs runaway
     // leaders, and traffic is where the extra speed hurts)
     if (warm * c.grip > 1) warm = (1 + (warm * c.grip - 1) * SOFT_USE) / c.grip;
-    return c.grip * warm * (1 - (1 - wearGrip(wear)) * this.style.tyreCare);
+    // a driver who doesn't look after their tyres still respects a dying set: the allowance for
+    // wear goes to its full loss as the set reaches the cliff, so nobody drives to grip the
+    // tyres no longer have (fresh and half-worn sets are unchanged)
+    const [cliff] = TYRE.cliff;
+    const t = Math.min(1, Math.max(0, (wear - TYRE_CARE_FROM) / (cliff - TYRE_CARE_FROM)));
+    const care = this.style.tyreCare + (1 - this.style.tyreCare) * t * t * (3 - 2 * t);
+    return c.grip * warm * (1 - (1 - wearGrip(wear)) * care);
   }
 
   /**
