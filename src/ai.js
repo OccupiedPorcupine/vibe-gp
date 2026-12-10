@@ -840,8 +840,12 @@ export class AIDriver {
     const e = this.entry, car = e.physics, st = this.style, L = car.track.length;
     const left = this.race.laps * L - e.progress - dOff; // m from the stop to the flag
     if (left < 0.4 * L) return null; // nearly there: bring it home
+    // the set's wear as if it went evenly round the lap (wearDist, see updateTyreState): the
+    // real wear bunches up in the braking and traction zones, so read here, short of the
+    // lap's last stretch, it would mislead wherever that stretch is easier or harder on the
+    // tyres than the rest. Over a whole lap the two agree.
     let wear = 0;
-    for (const w of car.wheels) wear = Math.max(wear, w.wear);
+    for (const w of car.wheels) wear = Math.max(wear, w.wearDist);
     // wear per metre on this set: as measured once it has done a few km, else a guess
     const clean = car.wearRate() / 1000;
     const run = e.progress - this.stintFrom;
@@ -1514,11 +1518,11 @@ export function putBack(car, line, field = [], entry = null) {
   }
   const pose = P.poseAt(s, line ? line.latAt(s) : 0);
   entry?.respawned(s); // before the reset, which forgets where the car was
-  const keep = { compound: car.compound, wear: car.wheels.map((w) => w.wear), fuel: car.fuel };
+  const keep = { compound: car.compound, wear: car.wheels.map((w) => [w.wear, w.wearDist]), fuel: car.fuel };
   car.reset(pose);
   car.compound = keep.compound; // and the same tyres, as worn as they were, and the fuel left
   car.setFuel(keep.fuel);
-  car.wheels.forEach((w, i) => (w.wear = keep.wear[i]));
+  car.wheels.forEach((w, i) => ([w.wear, w.wearDist] = keep.wear[i]));
   return s;
 }
 

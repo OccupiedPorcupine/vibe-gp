@@ -424,6 +424,7 @@ export class CarPhysics {
       temp: TYRE.tBlanket,
       dirt: 0,
       wear: 0, // 0 = new tread, 1 = worn out
+      wearDist: 0, // what the tread would have worn by distance and sliding alone (see updateTyreState)
       damage: 0, // tyre collision damage (see damage.js)
       susp: 0, // suspension damage at this corner
       toe: 0, // rad of toe from bent suspension
@@ -471,6 +472,7 @@ export class CarPhysics {
       w.temp = TYRE.tBlanket;
       w.dirt = 0;
       w.wear = 0;
+      w.wearDist = 0;
     }
     this.damage.repairTyres();
   }
@@ -1286,6 +1288,10 @@ export class CarPhysics {
       // so a lap there wears that wheel as before and stint lengths hold on every circuit.
       const work = (TYRE.wearBase + TYRE.wearWork * w.use * w.use) * this.workNorm + TYRE.wearSlide * Math.max(0, w.slide - 0.8);
       w.wear = Math.min(1, w.wear + (d / 1000) * this.wearRate() * work);
+      // the same by distance and sliding alone: over a lap the two agree on average (workNorm),
+      // but this one goes evenly round it, so the AI's pit planning reads it (read part-way
+      // round, the real wear depends on which corners are still to come)
+      w.wearDist = Math.min(1, w.wearDist + (d / 1000) * this.wearRate() * (1 + TYRE.wearSlide * Math.max(0, w.slide - 0.8)));
     }
   }
 
