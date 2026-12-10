@@ -14,8 +14,9 @@
 // retires. A car that is stopped, crawling, in the pit lane or that brought the yellow out may
 // be passed. Speeding through a yellow earns a warning; YELLOW.warnings of them, a penalty.
 //
-// What isn't trouble: the grid at the green (a car not yet moving counts as stopped only
-// YELLOW.start s after it, or once it has got going and stopped again), and a retired car
+// What isn't trouble: the grid at the green (a car counts as stopped only once it has got
+// going, past YELLOW.going, and stopped again: not one still waiting to move off or crawling
+// away at the back, however long that takes), and a retired car
 // beyond the marshals' reach (MARSHAL.reach past the asphalt: they leave it where it is) once
 // it has stood still YELLOW.settle s.
 //
@@ -62,7 +63,7 @@ export const YELLOW = {
   giveBack: 10, // s to give back a place taken under yellow before it's a penalty ...
   grace: 5, // ... and up to this much longer while the car owed it is right there (12 m behind or alongside)
   near: 40, // m: two cars closer than this are watched for passes
-  start: 8, // s after the green before a car still on the grid counts as stopped
+  going: 8, // m/s: a car has got going from the grid once past this (until then it isn't 'stopped')
   settle: 5, // s a retired car beyond the marshals' reach stands still before it stops counting
   brake: 12, // m/s²: the cap allows for slowing to it at this rate (a car at yellow speeds has
   brakeLook: 200, // little downforce), looking this far (m) up the road
@@ -240,8 +241,8 @@ export class Flags {
     const near = off < YELLOW.reach;
     // retired: until the marshals take it, or (out of their reach) once it has settled there
     if (e.retired) return near && (off < MARSHAL.reach || !(e.still > YELLOW.settle)) ? 'retired' : null;
-    // the grid at the green isn't a stopped car until it has had time to get going
-    if (near && Math.abs(p.speed) < YELLOW.stopped && (this.moved.has(e) || this.race.sinceGreen > YELLOW.start)) return 'stopped';
+    // the grid at the green isn't a stopped car until it has got going
+    if (near && Math.abs(p.speed) < YELLOW.stopped && this.moved.has(e)) return 'stopped';
     if (p.wallHit > 0.35) return 'crash';
     if (spinning(p)) return 'spin';
     return null;
@@ -268,7 +269,7 @@ export class Flags {
     const race = this.race, L = race.path.length;
     if (race.sinceGreen <= 0) return;
     this.time += dt;
-    for (const e of race.entries) if (Math.abs(e.physics.speed) > YELLOW.stopped) this.moved.add(e);
+    for (const e of race.entries) if (Math.abs(e.physics.speed) > YELLOW.going) this.moved.add(e);
     for (const e of race.entries) {
       const why = this.trouble(e);
       if (!why) continue;
