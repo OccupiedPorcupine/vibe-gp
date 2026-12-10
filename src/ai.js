@@ -261,6 +261,7 @@ export const STYLES = {
   rookie: { name: 'Rookie', corner: 1.005, brake: 1.06, gap: 0.85, room: 0, pass: 1, mistakes: 0.45, snap: 0.5, tyreCare: 0.5, wobble: 2.5, late: 0.95, tyres: [0.4, 0.5, 0.1], pitWear: 0.76, endWear: 0.9 },
 };
 const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the wear in full (see tyreGrip), by the cliff
+const LEARNED_TEMP = 95; // °C: the front tyres' temperature the profiles were learned at, at least (see tyreGrip)
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced'];
@@ -1068,11 +1069,11 @@ export class AIDriver {
     let warm = tempGrip(cold, c.tOpt) / tempGrip(cold, COMPOUNDS.medium.tOpt);
     if (warm < 1) warm **= 1 + 2 * Math.min(1, Math.max(0, (c.tOpt - 10 - cold) / 25));
     // and against the profile's own tyres: it was learned (scripts/ai-learn.mjs) on warm
-    // mediums, 95-110 °C, near the window's centre. A set below that has less grip than the
+    // mediums, whose fronts run at 95 °C or more. A set below that has less grip than the
     // profile counts on, whatever the compound: out of the pits, or on a lap that doesn't
     // heat the fronts (#88: front tyres at 70-85 °C went through the Nordschleife's tight
     // corners at the plan's speed, front tyres past their peak at every pass)
-    warm *= tempGrip(cold, COMPOUNDS.medium.tOpt);
+    warm *= Math.min(1, tempGrip(cold, COMPOUNDS.medium.tOpt) / tempGrip(LEARNED_TEMP, COMPOUNDS.medium.tOpt));
     // more grip than a medium: only some of it is used (all of it made the softs runaway
     // leaders, and traffic is where the extra speed hurts)
     if (warm * c.grip > 1) warm = (1 + (warm * c.grip - 1) * SOFT_USE) / c.grip;
