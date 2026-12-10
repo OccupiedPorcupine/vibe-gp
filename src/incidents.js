@@ -374,8 +374,16 @@ export class IncidentMonitor {
       c.group.visible = vis;
       if (lod !== undefined) c.setLodLevel(lod, true); // the level it had, whatever the detail cut-offs
     }
-    // the quad, one unit in front of the main camera, covering the frame's picture area
-    fitQuad(this.quad, this.view.getBoundingClientRect(), this.camera);
+    this.fit();
+  }
+
+  /**
+   * Line the quad (one unit in front of the main camera) up with the frame's picture area.
+   * Every frame, drawn or not: with the monitor at half rate the main camera's field of view
+   * still changes in between, and a quad left a frame behind jitters.
+   */
+  fit() {
+    if (this.quad.visible) fitQuad(this.quad, this.view.getBoundingClientRect(), this.camera);
   }
 
   dispose() {

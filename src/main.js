@@ -110,7 +110,7 @@ async function start() {
   const perf = createPerf(renderer, {
     quality: () => {
       const st = quality?.status;
-      return st ? `${GRAPHICS} step ${st.level}${st.bottom ? ' (lowest)' : ''}${st.rungs.length ? `: ${st.rungs.at(-1)}` : ''}` : GRAPHICS;
+      return st ? `${GRAPHICS}${st.hz ? ` ${st.hz} Hz` : ''} step ${st.level}${st.bottom ? ' (lowest)' : ''}${st.rungs.length ? `: ${st.rungs.at(-1)}` : ''}` : GRAPHICS;
     },
   });
 
@@ -187,6 +187,13 @@ async function start() {
       undo: () => renderer.setPixelRatio(before),
     };
   };
+  // the governor's probe, run once when frames come at 30 (48, 50) fps: the lowest
+  // resolution for 2 s, to tell a GPU-bound device from a frame cap (quality.js)
+  let probeRatio = maxRatio;
+  const probe = {
+    apply: () => { probeRatio = renderer.getPixelRatio(); renderer.setPixelRatio(minRatio); },
+    undo: () => renderer.setPixelRatio(probeRatio),
+  };
   const quality = GRAPHICS === 'high' ? null : new QualityGovernor([
     // a mirror redraw is the whole scene again (135-175 draws); at half rate it's hard to see
     { name: 'mirrors at half rate', available: () => !MOBILE, apply: () => (mirrorEvery = 2), undo: () => (mirrorEvery = 1) },
@@ -201,6 +208,7 @@ async function start() {
     resolution(0.5),
     resolution(0.3),
   ], {
+    probe,
     onStep: (rung, note) => {
       if (import.meta.env.DEV) console.info(`quality: ${rung.name}`);
       if (note) timer.flash = { text: 'GRAPHICS SCALED DOWN', until: timer.time + 2 };
@@ -794,10 +802,17 @@ async function start() {
 
   renderer.setAnimationLoop(() => {
     const now = performance.now();
-    const dt = Math.min((now - last) / 1000, 0.1);
+    // the real frame time goes to the quality governor (a long hitch there reads as a pause);
+    // the game steps at most 0.1 s at a time
+    const frame = (now - last) / 1000;
+    const dt = Math.min(frame, 0.1);
     last = now;
     perf?.frame(now, !!track && !compiling && !menu.visible && !paused);
-    if (compiling || upright.matches) return; // loading behind the loading screen, or paused
+    if (compiling || upright.matches) {
+      // loading behind the loading screen, or paused (phone upright): quiet for the governor
+      quality?.update(frame, true);
+      return;
+    }
     // Settings open: Esc closes it, and the keys don't reach the menus underneath
     const inSettings = settings.open;
     if (inSettings && (input.hit('Escape') || input.hit('KeyP'))) settings.toggle(false);
@@ -959,8 +974,12 @@ async function start() {
       director.render(renderer, scene, carOf);
       sun.shadow.autoUpdate = true;
       previewDt = 0;
+    } else {
+      // a frame without a redraw (half rate) still lines the pictures up with the camera
+      if (monitor.shown) monitor.fit();
+      director.fit();
     }
-    quality?.update(dt, paused || menu.visible || compiling || document.hidden);
+    quality?.update(frame, paused || menu.visible || document.hidden);
     renderer.render(scene, camera);
     // mirrors show up next frame; skip them when the view is too far away to see them.
     // The shadow map was just drawn for this frame, so reuse it instead of redrawing per mirror.
