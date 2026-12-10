@@ -497,9 +497,14 @@ export class Flags {
         // a pass: who's ahead now passed the other
         const [by, of] = now > 0 ? [b, a] : [a, b];
         // giving back a place it owed
-        if (this.owe.settle(of, by)) {
-          this.stats.givenBack++;
-          this.onEvent?.(of, 'given', { other: by });
+        const owed = this.owe.all(of).find((o) => o.to === by);
+        if (owed) {
+          this.owe.settle(of, by);
+          // (one taken on the way into the pits was never announced: nothing to give back)
+          if (!owed.pit) {
+            this.stats.givenBack++;
+            this.onEvent?.(of, 'given', { other: by });
+          }
           continue;
         }
         // (the car that brought the yellow out, sorting itself out, isn't held to it; nor is the
