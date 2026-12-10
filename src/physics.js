@@ -31,7 +31,7 @@
 // (toe-out pulls the car, camber costs grip); damaged tyres grip less and drag.
 import { CAR_DIMS, WHEELS } from './car.js';
 import { KERB_WIDTH, PIT, SAUSAGE } from './trackPath.js';
-import { SURFACES, TYRE, COMPOUNDS, tyreForce, tempGrip, wearGrip, peakForce, rollingCoef } from './tyres.js';
+import { SURFACES, TYRE, COMPOUNDS, tyreForce, tempGrip, wearGrip, peakForce, rollingCoef, tyreWearRate } from './tyres.js';
 import { CarDamage, DAMAGE } from './damage.js';
 import { carBoxes, boxGone, GROUND } from './carShape.js';
 
@@ -432,7 +432,7 @@ export class CarPhysics {
       vcurv: 0, // the road's vertical curvature under it (1/m, + = dip)
     }));
     this.compound ??= COMPOUNDS.medium; // a reset keeps the compound, on a fresh set
-    this.wearScale ??= 1; // tyre wear rate multiplier (a race sets it from the race distance)
+    this.wearScale ??= 1; // tyre wear rate multiplier (a race sets it from the race distance; see wearRate)
     this.startFuel ??= FUEL.ref; // kg after a reset (a race sets it, and fuelScale, from its distance)
     this.fuelScale ??= 0; // fuel burn rate multiplier: 0 = none (alone)
     this.setFuel(this.startFuel);
@@ -450,6 +450,15 @@ export class CarPhysics {
     this.fuel = kg;
     this.mass = P.dryMass + kg;
     this.yawInertia = P.yawInertia + (kg - FUEL.ref) * FUEL.inertia;
+  }
+
+  /**
+   * Tread fraction a set of `compound` (the one fitted by default) wears per km of clean
+   * driving here: the track's tyre life or the compound's own rate, times wearScale. Read
+   * fresh every step, so a pit stop onto another compound changes the rate with it.
+   */
+  wearRate(compound = this.compound) {
+    return tyreWearRate(compound, this.track, this.wearScale);
   }
 
   /** A fresh set of `compound` tyres, warm from the blankets (pit stop). */
@@ -1259,7 +1268,7 @@ export class CarPhysics {
       if (w.surface.dirt > 0) w.dirt += (1 - w.dirt) * Math.min(1, w.surface.dirt * d);
       else w.dirt *= Math.exp(-d / TYRE.dirtCleanLength);
       const scrub = 1 + TYRE.wearSlide * Math.max(0, w.slide - 0.8);
-      w.wear = Math.min(1, w.wear + (d / 1000) * this.compound.wear * this.wearScale * scrub);
+      w.wear = Math.min(1, w.wear + (d / 1000) * this.wearRate() * scrub);
     }
   }
 

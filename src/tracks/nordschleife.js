@@ -18,6 +18,8 @@ export default {
   elevation, // m above sea level around the lap (real terrain, see the generated file)
   // red/white kerbs
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
+  // laps of racing to the tyre cliff per compound (tyreWearRate in src/tyres.js)
+  tyreLaps: { soft: 2.5, medium: 5, hard: 10 },
   scenery: {trees: 0.5, conifer: 0.7},
   corners: [
     { name: "RAVENOL-S", at: 18 },

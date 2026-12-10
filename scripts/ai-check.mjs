@@ -46,7 +46,8 @@ const pits = { stops: 0, laneTime: 0, wall: 0, byBox: new Map(), boxes: new Set(
 const inLane = new Map(); // entry -> race time it entered the pit lane
 const stints = new Map(race.entries.map((e) => [e, [e.physics.compound.letter]]));
 race.onPit = (e) => stints.get(e).push(`${e.physics.compound.letter}@${(e.progress / P.length).toFixed(1)}`);
-console.log(`tyre wear x${race.wearScale.toFixed(2)} for the race distance`);
+console.log(def.tyreLaps ? `tyre life from the track: ${Object.entries(def.tyreLaps).map(([c, n]) => `${c} ${n}`).join(', ')} laps to the cliff`
+  : `tyre wear x${race.wearScale.toFixed(2)} for the race distance`);
 const dt = 1 / 120;
 let hold = 3.6;
 const tSim = performance.now();
