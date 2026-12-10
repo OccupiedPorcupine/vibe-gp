@@ -541,6 +541,7 @@ export class AIDriver {
     else if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08));
     // places taken under yellow: let those cars back past (slow while one's close behind)
     if (flags) for (const owed of flags.debtsOf(this.entry)) {
+      if (owed.pit) continue; // (taken on the way into the pits: see Flags.watchPasses)
       const d = lapDelta(owed.to.physics.trackS, s, L);
       if (d < 0 && d > -80) vt = Math.min(vt, Math.max(4, owed.to.physics.speed - 4));
     }

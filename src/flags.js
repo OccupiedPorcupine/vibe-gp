@@ -311,7 +311,16 @@ export class Flags {
       const why = to.finished ? null : this.trouble(to);
       const lapsed = e.retired || to.retired || first || (to.isSC && !race.sc) || (!to.finished && (tp.onPitLane || tp.ghost || to.still > 1 || (!!why && why !== 'stopped')));
       if (lapsed) this.owe.settle(e, to);
-      else if (!e.finished && this.time > o.until && this.time < o.until + YELLOW.grace && this.givingBack(e, o, L)) continue;
+      else if (o.pit) {
+        // taken on the way into the pit lane: gone in, it lapses; still heading in, it waits;
+        // the stop called off, it's a debt like any other from now
+        if (e.physics.onPitLane) this.owe.settle(e, to);
+        else if (!e.driver?.pitBound?.()) {
+          o.pit = false;
+          o.until = this.time + YELLOW.giveBack;
+          this.onEvent?.(e, 'owe', { other: to, seconds: YELLOW.giveBack, sc: o.sc });
+        }
+      } else if (!e.finished && this.time > o.until && this.time < o.until + YELLOW.grace && this.givingBack(e, o, L)) continue;
       else if (this.time > o.until || e.finished) {
         this.owe.settle(e, to);
         this.stats.overtakes++;
@@ -434,7 +443,7 @@ export class Flags {
   owedAhead(e, range = YELLOW.retake) {
     const L = this.race.path.length, s = e.physics.trackS;
     for (const [by, l] of this.owe.map) {
-      if (!l.some((d) => d.to === e)) continue;
+      if (!l.some((d) => d.to === e && !d.pit)) continue;
       const d = lapDelta(by.physics.trackS, s, L);
       if (d > 0 && d < range) return true;
     }
@@ -495,11 +504,14 @@ export class Flags {
         }
         // (the car that brought the yellow out, sorting itself out, isn't held to it; nor is the
         // safety car itself, joining the track or with lapped cars about)
-        // A car on its way into the pit lane (really heading in: AIDriver.pitBound) isn't racing for the place
-        if (by.isSC || by.driver?.pitBound?.() || !this.restricted(by.physics.trackS) || this.passable(of) || this.causing(by) || this.owesTo(by, of)) continue;
+        if (by.isSC || !this.restricted(by.physics.trackS) || this.passable(of) || this.causing(by) || this.owesTo(by, of)) continue;
         this.stats.passes++;
-        this.owe.set(by, { to: of, until: this.time + YELLOW.giveBack, sc: this.underSC });
-        this.onEvent?.(by, 'owe', { other: of, seconds: YELLOW.giveBack, sc: this.underSC });
+        // A car on its way into the pit lane (really heading in: AIDriver.pitBound) isn't racing
+        // for the place: the debt waits (pit) and lapses as it turns in, or stands from the
+        // moment the stop is called off
+        const pit = !!by.driver?.pitBound?.();
+        this.owe.set(by, { to: of, until: this.time + YELLOW.giveBack, sc: this.underSC, pit });
+        if (!pit) this.onEvent?.(by, 'owe', { other: of, seconds: YELLOW.giveBack, sc: this.underSC });
       }
     }
   }
