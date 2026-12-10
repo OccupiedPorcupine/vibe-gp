@@ -27,7 +27,9 @@ const { formatTime } = await import('../src/race.js');
 const { AI_PACE } = await import('../src/tracks/aipace.js');
 
 const OFF = new Set(['grass', 'gravel', 'runoff']);
-const LEARN_PACE = 1.02; // the quickest AI (Expert) races at <= 0.98 of the learned profile
+// LEARN_PACE=0.97 learns a profile that much slower, for a track that races worse than its lone lap
+// suggests. The quickest AI (Expert) races at <= 0.98 of the learned profile.
+const LEARN_PACE = +(process.env.LEARN_PACE ?? 1.02);
 const dt = 1 / 120;
 
 /**
