@@ -370,8 +370,12 @@ export class Car {
   /** Pick the AI car's level of detail for a camera `dist` metres away. */
   setLod(dist) {
     const near = dist / lodScale;
-    const level = near < LOD_NEAR ? 0 : near < LOD_MID ? 1 : dist < LOD_FAR ? 2 : 3;
-    if (level === this.lodLevel) return;
+    this.setLodLevel(near < LOD_NEAR ? 0 : near < LOD_MID ? 1 : dist < LOD_FAR ? 2 : 3);
+  }
+
+  /** Set the level of detail directly (0 full ... 3 not drawn); force: apply even if unchanged. */
+  setLodLevel(level, force = false) {
+    if (level === this.lodLevel && !force) return;
     this.lodLevel = level;
     for (const { o, upTo } of this.lodMeshes) {
       if (level <= upTo) o.layers.enable(0);

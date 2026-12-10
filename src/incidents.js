@@ -372,10 +372,7 @@ export class IncidentMonitor {
       c.wheels[0].steer.rotation.y = s0;
       c.wheels[1].steer.rotation.y = s1;
       c.group.visible = vis;
-      if (lod !== undefined) {
-        c.lodLevel = -1; // force setLod to apply
-        c.setLod([30, 100, 600, 5000][lod]);
-      }
+      if (lod !== undefined) c.setLodLevel(lod, true); // the level it had, whatever the detail cut-offs
     }
     // the quad, one unit in front of the main camera, covering the frame's picture area
     fitQuad(this.quad, this.view.getBoundingClientRect(), this.camera);
