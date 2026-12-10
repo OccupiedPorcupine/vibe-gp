@@ -110,7 +110,7 @@ async function start() {
   const perf = createPerf(renderer, {
     quality: () => {
       const st = quality?.status;
-      return st ? `${GRAPHICS} step ${st.level}${st.bottom ? ' (lowest)' : ''}${st.rungs.length ? `: ${st.rungs.at(-1)}` : ''}` : GRAPHICS;
+      return st ? `${GRAPHICS}${st.hz ? ` ${st.hz} Hz` : ''} step ${st.level}${st.bottom ? ' (lowest)' : ''}${st.rungs.length ? `: ${st.rungs.at(-1)}` : ''}` : GRAPHICS;
     },
   });
 
@@ -794,10 +794,17 @@ async function start() {
 
   renderer.setAnimationLoop(() => {
     const now = performance.now();
-    const dt = Math.min((now - last) / 1000, 0.1);
+    // the real frame time goes to the quality governor (a long hitch there reads as a pause);
+    // the game steps at most 0.1 s at a time
+    const frame = (now - last) / 1000;
+    const dt = Math.min(frame, 0.1);
     last = now;
     perf?.frame(now, !!track && !compiling && !menu.visible && !paused);
-    if (compiling || upright.matches) return; // loading behind the loading screen, or paused
+    if (compiling || upright.matches) {
+      // loading behind the loading screen, or paused (phone upright): quiet for the governor
+      quality?.update(frame, true);
+      return;
+    }
     // Settings open: Esc closes it, and the keys don't reach the menus underneath
     const inSettings = settings.open;
     if (inSettings && (input.hit('Escape') || input.hit('KeyP'))) settings.toggle(false);
@@ -960,7 +967,7 @@ async function start() {
       sun.shadow.autoUpdate = true;
       previewDt = 0;
     }
-    quality?.update(dt, paused || menu.visible || compiling || document.hidden);
+    quality?.update(frame, paused || menu.visible || document.hidden);
     renderer.render(scene, camera);
     // mirrors show up next frame; skip them when the view is too far away to see them.
     // The shadow map was just drawn for this frame, so reuse it instead of redrawing per mirror.
