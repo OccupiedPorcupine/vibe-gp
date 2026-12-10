@@ -57,7 +57,7 @@ export const YELLOW = {
   hold: 4, // s the flag stays out after the trouble there has gone
   reach: 6, // m past the asphalt edge a stopped car still brings out a yellow
   stopped: 3, // m/s: slower than this, a car on the track counts as stopped ...
-  stillFor: 1, // ... once it has been for this long (s), and isn't just queuing: a car within
+  stillFor: 0.5, // ... once it has been for this long (s), and isn't just queuing: a car within
   queue: 15, // this many m ahead of it, in its way, and slow too (under queueV m/s) means
   queueV: 10, // traffic (the first lap's jam at La Source), not trouble
   slow: 0.8, // share of the AI line's speed a car may carry in a yellow
