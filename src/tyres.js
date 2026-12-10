@@ -224,7 +224,10 @@ export const COMPOUND_LIST = [COMPOUNDS.soft, COMPOUNDS.medium, COMPOUNDS.hard];
  */
 export function tyreWearRate(compound, track, scale = 1) {
   const laps = track?.def?.tyreLaps?.[compound.id];
-  const base = laps ? TYRE.cliff[0] / (TYRE.racingScrub * laps * (track.length / 1000)) : compound.wear;
+  // a lap's wear against the clean rate there: the track's own (def.tyreScrub, measured) if
+  // it sets one, as how hard a lap works the tyres varies from track to track
+  const scrub = track?.def?.tyreScrub ?? TYRE.racingScrub;
+  const base = laps ? TYRE.cliff[0] / (scrub * laps * (track.length / 1000)) : compound.wear;
   return base * scale;
 }
 

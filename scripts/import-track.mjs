@@ -483,6 +483,7 @@ export default {
 ${c.night ? `  night: true, // ${c.night}
 ` : ''}${c.tyreLaps ? `  // laps of racing to the tyre cliff per compound (tyreWearRate in src/tyres.js)
   tyreLaps: ${JSON.stringify(c.tyreLaps).replace(/"(\w+)":/g, '$1: ').replace(/,/g, ', ').replace(/\{/, '{ ').replace(/\}$/, ' }')},
+` : ''}${c.tyreScrub ? `  tyreScrub: ${c.tyreScrub}, // a racing lap's tyre wear here against the clean-driving rate (measured)
 ` : ''}  scenery: ${JSON.stringify(c.scenery ?? {}).replace(/"(\w+)":/g, '$1: ').replace(/,/g, ', ').replace(/"/g, "'")},
   corners: [
 ${corners.map((k) => `    { name: ${JSON.stringify(k.name)}, at: ${k.at} },`).join('\n')}
