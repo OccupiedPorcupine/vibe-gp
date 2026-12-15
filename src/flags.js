@@ -98,6 +98,8 @@ export const SC = {
   catchUp: 0.9, // the most the field may carry behind it, catching up: share of the line's speed
   ahead: 150, // m ahead of the leader where it joins the track (clear of other cars)
   minOut: 20, // s out at least
+  relaxFrom: 35, // s: from here it waits for fewer of the cars to close up, ...
+  outMax: 50, // s: by now it waits for no one (queueFormed: the share of the cars it waits for falls to it)
   clear: 3, // s with nothing stopped on the track before it comes in
   queue: 60, // m: the queue has formed when the cars running are this close to the one in front ...
   queueGap: 2, // ... or this many seconds behind it at their speed (a queue stretches at speed) ...
@@ -116,6 +118,16 @@ export const retakeTo = (gap, v) => gap < Math.max(YELLOW.retake, YELLOW.retakeG
 
 /** Is a car gap m behind the one in front, going v m/s, in the queue behind the safety car? */
 export const queuedTo = (gap, v) => gap < Math.max(SC.queue, SC.queueGap * v);
+
+/** Has the queue formed, t s into the safety car period: the first car close behind it and close
+ *  of the n running cars (SC.queued of them, or with few left all but one) in the chain? A car
+ *  that was stopped or in the pits is far behind and can take a minute to catch up: the
+ *  longer it's out, the fewer the safety car waits for, down to the first car alone, and at SC.outMax s to none (it just has to have been out that long). */
+export const queueFormed = (first, close, n, t) => {
+  const f = Math.min(1, Math.max(0, (t - SC.relaxFrom) / (SC.outMax - SC.relaxFrom)));
+  const need = Math.min(SC.queued * n, n - 1);
+  return n > 0 && (f >= 1 || (!!first && close >= Math.max(1, need - f * (need - 1))));
+};
 
 const lapDelta = (s1, s0, L) => {
   let d = s1 - s0;
@@ -394,7 +406,7 @@ export class Flags {
       .map((e) => ({ d: lapDelta(s0, e.physics.trackS, L), v: e.physics.speed })).sort((a, b) => a.d - b.d);
     let close = 0;
     d.forEach((x, i) => (close += queuedTo(x.d - (i ? d[i - 1].d : 0), x.v) ? 1 : 0));
-    return d.length > 0 && close >= SC.queued * d.length;
+    return queueFormed(d.length > 0 && queuedTo(d[0].d, d[0].v), close, d.length, this.sc.t);
   }
 
   /** The safety car's phases (see SC). */

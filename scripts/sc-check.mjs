@@ -2,7 +2,7 @@
 // retired, so the marshals don't take it), the safety car comes out, the field queues behind
 // it, and once the car gets going again the safety car comes in and racing resumes.
 //
-//   node scripts/sc-check.mjs [trackId] [seed] [stopAt s] [stopFor s]
+//   node scripts/sc-check.mjs [trackId] [seed] [stopAt s] [stopFor s]   (OPP=n: n opponents, default 10)
 //
 // Checks: it deploys; the field queues up behind it (the leader close behind it, and the
 // running cars in a chain); no overtake under it stands (passes of cars still racing, the
@@ -17,14 +17,14 @@ const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
 const { Race, AIDriver, teamPace, raceLaps } = await import('../src/ai.js');
-const { SC, YELLOW, queuedTo } = await import('../src/flags.js');
+const { SC, YELLOW, queuedTo, queueFormed } = await import('../src/flags.js');
 
 const id = process.argv[2] || 'monaco', seed = +(process.argv[3] ?? 1);
 const stopAt = +(process.argv[4] ?? 70), stopFor = +(process.argv[5] ?? 30);
 const P = new TrackPath(TRACKS.find((t) => t.id === id));
 const player = new CarPhysics(P, P.gridPose(0));
 // 5 laps, or about 25 km on a long lap (the Nordschleife: 1), as the game sets it
-const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: 10, laps: raceLaps(5, P.length), seed });
+const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: +(process.env.OPP ?? 10), laps: raceLaps(5, P.length), seed });
 player.reset(race.playerGrid());
 race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1), seed: 99 });
 race.player.driver.race = race;
@@ -99,7 +99,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   // the car that stops: the one running fifth at stopAt, braked to a standstill on the line
   if (!stopper && race.sinceGreen > stopAt) {
     // (one on the asphalt: a car off in a run-off isn't the scenario)
-    stopper = race.order.filter((e) => !e.isPlayer && !e.retired && !e.physics.onPitLane && Math.abs(e.physics.lateral) < P.hwNear(e.physics.trackIndex))[4];
+    stopper = race.order.filter((e) => !e.isPlayer && !e.retired && !e.physics.onPitLane && Math.abs(e.physics.lateral) < P.hwNear(e.physics.trackIndex)).filter((e, i, a) => i === Math.min(4, a.length - 1))[0];
     stopUntil = race.sinceGreen + stopFor;
     const drive = stopper.driver.drive.bind(stopper.driver);
     // (braking, it keeps to the line across the road it was on, steered as the AI steers, pure
@@ -134,7 +134,7 @@ const a = kept(orderOut ?? []), b = kept(orderGreen).filter((n) => a.includes(n)
 const checks = [
   ['deploys', at.sc !== undefined, at.sc !== undefined ? `out at ${at.sc.toFixed(1)} s (${(at.sc - stopAt).toFixed(1)} s after the stop; trigger ${SC.after} s)` : 'never'],
   ['comes in', at.scIn !== undefined, at.scIn !== undefined ? `in at ${at.scIn.toFixed(1)} s, pulled off at ${at.restart?.toFixed(1)} s` : 'never'],
-  ['queue formed', !!queue && queue[0]?.close && queue.filter((q) => q.close).length >= 0.7 * queue.length, queue ? `leader ${queue[0]?.gap.toFixed(0)} m behind it; ${queue.filter((q) => q.close).length} of ${queue.length} within ${SC.queue} m or ${SC.queueGap} s of the car ahead` : '-'],
+  ['queue formed', !!queue && queueFormed(queue[0]?.close, queue.filter((q) => q.close).length, queue.length, at.scIn - at.sc), queue ? `leader ${queue[0]?.gap.toFixed(0)} m behind it; ${queue.filter((q) => q.close).length} of ${queue.length} within ${SC.queue} m or ${SC.queueGap} s of the car ahead` : '-'],
   // a pass given back at once is allowed (cars side by side in a corner as the field bunches)
   ['no overtakes kept under it', after.penalties === penalties0 && after.owing === 0, `${after.passes - passes0} passes, ${after.givenBack} given back, ${after.penalties - penalties0} penalties during it`],
   ['order kept', a.join() === b.join(), `out${allowed ? ` (with the ${allowed} pass${allowed > 1 ? "es" : ""} allowed under it)` : ''}: ${a.join(' ')}\n      green: ${b.join(' ')}`],
