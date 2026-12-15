@@ -23,12 +23,28 @@
 // (split into the car's forward and sideways directions; the kerbs' tilt pushes nothing),
 // and each axle feels the road's vertical curvature under it: a dip like Eau Rouge
 // compresses the car (v²·κ extra), a crest unloads it, the front axle first.
-// Damage (damage.js): wall impacts can hurt every part of the car. A bent or missing
-// front wing half costs that side's front downforce (understeer, and a pull to one side);
-// a broken rear wing costs rear downforce (oversteer) but also drag; a damaged floor
-// costs downforce on both axles; crushed sidepods add drag and overheat the engine; a
-// hurt power unit / gearbox loses power; bent suspension knocks a wheel out of line
-// (toe-out pulls the car, camber costs grip); damaged tyres grip less and drag.
+// Collisions: the car is a handful of part boxes (carShape.js), each a plan-view rectangle
+// with a height range, pitched and rolled with the body.
+//  - Walls (collideWalls, every step): every box still on the car, swept from where it
+//    was a step ago so a fast car can't skip through, against the track's walls (up to
+//    three passes). The deepest contact pushes the car out and bounces it at the contact
+//    point (wallImpact: WALL's bounce, spin, friction along the wall), so a wing corner
+//    clipping a wall turns the car and a square hit doesn't.
+//  - Other cars: collideCars in ai.js, the same boxes against each other's.
+//  - Launches: a front tyre riding up another car's rear tyre throws the car up (launch());
+//    in the air (AIR, below) only gravity, drag and the airflow act on it, and it comes down
+//    on its ground points (GROUND), the landing hurting what takes it (CarDamage.landing).
+// Damage (damage.js): wall impacts, other cars, debris and landings can hurt every part of
+// the car. A bent or missing front wing half costs that side's front downforce
+// (understeer, and a pull to one side); a broken rear wing costs rear downforce
+// (oversteer) but also drag; a damaged floor costs downforce on both axles; crushed
+// sidepods add drag and overheat the engine; a hurt power unit / gearbox loses power;
+// bent suspension knocks a wheel out of line (toe-out pulls the car, camber costs grip).
+// Tyres: a damaged tyre grips less and drags; a punctured one loses its air (slowly or in
+// seconds), and flat it grips half as well and drags its rim (DAMAGE.flatGripLoss,
+// flatCrr); a wheel locked under braking at speed wears a flat spot into the tread (grip
+// lost until new tyres); a wheel torn off leaves no tyre force at that corner, the hub
+// scraping the road and the corner sitting lower (wheelOffCrr, wheelOffDrop).
 import { CAR_DIMS, WHEELS } from './car.js';
 import { KERB_WIDTH, PIT, SAUSAGE } from './trackPath.js';
 import { SURFACES, TYRE, COMPOUNDS, tyreForce, tempGrip, wearGrip, peakForce, rollingCoef, tyreWearRate, tyreWork } from './tyres.js';

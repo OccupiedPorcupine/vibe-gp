@@ -1,5 +1,5 @@
 // Collision damage for the whole car. Every part that can break has a damage level from
-// 0 (intact) to 1 (destroyed / broken off):
+// 0 (intact) to 1 (destroyed / broken off), and each tyre its air, flat spots and wheel:
 //   wing[2]        front wing halves (left, right): front downforce. Break off at wingBreak.
 //   rearWing       rear wing: rear downforce and drag. Breaks off at rearWingBreak.
 //   floor[2]       floor edges (left, right): downforce from the floor (both axles).
@@ -7,25 +7,36 @@
 //   mirror[2]      mirrors: break off, taking that mirror's view with them.
 //   suspension[4]  per corner (FL, FR, RL, RR): a bent arm knocks the wheel out of line
 //                  (toe and camber), costing grip and pulling the car to one side.
-//   tyre[4]        per corner: cut or flat-spotted, grips less and drags.
+//   tyre[4]        per corner: cut or bruised, grips less and drags. A hard enough hit on
+//                  it, or a cut from debris on the track, punctures it: air[4] (share left)
+//                  leaks away at leak[4] per second, slowly or in seconds by how hard
+//                  (puncture()), and a damaged tyre that held can still fail later
+//                  (scheduleFailure: a slow leak, sooner the worse it is). Flat, it grips
+//                  half as well and drags its rim.
+//   spot[4]        flat spots, worn in by a wheel locked under braking at speed (physics.js).
+//   wheelOff[4]    a very hard hit square on a wheel tears it off, and its suspension with
+//                  it: the car is wrecked.
 //   engine         power unit and gearbox (rear-end hits, and heavy hits anywhere): power.
-// The monocoque and halo are the survival cell: they never break.
+// The monocoque and halo are the survival cell: they never break. A car with broken
+// suspension (or a lost wheel) or a dead engine is wrecked: undrivable.
 //
-// Damage comes from wall impacts (physics.js, impact()), from other cars (ai.js,
-// hitPart(): only the parts whose collision boxes touched), from running into debris
-// lying on the track (debris.js, hitPart() on the part that reached it first) and from
-// landings (landing()). Each part is described by its outermost
-// points on the car. The wall touches the car at whichever point sticks out furthest
-// towards it, and the hit then crushes into the car to a depth that grows with the
-// speed into the wall: every part with a point inside that depth is hit, harder the
+// Damage comes from wall impacts (physics.js wallImpact, impact() here), from other cars
+// (ai.js collideCars: hitPart() on only the parts whose collision boxes in carShape.js
+// touched, by the closing speed at each), from running into debris lying on the track
+// (debris.js, hitPart() on the part that reached it first, a cut on a tyre) and from
+// landings after a launch (landing(), on the ground point that came down). For a wall
+// hit, each part is described by its outermost points on the car. The wall touches the
+// car at whichever point sticks out furthest towards it, and the hit then crushes into
+// the car to a depth that grows with the speed into the wall: every part with a point inside that depth is hit, harder the
 // nearer it is to the first contact. So a head-on hit breaks the front wing, a harder one
 // reaches the front tyres; a side swipe catches the wing endplate, both tyres on that
 // side and the floor edge, and only a heavy one crushes the sidepod and takes a mirror;
-// reversing into a wall breaks the rear wing and then the gearbox.
+// reversing into a wall breaks the rear wing and then the gearbox; a hard hit square on
+// a wheel (wheelOffHit) tears it off.
 //
-// In the pits: new tyres (every stop) clear tyre damage, and a wing change (key F) fits a
-// new front wing. Nothing else can be fixed in a stop; a reset (R) gives a fresh car, and
-// switching damage off (B) repairs everything.
+// In the pits: new tyres (every stop) clear tyre damage, punctures and flat spots, and a
+// wing change (key F) fits a new front wing. Nothing else can be fixed in a stop; a reset
+// (R) gives a fresh car, and switching damage off (B) repairs everything.
 
 export const DAMAGE = {
   minSpeed: 3, // m/s into the wall before anything breaks (a gentle scrape is free)
@@ -59,7 +70,7 @@ export const DAMAGE = {
   // a puncture: a cut or a hard hit on a tyre starts it losing air (CarDamage.puncture), at a rate
   // from slow to fast by how hard; the tyre then costs grip and drags like a damaged one, more so
   punctureHit: 0.45, // a single hit on a tyre this hard (as hitPart's amount) lets the air out
-  cutHit: 0.06, // ... a cut (debris, a front wing's endplate) this hard
+  cutHit: 0.06, // ... a cut (debris on the track: debris.js) this hard
   punctureFull: 0.5, // the hit past punctureHit that makes the fastest leak
   leakSlow: 1 / 120, // share of the air lost per second: a slow puncture (flat in two minutes) ...
   leakFast: 1 / 5, // ... to a fast one (five seconds)
