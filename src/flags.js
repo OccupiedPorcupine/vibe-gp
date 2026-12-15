@@ -25,7 +25,7 @@
 //
 // The safety car (SC, if the setting is on): when the track is blocked, by a car stopped on
 // it for SC.after s (one the marshals don't take: still trying to get going, or a wreck
-// waiting for its driver) or SC.pile cars stopped at once, it joins the track ahead of the
+// waiting for its driver; not one that never got off the grid) or SC.pile cars stopped at once, it joins the track ahead of the
 // leader and leads the field round at SC.pace of what it can do (it's a road car: see
 // src/safetyCar.js). The whole circuit is
 // then under the yellow rules: no overtaking (it included), and no more than SC.catchUp of
@@ -362,7 +362,8 @@ export class Flags {
 
   /**
    * Cars stopped on the track: { long } one stopped SC.after s, { pile } SC.pile of them
-   * stopped SC.pileFor s, { any } any stopped (or being lifted away) at all.
+   * stopped SC.pileFor s, { any } any stopped (or being lifted away) at all. A car that has
+   * never got going (sitting on the grid) isn't one.
    */
   blockage() {
     const P = this.race.path;
@@ -375,6 +376,8 @@ export class Flags {
         continue;
       }
       if (Math.abs(p.lateral) > P.hw + SC.onTrack) continue;
+      // (nor a car that has never got going: still on the grid, as for the yellow, YELLOW.going)
+      if (!this.moved.has(e)) continue;
       const still = e.still ?? 0;
       if (still > SC.abandon) continue; // given up on (SC.abandon)
       if (still > 1) any = true;
