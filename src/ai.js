@@ -542,10 +542,12 @@ export class AIDriver {
     const flags = this.race?.flags;
     const yellow = !!flags && flags.restricted(s);
     if (this.race?.sc && field === this.race.entries) field = this.race.scField;
-    // (taking back a place owed: no cap, and at YELLOW.retakePace of the line at least, to
-    // catch the car that's letting us by and get past it)
-    if (flags?.owedAhead(this.entry)) vt *= Math.max(1, YELLOW.retakePace / (this.pace + this.wobble));
-    else if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08));
+    // (taking back a place owed: at the line's full speed at least, and in a yellow up to
+    // YELLOW.retakePace of it, a margin over the flag's cap, to catch the car that's letting
+    // us by and get past it)
+    const retaking = !!flags?.owedAhead(this.entry);
+    if (retaking) vt *= Math.max(1, 1 / (this.pace + this.wobble));
+    if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08, retaking));
     // places taken under yellow: let those cars back past (slow while one's close behind, and
     // off the line, below, so it can keep to the line and go by)
     let givingTo = null;
