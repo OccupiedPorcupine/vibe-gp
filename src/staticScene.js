@@ -52,10 +52,17 @@ function flipWinding(geo) {
   }
 }
 
+/** Is o drawn: it and every group above it up to root (not root itself) visible? */
+function shown(o, root) {
+  for (let p = o; p && p !== root; p = p.parent) if (!p.visible) return false;
+  return true;
+}
+
 /**
- * Merge root's static meshes per material and tile. Meshes marked `userData.dynamic` and
- * anything that isn't a plain single-material mesh stay as they are. Returns
- * { before, after } mesh counts.
+ * Merge root's static meshes per material and tile. Meshes marked `userData.dynamic`,
+ * anything that isn't a plain single-material mesh, and anything hidden (itself or in a
+ * hidden group: merged in, it would show, and couldn't be shown again on its own) stay as
+ * they are. Returns { before, after } mesh counts.
  */
 export function mergeStatic(root, { tile = TILE } = {}) {
   root.updateMatrixWorld(true);
@@ -67,13 +74,13 @@ export function mergeStatic(root, { tile = TILE } = {}) {
   root.traverse((o) => {
     if (!o.isMesh) return;
     users.set(o.geometry, (users.get(o.geometry) ?? 0) + 1);
-    if (!mergeable(o)) return;
+    if (!mergeable(o) || !shown(o, root)) return;
     before++;
     const geo = o.geometry;
     if (!geo.boundingBox) geo.computeBoundingBox();
     box.copy(geo.boundingBox).applyMatrix4(o.matrixWorld).getCenter(centre);
     const key = [
-      o.material.uuid, o.castShadow, o.receiveShadow, o.renderOrder, o.layers.mask, o.visible, o.frustumCulled,
+      o.material.uuid, o.castShadow, o.receiveShadow, o.renderOrder, o.layers.mask, o.frustumCulled,
       // tiles centred on the origin, which is the start line: the grid, pits and main stands
       // stay in one tile rather than at the corner of four
       layoutKey(geo), Math.floor(centre.x / tile + 0.5), Math.floor(centre.z / tile + 0.5),

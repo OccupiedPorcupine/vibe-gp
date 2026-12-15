@@ -404,7 +404,7 @@ export class Car {
     for (const [k, v] of Object.entries(this)) if (k !== 'group' && k !== 'body' && k !== 'debris') walk(v, 0);
     const byMat = new Map();
     for (const m of [...this.body.children]) {
-      if (!m.isMesh || keep.has(m)) continue;
+      if (!m.isMesh || keep.has(m) || !m.visible) continue; // (hidden: merged in, it would show)
       const g = m.geometry;
       if (!g.index || Object.keys(g.attributes).sort().join() !== 'normal,position,uv') continue;
       m.updateMatrix();
