@@ -283,7 +283,22 @@ export class Flags {
     if (e.isSC) return false;
     const p = e.physics;
     if (by && this.owesTo(e, by)) return true;
-    return e.retired || e.finished || p.onPitLane || p.ghost || !!this.trouble(e) || this.causing(e) || p.speed < 0.5 * this.race.line.vAt(p.trackS);
+    return e.retired || e.finished || p.onPitLane || p.ghost || !!this.trouble(e) || this.causing(e) || (p.speed < 0.5 * this.race.line.vAt(p.trackS) && !this.inSCQueue(e));
+  }
+
+  /**
+   * Under the safety car, is e (on the track) slow because the queue is, not crawling: close
+   * behind it or another running car (queuedTo)? The safety car, a road car, brakes for a
+   * corner far earlier than the line does, and the cars behind it with it.
+   */
+  inSCQueue(e) {
+    const race = this.race, p = e.physics, L = race.path.length;
+    if (!this.underSC || Math.abs(p.lateral) > race.path.hw) return false;
+    return [race.sc, ...race.entries].some((o) => {
+      if (!o || o === e || o.retired || o.finished || o.physics.onPitLane || o.physics.ghost) return false;
+      const d = lapDelta(o.physics.trackS, p.trackS, L);
+      return d > 0 && queuedTo(d, p.speed);
+    });
   }
 
   /** Once per race step, after the cars have moved. */
