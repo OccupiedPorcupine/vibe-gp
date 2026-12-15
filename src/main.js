@@ -702,9 +702,13 @@ async function start() {
   function resetCar() {
     monitor.reset();
     watch(null);
-    // a different team, field size, length or difficulty needs a new field
+    // a different team, field size, length or difficulty needs a new field; the same one is
+    // dealt afresh (styles, tyres, reactions: a new race, not the last start again)
     if ((race?.key ?? null) !== (raceOptions().opponents > 0 ? raceKey(raceOptions()) : null)) buildRace();
-    else race?.reset();
+    else if (race) {
+      race.deal();
+      race.reset();
+    }
     for (const e of race?.ai ?? []) e.car.clearDebris();
     physics.reset(playerGrid());
     applySettings(); // reset() puts the aids back to their defaults
