@@ -443,6 +443,9 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 /* collision damage: a red bar along the bottom of the tyre, as long as the damage */
 .tyre::after { content: ''; position: absolute; left: 0; bottom: 0; height: 4px; width: var(--dmg, 0%); background: #ff2a2a; }
 .tyre.damaged { outline: 2px dashed #ff2a2a; outline-offset: 1px; }
+.tyre.flat { outline: 2px solid #ffb000; outline-offset: 1px; animation: tyre-flat 0.8s steps(2) infinite; } /* a puncture: the pressure left, in % */
+.tyre.off { outline: 2px solid #ff2a2a; outline-offset: 1px; background: #300 !important; color: #ff6a6a; } /* the wheel is gone */
+@keyframes tyre-flat { 50% { outline-color: transparent; } }
 .tyre-grid { position: relative; padding-top: 9px; }
 /* front wing condition, one bar per half, over the front tyres */
 .wing-ind { position: absolute; top: 0; left: 0; right: 0; height: 5px; display: grid; grid-template-columns: 1fr 1fr; gap: 3px; }

@@ -61,11 +61,21 @@ console.log(def.tyreLaps ? `tyre life from the track: ${Object.entries(def.tyreL
   : `tyre wear x${race.wearScale.toFixed(2)} for the race distance`);
 const dt = 1 / 120;
 let hold = 3.6;
+const tyreDamage = { punctures: 0, wheels: 0 };
 const tSim = performance.now();
 let frames = 0;
 while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length && race.time < Math.max(60 * 20, (laps * P.length) / 25)) { // 20 min, or 25 m/s on average on a long lap
   const holding = hold > 0;
   hold -= dt;
+  // tyre damage (#108): count each puncture and lost wheel as it happens (events are cleared on a reset)
+  for (const e of race.entries) {
+    const ev = e.physics.damage.events;
+    if (ev.length < (e._ev ?? 0)) e._ev = 0;
+    for (; (e._ev ??= 0) < ev.length; e._ev++) {
+      if (ev[e._ev].part === 'puncture') tyreDamage.punctures++;
+      else if (ev[e._ev].part === 'wheel') tyreDamage.wheels++;
+    }
+  }
   const ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
   player.step(holding ? { ...ctl, hold: true } : ctl, dt);
   race.stepAI(holding, dt, { resets: !process.env.NORESETS, safetyCar: process.env.SC !== '0' });
@@ -116,6 +126,7 @@ for (const s of stats.values()) if (s.pinRun > 1) s.pinnedTime += s.pinRun;
   const all = [...stats.values()], sum = (k) => all.reduce((a, s) => a + s[k], 0);
   console.log(`wall contact: ${sum('touch')} frames touching (${sum('wall')} with wallHit > 0.05); pinned ${sum('pinned')} times, ${sum('pinnedTime').toFixed(1)} s (over 1 s touching below 2 m/s)`);
 }
+console.log(`tyre damage: ${tyreDamage.punctures} punctures, ${tyreDamage.wheels} wheels lost`);
 console.log(`car-to-car contacts: ${CONTACTS.touches} (hard, > 5 m/s: ${CONTACTS.hard}), launches: ${CONTACTS.launches}`);
 if (CONTACTS.parts.size) console.log(`  by parts: ${[...CONTACTS.parts].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);
 {

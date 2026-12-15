@@ -184,5 +184,5 @@ function hitBy(p, car, dt) {
   const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw);
   const ox = hit.px - car.position.x, oz = hit.pz - car.position.z;
   const x = ox * sin + oz * cos, y = ox * cos - oz * sin;
-  car.damage.hitPart(def.part, def.i ?? (y >= 0 ? 0 : 1), amount, x);
+  car.damage.hitPart(def.part, def.i ?? (y >= 0 ? 0 : 1), amount, x, true); // a piece cuts rather than batters
 }

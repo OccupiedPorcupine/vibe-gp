@@ -54,7 +54,16 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
     stopUntil = race.sinceGreen + stopFor;
     Object.assign(stats0, flags.stats);
     const drive = stopper.driver.drive.bind(stopper.driver);
-    stopper.driver.drive = (...a) => (race.sinceGreen < stopUntil ? { steer: 0, throttle: 0, brake: 1, parked: true } : drive(...a));
+    // (braking, it keeps to the line across the road it was on, steered as the AI steers, pure
+    // pursuit: braking straight on through a bend can take it off into the run-off, where it's
+    // no blockage at all. Not the AI's own drive: that would give up on it, stuck, and retire it)
+    const lat = stopper.physics.lateral;
+    const keep = (p) => {
+      const t = P.poseAt(p.trackS + 7 + Math.max(0, p.speed) * 0.28, lat);
+      const aim = Math.atan2(t.x - p.position.x, t.z - p.position.z);
+      return Math.max(-1, Math.min(1, Math.atan2(Math.sin(aim - p.yaw), Math.cos(aim - p.yaw)) * 3.5));
+    };
+    stopper.driver.drive = (...a) => (race.sinceGreen < stopUntil ? { steer: keep(stopper.physics), throttle: 0, brake: 1, parked: true } : drive(...a));
     log.push(`${race.sinceGreen.toFixed(1)} s  ${name(stopper)} stops at s=${stopper.physics.trackS.toFixed(0)} m, lateral ${stopper.physics.lateral.toFixed(1)} m, for ${stopFor} s`);
   }
   const ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);

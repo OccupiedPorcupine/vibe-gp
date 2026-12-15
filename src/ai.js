@@ -542,6 +542,7 @@ export class AIDriver {
     if (m?.kind === 'wide' && into < m.apex) vt = Math.max(vt, this.line.vAt(s + 3 + v * 0.08) * m.boost);
     // the car's own damage: no point charging at the limit with half a front wing
     vt *= 1 - 0.12 * Math.min(1, car.damage.wing[0] + car.damage.wing[1]);
+    vt *= 1 - 0.2 * Math.max(0, ...car.damage.air.map((a) => 1 - a)); // nursing a flat tyre round to the pits
     // a yellow here or just ahead, or the safety car: slow to the flag's speed, and no
     // passing (src/flags.js). The safety car is in the traffic like any other car
     const flags = this.race?.flags;
@@ -883,9 +884,10 @@ export class AIDriver {
     const run = e.progress - this.stintFrom;
     const rate = run > 1500 ? Math.max(clean, wear / run) : clean * TYRE.racingScrub;
     const wing = car.damage.wing[0] + car.damage.wing[1] > 0.6 && left > L;
+    const flat = car.damage.leak.some((r) => r > 0) && left > L * 0.4; // a puncture: change the set whatever the wear
     const pitWear = st.pitWear + this.tyreBias, endWear = st.endWear + this.tyreBias;
     const tyres = wear + rate * (dOff + left) > endWear && wear + rate * (dOff + L) > pitWear;
-    if (!tyres && !wing) return null;
+    if (!tyres && !wing && !flat) return null;
     // the compound for the rest of the race: one that needs the fewest stops from here
     // (wear rates in proportion to the compounds' on this track), chosen between those by
     // the style's taste in tyres. A rookie sometimes gets it wrong.
@@ -1658,17 +1660,8 @@ export class Race {
     const rivals = teams.filter((t) => t.id !== playerTeam.id).slice(0, opponents);
     const n = rivals.length + 1;
     const pSlot = playerSlot ?? n - 1;
-    // deal out the driving styles and starting tyres (a new mix every race)
-    const rand = mulberry32(seed);
-    const deck = STYLE_DECK.slice(0, rivals.length);
-    for (let i = deck.length - 1; i > 0; i--) {
-      const j = Math.floor(rand() * (i + 1));
-      [deck[i], deck[j]] = [deck[j], deck[i]];
-    }
-    const pickTyre = (w) => {
-      const r = rand();
-      return r < w[0] ? COMPOUNDS.soft : r < w[0] + w[1] ? COMPOUNDS.medium : COMPOUNDS.hard;
-    };
+    this.teams = teams;
+    this.level = level;
     this.entries = [];
     let k = 0;
     for (let slot = 0; slot < n; slot++) {
@@ -1682,8 +1675,6 @@ export class Race {
       const physics = new CarPhysics(path, path.gridPose(slot));
       const e = new Entry({ team, physics });
       e.slot = slot;
-      e.style = STYLES[deck[k - 1] ?? 'balanced'];
-      physics.compound = pickTyre(e.style.tyres); // kept through resets and respawns
       physics.wearScale = this.wearScale;
       Object.assign(physics, this.fuel);
       e.pitStop = new PitStop();
@@ -1693,20 +1684,50 @@ export class Race {
         e.retired = true;
         this.onRetire?.(e);
       };
-      const ti = teams.indexOf(team);
-      e.driver = new AIDriver(e, this.line, {
-        pace: teamPace(ti, level),
-        reaction: (([a, b]) => a + (b - a) * (((slot * 37) % 10) / 9))((LEVELS[level] ?? LEVELS.normal).reaction),
-        seed: slot * 7919 + 13 + seed,
-        style: e.style,
-      });
-      e.driver.race = this;
       this.entries.push(e);
     }
+    this.deal(seed);
     this.finishOrder = [];
     this.flags = new Flags(this); // yellow flags (src/flags.js)
     this.setChaos(chaos);
     this.reset();
+  }
+
+  /**
+   * Deal the AI's random setup from `seed`: the driving styles (STYLE_DECK) and starting tyres,
+   * reaction times (anywhere in the level's range) and each driver's own random stream (its
+   * quirks, its idea of how far tyres go, its mistakes and wobble). The constructor deals from
+   * its seed (a script's fixed one plays out the same every run); the game deals afresh on a
+   * restart (main.js resetCar), so the same start doesn't play out again. Then reset().
+   */
+  deal(seed = (Math.random() * 2 ** 31) | 0) {
+    this.seed = seed;
+    const rand = mulberry32(seed);
+    // (reactions from a stream of their own: the styles and tyres a seed deals are as they were)
+    const react = mulberry32(seed ^ 0x5bd1e995);
+    const ai = this.ai;
+    const deck = STYLE_DECK.slice(0, ai.length);
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [deck[i], deck[j]] = [deck[j], deck[i]];
+    }
+    const pickTyre = (w) => {
+      const r = rand();
+      return r < w[0] ? COMPOUNDS.soft : r < w[0] + w[1] ? COMPOUNDS.medium : COMPOUNDS.hard;
+    };
+    const [r0, r1] = (LEVELS[this.level] ?? LEVELS.normal).reaction;
+    ai.forEach((e, k) => {
+      e.style = STYLES[deck[k] ?? 'balanced'];
+      e.physics.compound = pickTyre(e.style.tyres); // kept through resets and respawns
+      e.driver = new AIDriver(e, this.line, {
+        pace: teamPace(this.teams.indexOf(e.team), this.level),
+        reaction: r0 + (r1 - r0) * react(),
+        seed: e.slot * 7919 + 13 + seed,
+        style: e.style,
+      });
+      e.driver.race = this;
+    });
+    if (this.chaos !== undefined) this.setChaos(this.chaos);
   }
 
   /** The AI chaos setting (0..1, see chaosSpread): applies at once, mid-race too. */
