@@ -61,6 +61,7 @@ const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
  * room to spare; wait: s it waits, stopped, behind a blockage with no gap before trying its
  * own way out (recover).
  */
+const GIVE_ROOM = 0.5; // m: a car giving a place back keeps this far inside the line's limits
 const SQUEEZE = { still: 3, askew: 0.5, crawl: 8, start: 8, stillFor: 1, range: 160, cluster: 9, edge: 0.35, open: 1.5, margin: 0.5, v0: 4, perM: 7, wait: 20 };
 const HALF_W = Math.max(HULL.y1, -HULL.y0); // the car's half width (m)
 
@@ -434,6 +435,11 @@ export class AIDriver {
     return dOff <= pitRun(Math.max(0, car.speed));
   }
 
+  /** How fast to go while letting car `to` by: a place it's owed under yellow, it close behind. */
+  giveBackSpeed(to) {
+    return Math.max(4, to.physics.speed - 4);
+  }
+
   /** Apply the chaos setting (spread v from chaosSpread): style, tyre gambles and pace. */
   setSpread(v) {
     this.style = spreadStyle(this.baseStyle, v, this.quirk);
@@ -540,12 +546,18 @@ export class AIDriver {
     // catch the car that's letting us by and get past it)
     if (flags?.owedAhead(this.entry)) vt *= Math.max(1, YELLOW.retakePace / (this.pace + this.wobble));
     else if (yellow) vt = Math.min(vt, flags.capAt(s + 3 + v * 0.08));
-    // places taken under yellow: let those cars back past (slow while one's close behind)
+    // places taken under yellow: let those cars back past (slow while one's close behind, and
+    // off the line, below, so it can keep to the line and go by)
+    let givingTo = null;
     if (flags) for (const owed of flags.debtsOf(this.entry)) {
       if (owed.pit) continue; // (taken on the way into the pits: see Flags.watchPasses)
       const d = lapDelta(owed.to.physics.trackS, s, L);
-      if (d < 0 && d > -80) vt = Math.min(vt, Math.max(4, owed.to.physics.speed - 4));
+      if (d < 0 && d > -80) {
+        vt = Math.min(vt, this.giveBackSpeed(owed.to));
+        givingTo ??= owed.to;
+      }
     }
+    if (!givingTo) this.giveSide = 0;
 
     // --- traffic ---
     const { left: limL, right: limR } = this.line.limits(s);
@@ -641,6 +653,12 @@ export class AIDriver {
     if (yieldTo && !blocker) {
       const side = car.lateral >= lineLat ? 1 : -1;
       want = (side > 0 ? limL : limR) - lineLat;
+    } else if (givingTo && !blocker && !beside) {
+      // giving a place back: over to one side, off the line (the side with more room, picked
+      // once), and the car owed it goes by on the line rather than off it, round us (#96)
+      this.giveSide ||= limL - lineLat > lineLat - limR ? 1 : -1;
+      want = (this.giveSide > 0 ? limL - GIVE_ROOM : limR + GIVE_ROOM) - lineLat;
+      urgent = true;
     } else if (laneHold > 0.5) {
       // still sorting out after the start: no dives for a gap, just keep a car's width from
       // anyone alongside
