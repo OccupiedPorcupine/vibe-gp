@@ -399,11 +399,17 @@ export class Flags {
     return { any, long, pile: pile >= SC.pile };
   }
 
+  /** The cars that count for the queue behind the safety car, nearest it first: running on
+   *  the track (not in the pits, not stopped), with their distance behind it and speed. */
+  queueCars(L) {
+    const s0 = this.race.sc.physics.trackS;
+    return this.race.entries.filter((e) => !e.retired && !e.finished && !e.physics.onPitLane && !(e.still > 1))
+      .map((e) => ({ e, d: lapDelta(s0, e.physics.trackS, L), v: e.physics.speed })).sort((a, b) => a.d - b.d);
+  }
+
   /** Has the field queued up behind the safety car? (see SC.queued) */
   queued(L) {
-    const s0 = this.race.sc.physics.trackS;
-    const d = this.race.entries.filter((e) => !e.retired && !e.finished && !e.physics.onPitLane && !(e.still > 1))
-      .map((e) => ({ d: lapDelta(s0, e.physics.trackS, L), v: e.physics.speed })).sort((a, b) => a.d - b.d);
+    const d = this.queueCars(L);
     let close = 0;
     d.forEach((x, i) => (close += queuedTo(x.d - (i ? d[i - 1].d : 0), x.v) ? 1 : 0));
     return queueFormed(d.length > 0 && queuedTo(d[0].d, d[0].v), close, d.length, this.sc.t);
