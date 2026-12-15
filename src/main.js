@@ -580,6 +580,8 @@ async function start() {
     const rules = [
       () => crossed('wing', DAMAGE.wingBreak) && (dmg.broken(0) && dmg.broken(1) ? 'FRONT WING GONE' : `${SIDE[crossed('wing', DAMAGE.wingBreak).side]} FRONT WING BROKEN`),
       () => crossed('rearWing', DAMAGE.rearWingBreak) && 'REAR WING GONE',
+      () => ev.find((e) => e.part === 'wheel') && `${CORNER[ev.find((e) => e.part === 'wheel').side]} WHEEL LOST`,
+      () => ev.find((e) => e.part === 'puncture') && `${CORNER[ev.find((e) => e.part === 'puncture').side]} PUNCTURE · BOX, BOX`,
       () => crossed('suspension', DAMAGE.suspensionBroken) && `${CORNER[crossed('suspension', DAMAGE.suspensionBroken).side]} SUSPENSION BROKEN`,
       () => crossed('engine', 0.5) && 'ENGINE DAMAGE · LOSING POWER',
       () => crossed('tyre', 0.5) && `${CORNER[crossed('tyre', 0.5).side]} TYRE DAMAGED`,

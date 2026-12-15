@@ -56,6 +56,26 @@ export const DAMAGE = {
   suspCrr: 0.04, // extra rolling resistance (a dragging, misaligned wheel)
   // tyres
   tyreGripLoss: 0.45,
+  // a puncture: a cut or a hard hit on a tyre starts it losing air (CarDamage.puncture), at a rate
+  // from slow to fast by how hard; the tyre then costs grip and drags like a damaged one, more so
+  punctureHit: 0.45, // a single hit on a tyre this hard (as hitPart's amount) lets the air out
+  cutHit: 0.06, // ... a cut (debris, a front wing's endplate) this hard
+  punctureFull: 0.5, // the hit past punctureHit that makes the fastest leak
+  leakSlow: 1 / 120, // share of the air lost per second: a slow puncture (flat in two minutes) ...
+  leakFast: 1 / 5, // ... to a fast one (five seconds)
+  flatGripLoss: 0.5, // grip lost on a flat tyre
+  flatCrr: 0.1, // extra rolling resistance on a flat tyre (the rim on the road)
+  failFrom: 0.25, // a tyre damaged past this can fail later: a slow puncture starts some time after the hit
+  failAfter: [20, 120], // s from the hit: the more damaged, the sooner
+  // flat spots: a locked wheel wears a flat into the tread (physics.js), costing grip until a new set
+  spotRate: 0.15, // per second locked
+  spotMax: 0.6,
+  spotGripLoss: 0.15, // at spotMax 0.6: 9%
+  // a wheel torn off: a hit this hard (60 km/h into a wall, square on the wheel) takes the wheel
+  wheelOffHit: 0.72,
+  wheelOffSquare: 0.9, // for a wall hit: how nearly first at the wall the wheel's face must be (damage.impact)
+  wheelOffCrr: 0.5, // the hub and brake disc scraping along the road
+  wheelOffDrop: 0.22, // m the corner sits lower with no wheel under it
   tyreCrr: 0.05, // extra rolling resistance coefficient at full damage
   // engine and gearbox
   enginePowerLoss: 0.5, // power lost at full damage
@@ -127,6 +147,12 @@ export class CarDamage {
     this.mirror = [0, 0];
     this.suspension = [0, 0, 0, 0];
     this.tyre = [0, 0, 0, 0];
+    this.air = [1, 1, 1, 1]; // share of the air left in each tyre
+    this.leak = [0, 0, 0, 0]; // share of the air lost per second (0: not punctured)
+    this.failAt = [Infinity, Infinity, Infinity, Infinity]; // clock time a damaged tyre starts to leak
+    this.spot = [0, 0, 0, 0]; // flat spots
+    this.wheelOff = [false, false, false, false];
+    this.clock = 0;
     this.engine = 0;
     this.events = []; // { part, side, before, level } of hits since the last read (for the HUD)
   }
@@ -135,8 +161,54 @@ export class CarDamage {
     this.wing[0] = this.wing[1] = 0;
   }
 
+  /** New tyres: no damage, a full set of air, no flat spots (a lost wheel stays lost: the car is wrecked). */
   repairTyres() {
     this.tyre.fill(0);
+    this.air.fill(1);
+    this.leak.fill(0);
+    this.failAt.fill(Infinity);
+    this.spot.fill(0);
+  }
+
+  /** Time passes: a damaged tyre may start to leak, and a punctured one loses air. */
+  step(dt) {
+    this.clock += dt;
+    for (let c = 0; c < 4; c++) {
+      if (this.failAt[c] <= this.clock) {
+        this.failAt[c] = Infinity;
+        this.startLeak(c, D.leakSlow);
+      }
+      if (this.leak[c] > 0 && this.air[c] > 0) this.air[c] = Math.max(0, this.air[c] - this.leak[c] * dt);
+    }
+  }
+
+  /** How flat tyre c is (0 full .. 1 flat). */
+  flat(c) {
+    return 1 - this.air[c];
+  }
+
+  startLeak(c, rate) {
+    if (this.leak[c] > 0 || this.wheelOff[c]) return;
+    this.leak[c] = rate;
+    this.events.push({ part: 'puncture', side: c, before: 0, level: 1 });
+  }
+
+  /** A hit of `amount` (hitPart's scale) on tyre c: a hard one, or a cut, lets the air out, faster the harder. */
+  puncture(c, amount, cut = false) {
+    const from = cut ? D.cutHit : D.punctureHit;
+    if (amount < from) return;
+    const t = Math.min(1, (amount - from) / D.punctureFull);
+    this.startLeak(c, D.leakSlow + (D.leakFast - D.leakSlow) * t * t);
+  }
+
+  /** The wheel at corner c comes off, taking its suspension with it. */
+  loseWheel(c) {
+    if (this.wheelOff[c]) return;
+    this.wheelOff[c] = true;
+    this.tyre[c] = 1;
+    this.suspension[c] = 1;
+    this.leak[c] = 0;
+    this.events.push({ part: 'wheel', side: c, before: 0, level: 1 });
   }
 
   broken(side) {
@@ -187,7 +259,8 @@ export class CarDamage {
   /** Is anything at all damaged? */
   get any() {
     return this.wing.some((d) => d > 0) || this.rearWing > 0 || this.floor.some((d) => d > 0) || this.sidepod.some((d) => d > 0)
-      || this.mirror.some((d) => d > 0) || this.suspension.some((d) => d > 0) || this.tyre.some((d) => d > 0) || this.engine > 0;
+      || this.mirror.some((d) => d > 0) || this.suspension.some((d) => d > 0) || this.tyre.some((d) => d > 0) || this.engine > 0
+      || this.air.some((a) => a < 1) || this.spot.some((d) => d > 0) || this.wheelOff.some(Boolean);
   }
 
   /**
@@ -202,12 +275,16 @@ export class CarDamage {
     let first = -Infinity;
     for (const p of PARTS) for (const q of p.pts) first = Math.max(first, reach(q));
     const depth = D.crushMin + D.crushPerHit * hit;
+    let off = null; // the wheel torn off by a hard hit square on it
     for (const p of PARTS) {
       let e = 0; // 1 = at the first contact, 0 = just beyond the crush depth
       for (const q of p.pts) e = Math.max(e, 1 - (first - reach(q)) / depth);
       if (p.part === 'wing') e *= D.wingSideShare + (1 - D.wingSideShare) * Math.max(0, fwd);
       if (e > 0) this.add(p.part, p.i, hit * p.k * e);
+      if (p.part === 'tyre' && hit * p.k * e >= D.punctureHit) this.puncture(p.i, hit * p.k * e);
+      if (p.part === 'tyre' && hit >= D.wheelOffHit && e >= D.wheelOffSquare && e > (off?.e ?? 0)) off = { c: p.i, e };
     }
+    if (off) this.loseWheel(off.c); // the one that met the wall first
     // a big hit anywhere shakes the power unit and the gearbox
     if (hit > 0.6) this.add('engine', null, (hit - 0.6) * 0.25);
   }
@@ -225,7 +302,7 @@ export class CarDamage {
    *            wing, bends both wing halves
    *   wing, rearWing  that wing;  tyre  the tyre and its suspension
    */
-  hitPart(part, side, amount, x = 0) {
+  hitPart(part, side, amount, x = 0, cut = false) {
     if (!(amount > 0)) return;
     switch (part) {
       case 'wing':
@@ -235,6 +312,8 @@ export class CarDamage {
       case 'tyre':
         this.add('tyre', side, amount * K.tyre);
         this.add('suspension', side, amount * K.suspension);
+        this.puncture(side, amount * K.tyre, cut);
+        if (!cut && amount >= D.wheelOffHit) this.loseWheel(side);
         break;
       case 'body':
         this.add('floor', side, amount * K.floor);
@@ -278,6 +357,17 @@ export class CarDamage {
     } else if (point.part === 'wing') this.add('wing', point.side, (hit - was) * K.wing);
   }
 
+  /**
+   * A tyre damaged without being punctured can fail later: some of them (the more damaged,
+   * the likelier, from a hash of the tyre and the hit: no dice, so a race is reproducible)
+   * start a slow leak some time on, sooner the worse they are.
+   */
+  scheduleFailure(c, level) {
+    const dice = (Math.sin((level * 1000 + c * 7 + this.clock) * 12.9898) * 43758.5453) % 1;
+    if (Math.abs(dice) >= Math.min(1, (level - D.failFrom) / 0.5)) return;
+    this.failAt[c] = this.clock + D.failAfter[1] - (D.failAfter[1] - D.failAfter[0]) * Math.min(1, level);
+  }
+
   add(part, side, amount) {
     if (amount < 0.02) return;
     const get = () => (side === null ? this[part] : this[part][side]);
@@ -288,6 +378,7 @@ export class CarDamage {
     if (after === before) return;
     if (side === null) this[part] = after;
     else this[part][side] = after;
+    if (part === 'tyre' && after >= D.failFrom && before < D.failFrom) this.scheduleFailure(side, after);
     this.events.push({ part, side, before, level: after });
   }
 }

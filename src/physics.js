@@ -550,6 +550,7 @@ export class CarPhysics {
     const n = P.substeps;
     const h = dt / n;
     this.dmgAero = this.damage.aero;
+    if (this.damageOn) this.damage.step(dt); // a punctured tyre leaks, a damaged one may start to
     this.tcActive = false;
     this.absActive = false;
     for (let k = 0; k < n; k++) {
@@ -928,7 +929,7 @@ export class CarPhysics {
       w.eFv = this.groundInit ? d / h : 0; // the ground's speed under the tyre
       w.eF += d;
       // compression: the ground up (or the body corner down) squeezes the spring
-      w.c = w.eF - (this.z - th * w.x + ph * w.y);
+      w.c = w.eF - (this.z - th * w.x + ph * w.y) - (w.off ? DAMAGE.wheelOffDrop : 0); // no wheel: the corner sits lower
       w.cv = w.eFv - (this.zv - thv * w.x + phv * w.y);
       const k = w.front ? SU.kFront : SU.kRear, cc = w.front ? SU.cFront : SU.cRear;
       let f = (w.front ? B_REAR : A_FRONT) / L / 2 * mg + k * w.c + cc * w.cv;
@@ -959,10 +960,14 @@ export class CarPhysics {
       w.load = fz;
       const c = this.compound;
       w.damage = dmg.tyre[i];
+      w.flat = dmg.flat(i); // a puncture: grip down and drag up as the air goes
+      w.spot = dmg.spot[i];
+      w.off = dmg.wheelOff[i]; // torn off: no tyre, the hub scraping
       w.susp = dmg.suspension[i];
       w.toe = Math.sign(w.y) * DAMAGE.suspToe * w.susp; // bent arm: the wheel toes out
       w.grip = c.grip * tempGrip(w.temp, c.tOpt) * (1 - TYRE.dirtGripLoss * w.dirt) * wearGrip(w.wear)
-        * (1 - DAMAGE.tyreGripLoss * w.damage) * (1 - DAMAGE.suspGripLoss * w.susp) * (w.front ? 1 : P.rearGrip);
+        * (1 - DAMAGE.tyreGripLoss * w.damage) * (1 - DAMAGE.flatGripLoss * w.flat) * (1 - DAMAGE.spotGripLoss * w.spot)
+        * (1 - DAMAGE.suspGripLoss * w.susp) * (w.front ? 1 : P.rearGrip) * (w.off ? 0 : 1);
       const peak = peakForce(S, fz) * w.grip;
       w.peak = peak;
       const used = peak > 0 ? Math.min(1, Math.abs(w.fy || 0) / peak) : 1;
@@ -1029,11 +1034,13 @@ export class CarPhysics {
 
       // semi-implicit wheel spin: linearise Fx(ω) about the current ω
       const kap0 = (w.omega * w.r - wvx) / den;
+      // a wheel locked under braking at speed wears a flat spot into the tread
+      if (kap0 < -0.85 && wvx > 20 && fz > 500 && this.damageOn && !w.off) dmg.spot[i] = Math.min(DAMAGE.spotMax, dmg.spot[i] + DAMAGE.spotRate * h);
       const f0 = tyreForce(S, kap0, tanA, fz, grip).fx;
       const eps = 1e-3;
       const f1 = tyreForce(S, kap0 + eps, tanA, fz, grip).fx;
       const dFdOmega = Math.max(0, (f1 - f0) / eps) * (w.r / den);
-      const crr = rollingCoef(S, wvx) + DAMAGE.tyreCrr * w.damage + DAMAGE.suspCrr * w.susp;
+      const crr = rollingCoef(S, wvx) + DAMAGE.tyreCrr * w.damage + DAMAGE.suspCrr * w.susp + DAMAGE.flatCrr * w.flat + (w.off ? DAMAGE.wheelOffCrr : 0);
       const rollT = crr * fz * w.r * Math.tanh(w.omega * w.r / 0.5);
       const Ieff = I + h * w.r * w.r * dFdOmega;
       let om = w.omega + (h * (tDrive - f0 * w.r - rollT)) / Ieff;

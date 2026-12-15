@@ -542,6 +542,7 @@ export class AIDriver {
     if (m?.kind === 'wide' && into < m.apex) vt = Math.max(vt, this.line.vAt(s + 3 + v * 0.08) * m.boost);
     // the car's own damage: no point charging at the limit with half a front wing
     vt *= 1 - 0.12 * Math.min(1, car.damage.wing[0] + car.damage.wing[1]);
+    vt *= 1 - 0.2 * Math.max(0, ...car.damage.air.map((a) => 1 - a)); // nursing a flat tyre round to the pits
     // a yellow here or just ahead, or the safety car: slow to the flag's speed, and no
     // passing (src/flags.js). The safety car is in the traffic like any other car
     const flags = this.race?.flags;
@@ -883,9 +884,10 @@ export class AIDriver {
     const run = e.progress - this.stintFrom;
     const rate = run > 1500 ? Math.max(clean, wear / run) : clean * TYRE.racingScrub;
     const wing = car.damage.wing[0] + car.damage.wing[1] > 0.6 && left > L;
+    const flat = car.damage.leak.some((r) => r > 0) && left > L * 0.4; // a puncture: change the set whatever the wear
     const pitWear = st.pitWear + this.tyreBias, endWear = st.endWear + this.tyreBias;
     const tyres = wear + rate * (dOff + left) > endWear && wear + rate * (dOff + L) > pitWear;
-    if (!tyres && !wing) return null;
+    if (!tyres && !wing && !flat) return null;
     // the compound for the rest of the race: one that needs the fewest stops from here
     // (wear rates in proportion to the compounds' on this track), chosen between those by
     // the style's taste in tyres. A rookie sometimes gets it wrong.
