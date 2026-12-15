@@ -72,6 +72,9 @@ race.flags.onEvent = (e, kind, info) => {
 // Passes under it that the flags allow (of a car crawling, in trouble or that brought a yellow
 // out: flags.passable), applied to the order it came out in: that's the order to keep
 let ordered = null, allowed = 0;
+const allowedPasses = []; // [by, of] names, applied to the order out once the cars that pitted are left out
+const pitted = new Set(); // cars in the pit lane at some point between the safety car and the green: they
+// rejoin where the pit stop puts them (the pit lane is open, and passes there aren't judged)
 const watchPasses = () => {
   const now = running().filter((x) => !x.physics.onPitLane);
   if (!ordered) {
@@ -83,10 +86,7 @@ const watchPasses = () => {
     if (was < 0 || wasOf < 0 || was < wasOf || !race.flags.passable(of, by)) continue;
     allowed++;
     log.push(`${race.sinceGreen.toFixed(1)} s  ${name(by)} passes ${name(of)} (allowed: ${of.physics.speed.toFixed(0)} m/s, ${Math.abs(of.physics.lateral).toFixed(0)} m off the centre line${race.flags.trouble(of) ? ', ' + race.flags.trouble(of) : ''})`);
-    if (orderOut) {
-      const k = orderOut.indexOf(name(by)), l = orderOut.indexOf(name(of));
-      if (k > l && l >= 0) orderOut.splice(l, 0, ...orderOut.splice(k, 1));
-    }
+    allowedPasses.push([name(by), name(of)]);
   }
   ordered = now;
 };
@@ -117,7 +117,10 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   const ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
   player.step(holding ? { ...ctl, hold: true } : ctl, dt);
   race.stepAI(holding, dt, { resets: false, safetyCar: true });
-  if (at.sc !== undefined && at.green === undefined) watchPasses();
+  if (at.sc !== undefined && at.green === undefined) {
+    watchPasses();
+    for (const e of race.entries) if (e.physics.onPitLane) pitted.add(name(e));
+  }
   if (!after && at.green !== undefined && race.sinceGreen > at.green + YELLOW.giveBack + YELLOW.grace + 0.5) after = counts();
 }
 after ??= counts();
@@ -128,9 +131,15 @@ if (queue) console.log(`  queue as it came in (gap to the car in front, m and s)
 // the order kept: the cars that neither pitted nor dropped out under it, in the same order
 const kept = (list) => list.filter((n) => {
   const e = race.entries.find((x) => name(x) === n);
-  return e && e.stops === stopsOut?.get(e) && !e.retired && !(e.finished && e.finishTime <= at.green);
+  return e && e.stops === stopsOut?.get(e) && !pitted.has(n) && !e.retired && !(e.finished && e.finishTime <= at.green);
 });
-const a = kept(orderOut ?? []), b = kept(orderGreen).filter((n) => a.includes(n));
+const a = kept(orderOut ?? []);
+// the passes the flags allow, among the cars that are left
+for (const [by, of] of allowedPasses) {
+  const k = a.indexOf(by), l = a.indexOf(of);
+  if (k > l && l >= 0) a.splice(l, 0, ...a.splice(k, 1));
+}
+const b = kept(orderGreen).filter((n) => a.includes(n));
 const checks = [
   ['deploys', at.sc !== undefined, at.sc !== undefined ? `out at ${at.sc.toFixed(1)} s (${(at.sc - stopAt).toFixed(1)} s after the stop; trigger ${SC.after} s)` : 'never'],
   ['comes in', at.scIn !== undefined, at.scIn !== undefined ? `in at ${at.scIn.toFixed(1)} s, pulled off at ${at.restart?.toFixed(1)} s` : 'never'],

@@ -6,10 +6,25 @@
 // - AIDriver: steers at a point ahead on that line (pure pursuit), holds the profile speed
 //   scaled by its own pace, and reacts to traffic: it follows a slower car, pulls out to
 //   pass it on the side with more room, and keeps clear of a car alongside.
-// - collideCars(): car-to-car contact between the cars' part boxes (carShape.js). Solid
-//   parts (body, gearbox, nose, wheels) push the cars apart and exchange the closing speed
-//   (equal masses), with some spin; wings mostly break, with only a small shove. If damage
-//   is on, each part that touched takes damage.
+// - collideCars(): car-to-car contact, every pair of cars once per physics step. A cheap
+//   test first (within two car lengths, not one on a bridge above the other, hulls
+//   overlapping), then every part box of one car against every part box of the other
+//   (carShape.js: 2.5D boxes, so a nose can pass under a rear wing and meet the gearbox).
+//   Solid parts (body, gearbox, nose, wheels) push the cars apart along their deepest
+//   overlap and exchange the closing speed (equal masses; a bounce, CONTACT.e, only above
+//   a walking pace; some side friction), turning them about the middle of the contacts.
+//   Wings give way: a small capped shove until crushed past CONTACT.fragileCrush, then
+//   driven in faster than wingSnap they snap off, slower they bend and the structure behind
+//   them takes the push. A front tyre running into the back of another car's rear tyre
+//   rides up it and launches the car (LAUNCH, CarPhysics.launch: in the air until it lands,
+//   physics.js). If damage is on, each part that touched takes damage from the closing speed
+//   at its own contact (CarDamage.hitPart: a hard hit on a tyre punctures it or tears the
+//   wheel off). CONTACTS counts touches, hard contacts (> 5 m/s) and launches.
+// - Damage: a car with a puncture slows to nurse it round and pits for new tyres; a car
+//   wrecked (CarDamage.undrivable: broken suspension, a lost wheel, a dead engine) is put
+//   back on the line repaired, or, without resets, pulls over and retires (and if it stops
+//   in the way, marshals lift it off: MARSHAL). The others find a way round a stopped car
+//   (squeezePlan).
 // - STYLES: every AI driver races in a style (aggressive, balanced, smooth or rookie): how
 //   late it brakes, how fast it takes corners, the gaps it leaves, how keen it is to pass,
 //   how often it makes a mistake and how it looks after its tyres. Each starts on its own
@@ -17,7 +32,7 @@
 // - Pit stops: each AI driver watches its tyres. Once they won't last to the flag and
 //   won't last another lap, it picks the compound for the rest of the race, pulls into
 //   the pit lane, stops in its team's box for a new set (its crew does the stop) and
-//   rejoins. A badly damaged front wing brings it in for a new one too.
+//   rejoins. A badly damaged front wing or a puncture brings it in too.
 // - Race: the whole field (player + AI): grid, progress along the lap, positions, laps and
 //   the chequered flag.
 import { CarPhysics, PARAMS, raceFuel } from './physics.js';
@@ -267,7 +282,7 @@ export const STYLES = {
   rookie: { name: 'Rookie', corner: 1.005, brake: 1.06, gap: 0.85, room: 0, pass: 1, mistakes: 0.45, snap: 0.5, tyreCare: 0.5, wobble: 2.5, late: 0.95, tyres: [0.4, 0.5, 0.1], pitWear: 0.76, endWear: 0.9 },
 };
 const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the wear in full (see tyreGrip), by the cliff
-const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 8 }; // full lock, front slide and metres off the line past which the throttle is lifted (see drive)
+const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 3, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced'];
@@ -776,13 +791,17 @@ export class AIDriver {
     const steer = Math.max(-1, Math.min(1, err * gain));
     // at full lock with the fronts past their peak, and well off the line, the car is
     // understeering across the road: more throttle only pushes it wider (out of the pit exit at
-    // a heading to the track: #94). Lift until the fronts bite again. (Not for the corners
-    // where the car sits at full lock on the line: the lone lap slowed 1-2% for it)
+    // a heading to the track: #94), and full braking uses up the grip the fronts need to turn.
+    // Lift, and ease off the brakes, until the fronts bite again. (Not for the corners where the
+    // car sits at full lock on the line: the lone lap slowed 1-2% for it. But not 8 m off it
+    // either, as it was: by then a car on the Nordschleife's narrow road is in the barrier.
+    // Most of its exits there were this, at 0.8-1.0 of its planned speed, mostly by tight
+    // corners going downhill: #88)
     const pinned = Math.abs(steer) > LOCK_LIFT.steer && Math.max(car.wheels[0].slide, car.wheels[1].slide) > LOCK_LIFT.slide && Math.abs(car.lateral - lineLat - this.offset) > LOCK_LIFT.off;
     return {
       steer,
       throttle: v < vt && !pinned ? 1 : 0,
-      brake: v > vt + 0.3 ? Math.min(1, (v - vt) / 1.5) : 0,
+      brake: v > vt + 0.3 ? Math.min(pinned ? LOCK_LIFT.brake : 1, (v - vt) / 1.5) : 0,
       ...tc,
     };
   }
@@ -1245,14 +1264,16 @@ export function marshalLift(e) {
  * Car-to-car contacts so far (for scripts/ai-check.mjs): new touches closing at over 1 m/s,
  * and hard ones (> 5 m/s); parts: new touches by the pair of boxes that closed fastest
  * ('wingL>wheelRR', names sorted). step: collideCars() calls so far; each car's touched[i]
- * is the step its box i last touched another car (for the debug overlay).
+ * is the step its box i last touched another car (for the debug overlay). timing: set it to
+ * add up the time collideCars() takes in ms (scripts/collision-perf.mjs).
  */
-export const CONTACTS = { touches: 0, hard: 0, involving: new Map(), parts: new Map(), launches: 0, step: 0 };
+export const CONTACTS = { touches: 0, hard: 0, involving: new Map(), parts: new Map(), launches: 0, step: 0, timing: false, ms: 0 };
 let stepNo = 0;
 
 /** Car-to-car contact for every pair in the field, once per physics step of dt seconds. */
 export function collideCars(field, dt = 1 / 120) {
   CONTACTS.step = ++stepNo;
+  const t0 = CONTACTS.timing ? performance.now() : 0;
   for (let a = 0; a < field.length; a++) {
     if (field[a].physics.ghost) continue; // being lifted away by the marshals (Race.marshal)
     for (let b = a + 1; b < field.length; b++) {
@@ -1264,6 +1285,7 @@ export function collideCars(field, dt = 1 / 120) {
       for (const e of [field[a], field[b]]) CONTACTS.involving.set(e, (CONTACTS.involving.get(e) ?? 0) + 1);
     }
   }
+  if (CONTACTS.timing) CONTACTS.ms += performance.now() - t0;
 }
 
 // Car-to-car contact response
