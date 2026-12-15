@@ -7,11 +7,11 @@
 //
 // Each run: at AT s into the race, the first two AI cars on the asphalt one 20-40 m behind the
 // other, the one ahead given a debt to the one behind; then RUN s on (the 10 s window, the
-// 20 s grace and a little more). Env: AT (default 60), RUN (32), YELLOW=1 forces the yellow on
+// 20 s grace and a little more). Env: AT (default 60), RUN (45), YELLOW=1 forces the yellow on
 // round the whole lap (as the #91 runs did; otherwise the cars race on, uncapped), VERBOSE=1.
-// Exits 1 if the AI's own give-back ('ai') is penalised. The lifts model a player who lifts
-// only so far: reported, not judged (at 0.7-0.8 a few in 50 are penalised, varying with which
-// cars the runs pick).
+// Exits 1 if the AI's own give-back ('ai') or a lift to 0.7x or below is penalised (a player
+// who lifts that clearly has to be given the place back, #114). 0.8x and 0.9x are reported,
+// not judged: lifting so little a car can stay ahead through the corners.
 globalThis.location ??= { search: '' };
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo() {} bezierCurveTo() {} quadraticCurveTo() {} arc() {} ellipse() {} rect() {} closePath() {} };
@@ -28,7 +28,7 @@ const ks = list(process.argv[2], 'ai,0.6,0.7,0.8').map((k) => (k === 'ai' ? k : 
 const tracks = list(process.argv[3], 'monaco,spa,barcelona');
 const [s0, s1] = (process.argv[4] || '1-8').split('-').map(Number);
 const seeds = Array.from({ length: (s1 ?? s0) - s0 + 1 }, (_, i) => s0 + i);
-const AT = +(process.env.AT ?? 60), RUN = +(process.env.RUN ?? 32), forceYellow = process.env.YELLOW === '1', verbose = process.env.VERBOSE === '1';
+const AT = +(process.env.AT ?? 60), RUN = +(process.env.RUN ?? 45), forceYellow = process.env.YELLOW === '1', verbose = process.env.VERBOSE === '1';
 
 function run(id, seed, k) {
   const P = new TrackPath(TRACKS.find((t) => t.id === id));
@@ -104,7 +104,7 @@ for (const k of ks) {
       if (verbose) console.log(`  k ${k} ${id} ${seed}: ${r.debtor ? `${r.debtor.team.name} owes ${r.owed.team.name}` : 'no pair'} -> ${kind}${r.outcome ? ` at ${r.outcome.after.toFixed(1)} s` : ''}${r.debtor ? `, ${r.gap.toFixed(0)} m apart at the end` : ''}`);
     }
   }
-  if (k === 'ai') bad += n.penalty;
+  if (k === 'ai' || k <= 0.7) bad += n.penalty;
   console.log(`k ${k}: ${n.given} given back, ${n.penalty} penalised${n.lapsed ? `, ${n.lapsed} lapsed (the car owed it stopped, pitted or was in trouble)` : ''}${n.open ? `, ${n.open} still owed` : ''}${n.none ? `, ${n.none} with no pair` : ''}  (${Object.entries(byTrack).map(([t, c]) => `${t} ${c.given}/${c.penalty}`).join(', ')}: given/penalised)`);
 }
 process.exitCode = bad ? 1 : 0;

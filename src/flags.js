@@ -77,6 +77,8 @@ export const YELLOW = {
   // the place is still close behind, going after it (see retakePace))
   passFrom: 60, // m: it starts out of line to go by from this far back (with #89's longer look at
   // the car ahead's speed it otherwise sat in its wake, braking for it)
+  chase: 0.6, // the car owed a place is held up while it's below this share of the line's speed, and ...
+  heldMax: 12, // ... the window and grace wait for it, this many s at most
   retakePace: 0.95, // the car owed the place goes after it at the line's full speed at least, and
   // in a yellow at up to this share of it, a margin over the flag's cap (speeding judged against
   // that): one at the yellow's speed would never catch a car lifting to that speed. (It was the
@@ -353,6 +355,13 @@ export class Flags {
       // (stopped: standing still a moment, not just slow through a hairpin)
       const why = to.finished ? null : this.trouble(to);
       const lapsed = e.retired || to.retired || first || (to.isSC && !race.sc) || (!to.finished && (tp.onPitLane || tp.ghost || to.still > 1 || (!!why && why !== 'stopped')));
+      // The window runs while the car owed the place can go after it: not while that car is
+      // itself held to a crawl (a hairpin on Monaco's short straights), for at most
+      // YELLOW.heldMax s in all: the one that lifted can't let it by from a hairpin away.
+      if (!lapsed && !o.pit && !to.finished && tp.speed < YELLOW.chase * race.line.vAt(tp.trackS) && (o.held ?? 0) < YELLOW.heldMax) {
+        o.until += dt;
+        o.held = (o.held ?? 0) + dt;
+      }
       if (lapsed) this.owe.settle(e, to);
       else if (o.pit) {
         // taken on the way into the pit lane: gone in, it lapses; still heading in, it waits;
