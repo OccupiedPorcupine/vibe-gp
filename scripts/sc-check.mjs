@@ -7,7 +7,8 @@
 // Checks: it deploys; the field queues up behind it (the leader close behind it, and the
 // running cars in a chain); no overtake under it stands (passes of cars still racing, the
 // safety car included, are given back at once or penalised); the running order at the restart is the order it went out with
-// (cars that pitted or stopped aside); the green comes and the race is finished.
+// (cars that pitted or stopped aside), but for the passes the flags allow (of a car crawling,
+// off in trouble or that brought a yellow out: flags.passable); the green comes and the race is finished.
 globalThis.location ??= { search: '' };
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo() {} bezierCurveTo() {} quadraticCurveTo() {} arc() {} ellipse() {} rect() {} closePath() {} };
@@ -68,6 +69,28 @@ race.flags.onEvent = (e, kind, info) => {
   log.push(`${t} s  ${kind} ${name(e)}${info?.other ? ` / ${name(info.other)}` : ''}`);
 };
 
+// Passes under it that the flags allow (of a car crawling, in trouble or that brought a yellow
+// out: flags.passable), applied to the order it came out in: that's the order to keep
+let ordered = null, allowed = 0;
+const watchPasses = () => {
+  const now = running().filter((x) => !x.physics.onPitLane);
+  if (!ordered) {
+    ordered = now;
+    return;
+  }
+  for (let i = 0; i < now.length; i++) for (let j = i + 1; j < now.length; j++) {
+    const by = now[i], of = now[j], was = ordered.indexOf(by), wasOf = ordered.indexOf(of);
+    if (was < 0 || wasOf < 0 || was < wasOf || !race.flags.passable(of, by)) continue;
+    allowed++;
+    log.push(`${race.sinceGreen.toFixed(1)} s  ${name(by)} passes ${name(of)} (allowed: ${of.physics.speed.toFixed(0)} m/s, ${Math.abs(of.physics.lateral).toFixed(0)} m off the centre line${race.flags.trouble(of) ? ', ' + race.flags.trouble(of) : ''})`);
+    if (orderOut) {
+      const k = orderOut.indexOf(name(by)), l = orderOut.indexOf(name(of));
+      if (k > l && l >= 0) orderOut.splice(l, 0, ...orderOut.splice(k, 1));
+    }
+  }
+  ordered = now;
+};
+
 const dt = 1 / 120;
 let hold = 3.6;
 while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length && race.time < 60 * 20 * Math.max(1, (race.laps * P.length) / 25000)) {
@@ -85,6 +108,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   const ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
   player.step(holding ? { ...ctl, hold: true } : ctl, dt);
   race.stepAI(holding, dt, { resets: false, safetyCar: true });
+  if (at.sc !== undefined && at.green === undefined) watchPasses();
   if (!after && at.green !== undefined && race.sinceGreen > at.green + YELLOW.giveBack + YELLOW.grace + 0.5) after = counts();
 }
 after ??= counts();
@@ -104,7 +128,7 @@ const checks = [
   ['queue formed', !!queue && queue[0]?.close && queue.filter((q) => q.close).length >= 0.7 * queue.length, queue ? `leader ${queue[0]?.gap.toFixed(0)} m behind it; ${queue.filter((q) => q.close).length} of ${queue.length} within ${SC.queue} m or ${SC.queueGap} s of the car ahead` : '-'],
   // a pass given back at once is allowed (cars side by side in a corner as the field bunches)
   ['no overtakes kept under it', after.penalties === penalties0 && after.owing === 0, `${after.passes - passes0} passes, ${after.givenBack} given back, ${after.penalties - penalties0} penalties during it`],
-  ['order kept', a.join() === b.join(), `out: ${a.join(' ')}\n      green: ${b.join(' ')}`],
+  ['order kept', a.join() === b.join(), `out${allowed ? ` (with the ${allowed} pass${allowed > 1 ? "es" : ""} allowed under it)` : ''}: ${a.join(' ')}\n      green: ${b.join(' ')}`],
   ['green', at.green !== undefined, at.green !== undefined ? `at ${at.green.toFixed(1)} s` : 'never'],
   ['finished', race.finishOrder.length > 0, `${race.finishOrder.length} finished, ${race.entries.filter((e) => e.retired).length} retired, in ${race.sinceGreen.toFixed(0)} s`],
 ];
