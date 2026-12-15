@@ -601,7 +601,10 @@ export class AIDriver {
         // the speed it's about to slow to: a car ahead brakes for the corner too, and
         // following its present speed is how you run into the back of it
         // (and how hard it's braking already: its speed a moment from now)
-        const opNow = Math.max(0, op.speed + Math.min(0, op.longAccel ?? 0) * 0.6);
+        // (off the start, how fast it's pulling away too: the car ahead in our column launches
+        // as hard as we do, and taking it for one about to stop held every car behind it off
+        // the throttle, 2-3 s each in the first 10 s: #110)
+        const opNow = Math.max(0, op.speed + (sinceGreen < 8 ? op.longAccel ?? 0 : Math.min(0, op.longAccel ?? 0)) * 0.6);
         // (looking 1.2 s down the road, not 0.4: cars brake at 3-4 g into a corner, and a follower
         // that only sees the car ahead's speed 0.4 s on is going too fast to stop behind it:
         // the first corner at Suzuka, #85)
@@ -642,7 +645,12 @@ export class AIDriver {
     let want = 0; // offset from the line we'd like (m)
     // off the start: keep to our own side of the grid for the first seconds, blending onto
     // the line, rather than every car converging on it at once
-    if (this.gridLat === undefined && sinceGreen > 0) this.gridLat = car.lateral;
+    if (this.gridLat === undefined && sinceGreen > 0) {
+      this.gridLat = car.lateral;
+      // (and the line it steers for starts there, in its column: from 0 it aimed for the racing
+      // line at the green, across into the other column, until the lane hold caught up: #110)
+      this.offset = this.offsetTarget = clampLat(car.lateral) - lineLat;
+    }
     const laneHold = sinceGreen < 3 ? 1 : sinceGreen < 8 ? (8 - sinceGreen) / 5 : 0;
     if (laneHold > 0 && this.gridLat !== undefined) want = clampLat(this.gridLat) - lineLat;
     want *= laneHold;
