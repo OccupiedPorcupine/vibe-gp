@@ -48,7 +48,7 @@ function run(id, seed, k) {
     const holding = hold > 0;
     hold -= dt;
     if (!debtor && race.sinceGreen > AT) {
-      const cars = race.order.filter((e) => !e.isPlayer && !e.retired && !e.physics.onPitLane && Math.abs(e.physics.lateral) < P.hw);
+      const cars = race.order.filter((e) => !e.isPlayer && !e.retired && !e.physics.onPitLane && Math.abs(e.physics.lateral) < P.hwNear(e.physics.trackIndex));
       for (let i = 0; i + 1 < cars.length && !debtor; i++) {
         const gap = lapDelta(cars[i].physics.trackS, cars[i + 1].physics.trackS);
         if (gap > 20 && gap < 40) [debtor, owed] = [cars[i], cars[i + 1]];

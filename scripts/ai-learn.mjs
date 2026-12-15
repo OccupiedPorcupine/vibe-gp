@@ -30,6 +30,9 @@ const OFF = new Set(['grass', 'gravel', 'runoff']);
 // LEARN_PACE=0.97 learns a profile that much slower, for a track that races worse than its lone lap
 // suggests. The quickest AI (Expert) races at <= 0.98 of the learned profile.
 const LEARN_PACE = +(process.env.LEARN_PACE ?? 1.02);
+// how far past the asphalt's edge (m) the lone car may run before the lap counts as not clean; a narrow road
+// (the Nordschleife's 7-9 m) wants less, since racing cars wander further than the lone one
+const WIDE_EDGE = +(process.env.WIDE_EDGE ?? 0.8);
 const dt = 1 / 120;
 
 /**
@@ -64,7 +67,7 @@ function lap(P, line, scale, brake) {
     const slide = Math.max(...car.wheels.map((w) => w.slide));
     // ran wide: off the edge of the asphalt (kerbs are fine) or close to a wall
     const i = car.trackIndex;
-    const wide = car.lateral > Math.min(P.hw + 0.8, P.wallL[i] - 1.4) || car.lateral < -Math.min(P.hw + 0.8, P.wallR[i] - 1.4);
+    const wide = car.lateral > Math.min(P.hwI[i] + WIDE_EDGE, P.wallL[i] - 1.4) || car.lateral < -Math.min(P.hwI[i] + WIDE_EDGE, P.wallR[i] - 1.4);
     if (OFF.has(car.surface) || car.wallHit > 0.05 || wide || e.driver.stuck > 1) trouble[k] = 1;
     if (car.wallHit > 0.05) wall = true;
     if (slide > 1.6) headroom[k] = 0; // a real slide (the steering assist runs the fronts a little past peak anyway)

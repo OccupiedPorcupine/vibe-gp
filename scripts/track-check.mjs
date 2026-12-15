@@ -114,7 +114,7 @@ if (P.overlaps.length) {
 let squeezed = 0;
 for (let i = 0; i < P.N; i++) {
   if (P.pitWall[i] || P.openL[i] || P.openR[i]) continue;
-  if (Math.min(P.wallL[i], P.wallR[i]) < P.hw + KERB_WIDTH + 4) squeezed++;
+  if (Math.min(P.wallL[i], P.wallR[i]) < P.hwI[i] + KERB_WIDTH + 4) squeezed++;
 }
 console.log(`walls squeezed:   ${((squeezed / P.N) * 100).toFixed(1)}% of the lap has < 4 m run-off on a side`);
 
@@ -131,7 +131,7 @@ if (pit) {
   for (let j = Math.ceil(pit.garageStart / pit.ds); pit.garageStart >= 0 && j <= pit.garageEnd / pit.ds; j++) {
     for (let d = pit.outerHw(j) + PIT.wallClear; d <= pit.outerHw(j) + PIT.wallClear + PIT.garageDepth; d += 1) {
       const q = P.query(pit.px[j] + pit.leftX(j) * pit.outer * d, pit.pz[j] + pit.leftZ(j) * pit.outer * d);
-      if (Math.abs(q.lateral) < P.hw + 1) {
+      if (Math.abs(q.lateral) < P.hwI[q.i] + 1) {
         garageOnTrack++;
         garageS = q.s;
         break;
@@ -347,7 +347,7 @@ function svg(view = null) {
   const poly = (pts, closed) => pts.map((p, k) => `${k ? 'L' : 'M'}${p[0].toFixed(1)} ${p[1].toFixed(1)}`).join('') + (closed ? 'Z' : '');
   let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}" width="1400" height="${Math.round((1400 * h) / w)}">`;
   out += `<rect x="${v.minX}" y="${v.minZ}" width="${w}" height="${h}" fill="#3f7a2c"/>`;
-  out += `<path d="${P.svgPath(view ? 1 : 2)}" fill="none" stroke="#333" stroke-width="${P.width}" stroke-linejoin="round"/>`;
+  out += `<path d="${P.svgPath(view ? 1 : 2)}" fill="none" stroke="#333" stroke-width="${P.hwMax * 2}" stroke-linejoin="round"/>`;
   if (pit) {
     // lane asphalt (fast lane + working lane on the garage side)
     const edge = (sgn) => {
@@ -378,7 +378,7 @@ function svg(view = null) {
   for (let i = 0; i < P.N; i++) {
     for (const [flags, sgn] of [[P.sausageL, 1], [P.sausageR, -1]]) {
       if (!flags[i]) continue;
-      const o = sgn * (P.sausageLat + 0.3);
+      const o = sgn * (P.sausageLatI[i] + 0.3);
       out += `<circle cx="${(P.px[i] + P.leftX(i) * o).toFixed(1)}" cy="${(P.pz[i] + P.leftZ(i) * o).toFixed(1)}" r="${sw * 1.6}" fill="#fc0"/>`;
     }
   }
@@ -390,7 +390,7 @@ function svg(view = null) {
   for (let i = 0; i < P.N; i += view ? 1 : 3) {
     for (const [flags, sgn] of [[P.kerbL, 1], [P.kerbR, -1]]) {
       if (!flags[i]) continue;
-      const o = sgn * (P.hw + KERB_WIDTH / 2);
+      const o = sgn * (P.hwI[i] + KERB_WIDTH / 2);
       out += `<circle cx="${(P.px[i] + P.leftX(i) * o).toFixed(1)}" cy="${(P.pz[i] + P.leftZ(i) * o).toFixed(1)}" r="${sw * 0.8}" fill="#fff"/>`;
     }
   }

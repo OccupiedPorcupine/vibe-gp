@@ -290,7 +290,7 @@ export class LandMap {
       }
     };
     for (let i = 0; i < P.N; i += 2) {
-      const low = P.py[i] - Math.abs(P.bank[i]) * P.bankEdge;
+      const low = P.py[i] - Math.abs(P.bank[i]) * P.bankEdgeI[i];
       // each side out past its barrier, verge and skirt: where the ground meets the water
       for (const s of [1, -1]) {
         const w = (s > 0 ? P.wallL[i] + P.tyreL[i] : P.wallR[i] + P.tyreR[i]) + VERGE + SKIRT + CELL * 2;

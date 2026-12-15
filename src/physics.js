@@ -1140,7 +1140,7 @@ export class CarPhysics {
       this.pitS = pq.s;
       const across = pq.lateral * pit.outer; // + towards the garages
       const nearLane = pq.j > 0 && pq.j < pit.N - 1 && across >= -PIT.hw - 1 && across <= pit.outerHw(pq.j) + 1;
-      if (nearLane && Math.abs(q.lateral) > T.hw + KERB_WIDTH) {
+      if (nearLane && Math.abs(q.lateral) > T.hwI[q.i] + KERB_WIDTH) {
         this.onPitLane = true;
         const s = pit.lapS(pq.s);
         const i = T.wrap(Math.round(s / T.ds));
@@ -1205,13 +1205,13 @@ export class CarPhysics {
     let h = 0; // the kerb's own height on top
     const off = Math.abs(lat), left = lat > 0;
     if (surface === 'kerb') {
-      const into = off - T.hw;
+      const into = off - T.hwI[i];
       h += KERB.height * Math.min(1, Math.max(0, into / KERB.rise))
         + KERB.ridge * 0.5 * (1 - Math.cos((s / SURFACES.kerb.bumpWavelength) * Math.PI * 2));
     }
     // a sausage kerb: lifted onto the highest part of the hump under the tread
     if ((left ? T.sausageL : T.sausageR)?.[i]) {
-      const half = SAUSAGE.width / 2, d = Math.abs(off - (T.sausageLat + half)) - KERB.tyreHalf;
+      const half = SAUSAGE.width / 2, d = Math.abs(off - (T.sausageLatI[i] + half)) - KERB.tyreHalf;
       if (d < half) {
         const u = Math.max(0, d) / half;
         h += KERB.base + SAUSAGE.height * Math.cos((u * Math.PI) / 2) ** 2;

@@ -396,10 +396,12 @@ export const CIRCUITS = {
     // Nordschleife at T13 (the Sabine-Schmitz-Kurve) and back onto the start straight from Hohenrain.
     center: [50.355, 6.965], radius: 6000,
     start: [50.3340012, 6.9452991], // the GP-Strecke's start-finish line, OSM node 3099078401 (as the GP track)
-    // the Nordschleife is 8-12 m wide and the GP section 14 m; the game has one width per track:
-    // 12 m throughout. minGap as the GP-Strecke's (its default, 14 + 7.5 m), so the Goodyear-Kehre's
-    // legs stay as far apart as there
-    width: 12, minGap: 21.5,
+    // the Nordschleife is 7-12 m wide and the GP section 14 m. `width` is the default (and the
+    // minimum a stretch can be), `widths` the real width of each stretch of the lap: the OSM
+    // `width` tag of the way it runs along, and 14 m for the GP-Strecke's ways, which have none
+    // (the GP circuit's published width). minGap as the GP-Strecke's (its default, 14 + 7.5 m),
+    // so the Goodyear-Kehre's legs stay as far apart as there
+    width: 12, minGap: 21.5, widths: { untagged: 14, source: 'the GP-Strecke (no OSM width tags): 14 m, the GP circuit' },
     // OSM's pit lane is the GP layout's: it leaves the GP's back straight before its last corners.
     // The 24h lap turns off for the Nordschleife just before that point and comes back onto the
     // start straight from Hohenrain (the chicane was built in 1967 to slow cars for the pit

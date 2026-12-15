@@ -632,7 +632,7 @@ export function buildTunnels(P, group, def) {
     const every = Math.max(1, Math.round(6 / P.ds));
     for (let k = 1; k < n - 1; k += every) {
       const i = P.wrap(i0 + k);
-      for (const lat of [P.hw * 0.42, -P.hw * 0.42]) {
+      for (const lat of [P.hwI[i] * 0.42, -P.hwI[i] * 0.42]) {
         const a = (dl, ds) => {
           const p = pt(i, lat + dl, CEIL - 0.06);
           return [p[0] + P.tx[i] * ds, p[1], p[2] + P.tz[i] * ds];

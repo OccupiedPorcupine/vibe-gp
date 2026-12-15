@@ -100,8 +100,8 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
   const lo = new Float64Array(N), hi = new Float64Array(N);
   for (let i = 0; i < N; i++) {
     // inside the asphalt, and clear of walls that squeeze into it (street circuits)
-    hi[i] = Math.max(0, Math.min(P.hw - LINE_MARGIN, P.wallL[i] - WALL_MARGIN)); // left (+)
-    lo[i] = -Math.max(0, Math.min(P.hw - LINE_MARGIN, P.wallR[i] - WALL_MARGIN));
+    hi[i] = Math.max(0, Math.min(P.hwI[i] - LINE_MARGIN, P.wallL[i] - WALL_MARGIN)); // left (+)
+    lo[i] = -Math.max(0, Math.min(P.hwI[i] - LINE_MARGIN, P.wallR[i] - WALL_MARGIN));
   }
   // the walls' limits, smoothed a little so they don't twitch the line
   const minAround = (arr, w) => Float64Array.from(arr, (_, i) => {
@@ -150,6 +150,11 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
     const crest = -P.vcurv[i];
     vcap[i] = Math.min(95, crest > 0 ? Math.sqrt((9.81 * 0.7) / crest) : 95);
   }
+  // a road narrower than the track's default leaves less room for a slide: racing cars (not the
+  // lone learner, whose profile is fitted to a clean lap) take its corners slower, by how much
+  // narrower it is. Only a track with its own widths (P.widthKnots) has any.
+  const NP = 0.45; // exponent: a road 0.6 times the default width takes corners 0.79 times as fast (measured: Nordschleife)
+  const narrow = P.widthKnots ? Float64Array.from(P.hwI, (h) => Math.min(1, (h / (P.width / 2)) ** NP)) : null;
   const K = Math.ceil(P.length / AI_SEG);
   const segOf = (i) => Math.min(K - 1, Math.floor((i * P.ds) / AI_SEG));
   const vlim = new Float64Array(N);
@@ -167,7 +172,7 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
       current = { scale, brake: brakeUse };
     }
     const v = out ?? vlim;
-    for (let i = 0; i < N; i++) v[i] = Math.min(vcap[i], vc[i] * corner * (scale ? scale[segOf(i)] : 1));
+    for (let i = 0; i < N; i++) v[i] = Math.min(vcap[i], vc[i] * corner * (out && narrow ? narrow[i] : 1) * (scale ? scale[segOf(i)] : 1));
     // the slowest point of a corner governs the few metres around it (hairpin apexes are
     // sharper than a few samples can measure)
     const w = Math.max(1, Math.round(8 / P.ds));
@@ -315,7 +320,7 @@ const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (s
 // cars arriving at full speed
 const REJOIN_SEEN = 80, REJOIN_PACE = 0.85, REJOIN_HOLD = 500;
 /** Where a car leaving the pit lane rejoins the track: its pit-side edge (lateral, m). */
-const rejoinLat = (P) => P.pit.side * (P.hw - LINE_MARGIN);
+const rejoinLat = (P) => P.pit.side * (P.hwAt(P.pit.exitS) - LINE_MARGIN);
 /** A car on the last stretch of the pit lane, about to rejoin: true. */
 const rejoining = (op) => op.onPitLane && op.pitS > op.track.pit.length - REJOIN_SEEN;
 const smooth = (a, b, x) => {
@@ -340,7 +345,7 @@ const lanes = new WeakMap();
 function laneGuide(pit) {
   let g = lanes.get(pit);
   if (g) return g;
-  const N = pit.N, hw = pit.main.hw;
+  const N = pit.N, hwAtJ = (j) => pit.main.hwI[pit.mainI[j]]; // the track's half width abeam lane sample j
   const v = new Float64Array(N);
   const grip = (u) => (PARAMS.baseGrip + PARAMS.downforceGrip * u * u) * 0.8;
   for (let j = 0; j < N; j++) {
@@ -354,19 +359,19 @@ function laneGuide(pit) {
   }
   for (let j = N - 2; j >= 0; j--) v[j] = Math.min(v[j], Math.sqrt(v[j + 1] ** 2 + 2 * pitDecel(v[j + 1]) * pit.ds));
   let jOff = 0;
-  while (jOff < N - 1 && Math.abs(pit.mainLat[jOff]) < hw - PIT_IN) jOff++;
+  while (jOff < N - 1 && Math.abs(pit.mainLat[jOff]) < hwAtJ(jOff) - PIT_IN) jOff++;
   const approach = new Float64Array(1200);
   approach[0] = v[jOff];
   for (let m = 1; m < approach.length; m++) approach[m] = Math.sqrt(approach[m - 1] ** 2 + 2 * pitDecel(approach[m - 1]));
   const L = pit.main.length;
   // where a car on the lane is clear of the track and kerbs, so physics has it on the lane
   let jIn = jOff;
-  while (jIn < N - 1 && Math.abs(pit.mainLat[jIn]) < hw + KERB_WIDTH + 1) jIn++;
+  while (jIn < N - 1 && Math.abs(pit.mainLat[jIn]) < hwAtJ(jIn) + KERB_WIDTH + 1) jIn++;
   g = {
     off: jOff * pit.ds,
     offLap: ((pit.mainS[jOff] % L) + L) % L,
     inLap: pit.mainS[jIn] - pit.mainS[jOff], // lap m from there until the car is on the lane
-    offLat: pit.side * (hw - PIT_IN), // where on the track to be when the lane turns off
+    offLat: pit.side * (hwAtJ(jOff) - PIT_IN), // where on the track to be when the lane turns off
     vAt: (s) => v[Math.min(N - 1, Math.max(0, Math.round(s / pit.ds)))],
     approach: (m) => approach[Math.min(approach.length - 1, Math.max(0, Math.round(m)))],
   };
@@ -644,7 +649,7 @@ export class AIDriver {
     // car coming up behind: keep out of its way on the side we're on, rather than rejoin
     // across it. (A car merely accelerating out of a corner doesn't count.)
     let yieldTo = null;
-    const offTrack = Math.abs(car.lateral) > P.hw + 0.5;
+    const offTrack = Math.abs(car.lateral) > P.hwNear(car.trackIndex) + 0.5;
     if (this.rec || this.stuck > 0.5 || offTrack || (v < 15 && v < this.line.vAt(s) * 0.4)) {
       for (const o of field) {
         if (o === this.entry || o.physics.ghost) continue;
@@ -823,8 +828,8 @@ export class AIDriver {
     let left = Infinity, right = Infinity;
     for (let d = from; d <= to; d += P.ds) {
       const i = P.wrap(Math.round((s + d) / P.ds));
-      left = Math.min(left, P.openL[i] ? P.hw + KERB_WIDTH + SQUEEZE.open : P.wallL[i] - SQUEEZE.edge);
-      right = Math.min(right, P.openR[i] ? P.hw + KERB_WIDTH + SQUEEZE.open : P.wallR[i] - SQUEEZE.edge);
+      left = Math.min(left, P.openL[i] ? P.hwI[i] + KERB_WIDTH + SQUEEZE.open : P.wallL[i] - SQUEEZE.edge);
+      right = Math.min(right, P.openR[i] ? P.hwI[i] + KERB_WIDTH + SQUEEZE.open : P.wallR[i] - SQUEEZE.edge);
     }
     spans.sort((a, b) => a[0] - b[0]);
     // the gaps between them, and the one that takes us least far off our path
@@ -976,12 +981,12 @@ export class AIDriver {
       // corner, which a car on worn tyres can slide wide of) it can cut straight back
       const iT = P.wrap(car.trackIndex < 0 ? 0 : car.trackIndex);
       const walledHere = !(pit.side > 0 ? P.openL : P.openR)[iT];
-      const onTrack = !car.onPitLane && Math.abs(car.lateral) < P.hw + 1 && walledHere && !this.rec;
+      const onTrack = !car.onPitLane && Math.abs(car.lateral) < P.hwI[iT] + 1 && walledHere && !this.rec;
       pt.offLane = onTrack && !pt.served ? (pt.offLane ?? 0) + dt : 0;
       if (pt.offLane > PIT_LOST) return this.abandonPit('missedEntry');
       // back out on the track at the far end: race from here, holding the pit side of the
       // track until up to speed (see REJOIN_SEEN), then merging onto the line gently
-      if (sl >= pit.length - 3 || (sl > pit.limitEnd && !car.onPitLane && Math.abs(car.lateral) < P.hw)) {
+      if (sl >= pit.length - 3 || (sl > pit.limitEnd && !car.onPitLane && Math.abs(car.lateral) < P.hwNear(car.trackIndex))) {
         this.pit = null;
         const { left, right } = this.line.limits(s);
         this.offset = this.offsetTarget = Math.max(right, Math.min(left, car.lateral)) - lineLat;
@@ -1891,7 +1896,7 @@ export class Race {
       return;
     }
     m.still = Math.abs(p.speed) < 0.5 ? m.still + dt : 0;
-    const inTheWay = p.onPitLane || Math.abs(p.lateral) < this.path.hw + MARSHAL.reach;
+    const inTheWay = p.onPitLane || Math.abs(p.lateral) < this.path.hwNear(p.trackIndex) + MARSHAL.reach;
     if (m.still > MARSHAL.wait && inTheWay) {
       p.ghost = true;
       this.onMarshal?.(e);

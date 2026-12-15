@@ -99,7 +99,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   // the car that stops: the one running fifth at stopAt, braked to a standstill on the line
   if (!stopper && race.sinceGreen > stopAt) {
     // (one on the asphalt: a car off in a run-off isn't the scenario)
-    stopper = race.order.filter((e) => !e.isPlayer && !e.retired && !e.physics.onPitLane && Math.abs(e.physics.lateral) < P.hw)[4];
+    stopper = race.order.filter((e) => !e.isPlayer && !e.retired && !e.physics.onPitLane && Math.abs(e.physics.lateral) < P.hwNear(e.physics.trackIndex))[4];
     stopUntil = race.sinceGreen + stopFor;
     const drive = stopper.driver.drive.bind(stopper.driver);
     stopper.driver.drive = (...a) => (race.sinceGreen < stopUntil ? { steer: 0, throttle: 0, brake: 1, parked: true } : drive(...a));
