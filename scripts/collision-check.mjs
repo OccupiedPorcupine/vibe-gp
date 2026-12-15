@@ -418,6 +418,14 @@ console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
     expect('endplate clip: other car barely moves', dv < solidDv / 10 && Math.abs(side) < 0.1 && Math.abs(dyaw) < 0.05, `+${dv.toFixed(3)} m/s, ${(side * 1000).toFixed(0)} mm off line, yaw rate ${dyaw.toFixed(3)}`);
   }
 
+  // --- 1b. The same clip at a gentle 4 m/s closing: the wing bends but stays on (#101)
+  {
+    const A = car(0, 0, 54), B = car(5.2, 1.75, 50);
+    run(A, B, 60);
+    console.log(`    endplate tap: A ${damaged(A)} | B ${damaged(B)}`);
+    expect('endplate tap at 4 m/s: wing bent, not broken off', A.damage.wing[0] > 0 && !A.damage.broken(0), damaged(A));
+  }
+
   // --- 2. Nose under a rear wing: straight into the back of a car at 8 m/s closing
   {
     // A's nose tip 0.2 m behind B's crash structure; A coasts in from 8 m/s faster

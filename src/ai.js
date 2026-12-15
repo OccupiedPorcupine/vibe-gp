@@ -1245,7 +1245,7 @@ const CONTACT = {
   // the push (the overlap beyond the limit is pushed out like a solid part's), and each
   // step's crush past the limit bends it further (DAMAGE.wingCrush) until it breaks.
   fragileCrush: 0.1,
-  wingSnap: 3,
+  wingSnap: 6,
   fragileHurt: 0.3, // damage a wing does to what it hits, relative to a solid part
   damageScale: 0.8, // closing speed × this, then like a wall impact (cars give a little)
   fresh: 60, // steps (0.5 s) apart before a pair's next touch counts as a new one
