@@ -59,8 +59,8 @@ race.flags.onEvent = (e, kind, info) => {
     if (kind === 'green') orderGreen = running().map(name);
     if (kind === 'scIn') {
       // the queue behind the safety car: each running car's gap to the car in front on the road
-      const sc = race.sc.physics;
-      const cars = running().filter((x) => !x.physics.onPitLane).map((x) => ({ x, d: lapDelta(sc.trackS, x.physics.trackS) })).sort((a, b) => a.d - b.d);
+      // (the cars flags.queued counts, not running() again: that leaves out a stopped car only while it's the one that stopped)
+      const cars = race.flags.queueCars(L).map((c) => ({ x: c.e, d: c.d }));
       queue = cars.map((c, i) => ({ name: name(c.x), gap: c.d - (i ? cars[i - 1].d : 0), v: c.x.physics.speed }));
       queue.forEach((q) => (q.close = queuedTo(q.gap, q.v)));
     }
