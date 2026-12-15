@@ -297,12 +297,15 @@ export class Car {
   }
 
   /**
-   * Shadows for AI cars: one closed, low-poly stand-in (~400 triangles, from this team's
-   * shape and the wheel layout) casts the car's shadow instead of its ~60 real meshes, which
-   * stop casting. It's on SHADOW_LAYER only, so only the shadow pass draws it, and it casts
-   * from its back faces, so the real bodywork inside it doesn't shadow itself (acne). It's
-   * rebuilt without a front wing half or the rear wing when one breaks off. setFullShadow
-   * puts the real meshes back (the car being watched), as the player's car always has.
+   * Shadows for AI cars: a closed, low-poly stand-in (~400 triangles, from this team's shape
+   * and the wheel layout) casts the car's shadow instead of its ~60 real meshes, which stop
+   * casting. It's two meshes, as the car is: the bodywork on the sprung body (so it pitches,
+   * rolls and heaves with it) and the wheels on the unsprung tilt group. It's on
+   * SHADOW_LAYER only, so only the shadow pass draws it, and it casts from its back faces,
+   * so the real bodywork inside it doesn't shadow itself (acne). It's rebuilt without a
+   * front wing half or the rear wing when one breaks off, and without a wheel that's off the
+   * car (in a pit stop, or torn off). setFullShadow puts the real meshes back (the car being
+   * watched), as the player's car always has.
    */
   buildShadowProxy() {
     this.shadowCasters = [];
@@ -312,19 +315,31 @@ export class Car {
         this.shadowCasters.push(o);
       }
     });
-    this.shadowProxy = new THREE.Mesh(new THREE.BufferGeometry(), shadowProxyMaterial());
-    this.shadowProxy.layers.set(SHADOW_LAYER);
-    this.shadowProxy.frustumCulled = false; // its bounds change as parts break off; it's tiny anyway
-    this.tilt.add(this.shadowProxy);
-    this.proxyKey = null;
+    const proxy = (parent) => {
+      const m = new THREE.Mesh(new THREE.BufferGeometry(), shadowProxyMaterial());
+      m.layers.set(SHADOW_LAYER);
+      m.frustumCulled = false; // its bounds change as parts break off; it's tiny anyway
+      parent.add(m);
+      return m;
+    };
+    this.shadowProxy = proxy(this.body);
+    this.shadowWheels = proxy(this.tilt);
+    this.proxyKey = this.wheelsKey = null;
     this.updateShadowProxy();
     this.fullShadow = true;
     this.setFullShadow(false);
   }
 
-  /** Rebuild the shadow stand-in if a wing has broken off or come back since it was built. */
+  /** Rebuild the shadow stand-in if a wing or a wheel has gone or come back since it was built. */
   updateShadowProxy() {
     if (!this.shadowProxy) return;
+    let wheelsKey = 0; // a bit per wheel on the car
+    for (let i = 0; i < 4; i++) if (!this.wheels[i].gone && this.wheels[i].pitVisible !== false) wheelsKey |= 1 << i;
+    if (wheelsKey !== this.wheelsKey) {
+      this.wheelsKey = wheelsKey;
+      this.shadowWheels.geometry.dispose();
+      this.shadowWheels.geometry = shadowWheelsGeometry(wheelsKey);
+    }
     const parts = {
       wingL: this.frontWingGroup.visible && !this.wingSides[0].broken,
       wingR: this.frontWingGroup.visible && !this.wingSides[1].broken,
@@ -343,7 +358,7 @@ export class Car {
     if (!this.shadowProxy || on === this.fullShadow) return;
     this.fullShadow = on;
     for (const o of this.shadowCasters) o.castShadow = on;
-    this.shadowProxy.castShadow = !on;
+    this.shadowProxy.castShadow = this.shadowWheels.castShadow = !on;
   }
 
   /**
@@ -381,8 +396,10 @@ export class Car {
       if (level <= upTo) o.layers.enable(0);
       else o.layers.disable(0);
     }
-    if (level < 3) this.shadowProxy?.layers.enable(SHADOW_LAYER);
-    else this.shadowProxy?.layers.disable(SHADOW_LAYER);
+    for (const m of [this.shadowProxy, this.shadowWheels]) {
+      if (level < 3) m?.layers.enable(SHADOW_LAYER);
+      else m?.layers.disable(SHADOW_LAYER);
+    }
   }
 
   /**
@@ -404,7 +421,7 @@ export class Car {
     for (const [k, v] of Object.entries(this)) if (k !== 'group' && k !== 'body' && k !== 'debris') walk(v, 0);
     const byMat = new Map();
     for (const m of [...this.body.children]) {
-      if (!m.isMesh || keep.has(m)) continue;
+      if (!m.isMesh || keep.has(m) || !m.visible) continue; // (hidden: merged in, it would show)
       const g = m.geometry;
       if (!g.index || Object.keys(g.attributes).sort().join() !== 'normal,position,uv') continue;
       m.updateMatrix();
@@ -596,7 +613,6 @@ export class Car {
     this.rearWingPivot.visible = !rwBroken;
     const kr = Math.min(1, rw / DAMAGE.rearWingBreak);
     this.rearWingPivot.rotation.set(-kr * 0.4, 0, kr * 0.12);
-    this.updateShadowProxy();
     for (let i = 0; i < 2; i++) {
       const sx = i === 0 ? 1 : -1;
       // sidepod: crushed in towards the chassis and down
@@ -628,6 +644,7 @@ export class Car {
       w.gone = damage.wheelOff[i];
       w.steer.visible = !w.gone && w.pitVisible !== false;
     });
+    this.updateShadowProxy(); // (the rear wing broken off, a wheel torn off)
     this.updateSmoke(Math.min(1, Math.max(0, (damage.engine - 0.25) / 0.6)), state, dt);
   }
 
@@ -1036,8 +1053,11 @@ export class Car {
 
   /** Show or hide wheel i (0 FL, 1 FR, 2 RL, 3 RR): off the car mid pit stop. */
   setWheelVisible(i, on) {
-    this.wheels[i].spin.visible = on;
-    this.wheels[i].pitVisible = on;
+    const w = this.wheels[i];
+    if (w.pitVisible === on && w.spin.visible === on) return; // (called every frame)
+    w.spin.visible = on;
+    w.pitVisible = on;
+    this.updateShadowProxy();
   }
 
   /**
@@ -1200,12 +1220,21 @@ function shadowProxyGeometry(shape, parts) {
     box(sx > 0 ? F.span - 0.01 : -F.span - 0.01, sx > 0 ? F.span + 0.01 : -F.span + 0.01, 0.04, 0.35, 2.3, 2.97); // endplate
   }
   if (parts.rearWing) box(-0.52, 0.52, shape.rearWing.mainY - 0.06, shape.rearWing.flapY + 0.07, -2.74, -2.22);
-  // wheels: 10-sided drums on their axles
-  for (const w of WHEELS) {
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+/** The stand-in's wheels: 10-sided drums on their axles, the ones on the car (bit i of `on`, WHEELS order). */
+function shadowWheelsGeometry(on) {
+  const pos = [];
+  WHEELS.forEach((w, i) => {
+    if (!(on & (1 << i))) return;
     const cyl = new THREE.CylinderGeometry(w.r, w.r, w.w, 10).rotateZ(Math.PI / 2).translate(w.y, w.r, w.x).toNonIndexed();
     pos.push(...cyl.attributes.position.array);
     cyl.dispose();
-  }
+  });
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();

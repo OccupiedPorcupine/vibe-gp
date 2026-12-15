@@ -195,8 +195,9 @@ async function start() {
     undo: () => renderer.setPixelRatio(probeRatio),
   };
   const quality = GRAPHICS === 'high' ? null : new QualityGovernor([
-    // a mirror redraw is the whole scene again (135-175 draws); at half rate it's hard to see
-    { name: 'mirrors at half rate', available: () => !MOBILE, apply: () => (mirrorEvery = 2), undo: () => (mirrorEvery = 1) },
+    // a mirror redraw is the whole scene again (135-175 draws). The two take turns, so each is
+    // redrawn every other frame (30 Hz at 60 fps); this makes it every fourth (15 Hz): hard to see
+    { name: 'each mirror at 15 Hz', available: () => !MOBILE, apply: () => (mirrorEvery = 2), undo: () => (mirrorEvery = 1) },
     resolution(0.85),
     { name: 'shadow map 1024', available: () => SHADOW_SIZE > 1024, apply: () => sun.shadow.mapSize.setScalar(1024), undo: () => sun.shadow.mapSize.setScalar(SHADOW_SIZE) },
     resolution(0.7),
