@@ -442,10 +442,54 @@ out body;`;
   }
   if (merged.length) console.log(`  tunnels: ${merged.map(([a, b]) => `${a.toFixed(0)}-${b.toFixed(0)} m`).join(', ')}`);
 
-  writeTrack(id, c, { points, pit: pitOut, geo, corners, wayIds, rels, L, tunnels: merged.map(([a, b]) => [Math.round(a), Math.round(b)]) });
+  const widths = widthRuns(c, loop, adj, pos, lap, lapL);
+
+  writeTrack(id, c, { points, pit: pitOut, geo, corners, wayIds, rels, L, widths, tunnels: merged.map(([a, b]) => [Math.round(a), Math.round(b)]) });
 }
 
-function writeTrack(id, c, { points, pit, geo, corners, wayIds, rels, tunnels }) {
+/**
+ * Per-section road width from the OSM `width` tags of the ways the lap runs along: runs of
+ * lap metres [from, to] with one tagged width (m), in the lap's direction from the start
+ * line. Stretches on a way with no tag are left out (the track's `width` applies, or
+ * the neighbouring widths are blended across it). Only for circuits that ask (c.widths).
+ */
+function widthRuns(c, loop, adj, pos, lap, lapL) {
+  if (!c.widths) return null;
+  const num = (v) => (v === undefined ? null : Number.parseFloat(String(v).replace(',', '.')) || null);
+  const at = loop.map((n) => nearestOn(lap, pos.get(n)).s);
+  const segs = []; // { a, b, w, way }: lap metres from node k to node k+1
+  for (let k = 0; k < loop.length; k++) {
+    const m = (k + 1) % loop.length;
+    const e = adj.get(loop[k]).get(loop[m]);
+    const w = num(e?.way?.tags?.width);
+    let a = at[k], b = at[m];
+    if (b < a) b += lapL; // wraps over the start line
+    if (b - a > lapL / 2) continue; // a projection glitch, not a stretch of road
+    segs.push({ a, b, w, way: e?.way?.id ?? 0 });
+  }
+  segs.sort((x, y) => x.a - y.a);
+  for (const g of segs) g.src = g.w === null ? 'default' : 'osm';
+  for (const g of segs) if (g.w === null) g.w = c.widths.untagged ?? c.width ?? 14;
+  const runs = [];
+  for (const g of segs) {
+    const last = runs[runs.length - 1];
+    if (last && last.w === g.w && last.src === g.src && g.a - last.b < 25) { last.b = Math.max(last.b, g.b); last.ways.add(g.way); }
+    else runs.push({ a: g.a, b: g.b, w: g.w, src: g.src, ways: new Set([g.way]) });
+  }
+  // a stretch under 30 m is a blip between two longer ones: it blends into them. The width
+  // changes between stretches over TAPER m (the knots sit that far in from the ends)
+  const TAPER = 40, knots = [];
+  for (const r of runs) {
+    if (r.b - r.a < 30) continue;
+    const src = r.src === 'osm' ? `OSM way ${[...r.ways].slice(0, 3).join(', ')}${r.ways.size > 3 ? ', ...' : ''}` : c.widths.source;
+    const t = Math.min(TAPER / 2, (r.b - r.a) / 2);
+    const k = { w: r.w, src, from: r.a, to: r.b, at: (t < TAPER / 2 ? [(r.a + r.b) / 2] : [r.a + t, r.b - t]).map((v) => (v % lapL + lapL) % lapL) };
+    knots.push(k);
+  }
+  return knots;
+}
+
+function writeTrack(id, c, { points, pit, geo, corners, wayIds, rels, tunnels, widths }) {
   const fmt = (arr) => {
     const rows = [];
     for (let k = 0; k < arr.length; k += 8) rows.push('    ' + arr.slice(k, k + 8).map(([x, y]) => `[${x}, ${y}]`).join(', ') + ',');
@@ -467,7 +511,12 @@ export default {
   name: ${JSON.stringify(c.name)},
   country: ${JSON.stringify(c.country)},
   realLength: ${c.realLength}, // metres, official lap length
-  width: ${c.width ?? 14},${c.minRadius ? `
+  width: ${c.width ?? 14},${widths ? `
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // each stretch has the width of the OSM way the lap runs along, from OSM's \`width\` tag
+  widths: [
+${widths.map((k) => `    ${k.at.map((a) => `{ at: ${Math.round(a)}, width: ${k.w} },`).join(' ')} // ${Math.round(k.from)}-${Math.round(k.to)} m: ${k.src}`).join('\n')}
+  ],` : ''}${c.minRadius ? `
   minRadius: ${c.minRadius}, // the tightest real corner (scripts/track-check.mjs accepts down to this)` : ''}
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: ${geo.lat}, lon: ${geo.lon}, projLat: ${geo.projLat} },

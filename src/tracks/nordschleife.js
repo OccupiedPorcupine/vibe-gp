@@ -13,6 +13,48 @@ export default {
   country: "Germany",
   realLength: 25378, // metres, official lap length
   width: 12,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // each stretch has the width of the OSM way the lap runs along, from OSM's `width` tag
+  widths: [
+    { at: 20, width: 14 }, { at: 4109, width: 14 }, // 0-4129 m: the GP-Strecke (no OSM width tags): 14 m, the GP circuit
+    { at: 4149, width: 9 }, { at: 4305, width: 9 }, // 4129-4325 m: OSM way 41395670, 41395673, 1009142894
+    { at: 4345, width: 7.8 }, { at: 4772, width: 7.8 }, // 4325-4792 m: OSM way 1009142895
+    { at: 4812, width: 7.7 }, { at: 5365, width: 7.7 }, // 4792-5385 m: OSM way 799394496
+    { at: 5405, width: 7.6 }, { at: 5892, width: 7.6 }, // 5385-5912 m: OSM way 799394497
+    { at: 5932, width: 8 }, { at: 5958, width: 8 }, // 5912-5978 m: OSM way 41395681
+    { at: 5998, width: 7.8 }, { at: 6293, width: 7.8 }, // 5978-6313 m: OSM way 41395684
+    { at: 6333, width: 7.9 }, { at: 6988, width: 7.9 }, // 6313-7008 m: OSM way 799394498
+    { at: 7028, width: 8 }, { at: 7744, width: 8 }, // 7008-7764 m: OSM way 799394499
+    { at: 7784, width: 8.5 }, { at: 8125, width: 8.5 }, // 7764-8145 m: OSM way 799394500
+    { at: 8165, width: 8 }, { at: 8985, width: 8 }, // 8145-9005 m: OSM way 799394501
+    { at: 9025, width: 8.5 }, { at: 9486, width: 8.5 }, // 9005-9506 m: OSM way 799394502
+    { at: 9526, width: 8 }, { at: 10710, width: 8 }, // 9506-10730 m: OSM way 799394503, 799394504
+    { at: 10750, width: 10 }, { at: 10895, width: 10 }, // 10730-10915 m: OSM way 799394505
+    { at: 10935, width: 8 }, { at: 11822, width: 8 }, // 10915-11842 m: OSM way 799394506, 799394507, 683061813
+    { at: 11862, width: 9 }, { at: 12121, width: 9 }, // 11842-12141 m: OSM way 683061814, 41395647, 683006908
+    { at: 12161, width: 8 }, { at: 12877, width: 8 }, // 12141-12897 m: OSM way 245166664, 799394508
+    { at: 12917, width: 7.4 }, { at: 13281, width: 7.4 }, // 12897-13301 m: OSM way 799394509
+    { at: 13321, width: 7.2 }, { at: 13947, width: 7.2 }, // 13301-13967 m: OSM way 683061804
+    { at: 13987, width: 8 }, { at: 15109, width: 8 }, // 13967-15129 m: OSM way 799394510, 799394511
+    { at: 15149, width: 9 }, { at: 15989, width: 9 }, // 15129-16009 m: OSM way 799394512, 799394513
+    { at: 16029, width: 11 }, { at: 16141, width: 11 }, // 16009-16161 m: OSM way 414785755
+    { at: 16181, width: 8.6 }, { at: 17256, width: 8.6 }, // 16161-17276 m: OSM way 414785756
+    { at: 17296, width: 8 }, { at: 17412, width: 8 }, // 17276-17432 m: OSM way 799394515
+    { at: 17452, width: 8.7 }, { at: 17727, width: 8.7 }, // 17432-17747 m: OSM way 799394514
+    { at: 17767, width: 9 }, { at: 18148, width: 9 }, // 17747-18168 m: OSM way 799394516
+    { at: 18188, width: 10 }, { at: 18819, width: 10 }, // 18168-18839 m: OSM way 799394517, 799394518
+    { at: 18859, width: 8 }, { at: 19581, width: 8 }, // 18839-19601 m: OSM way 799394519
+    { at: 19621, width: 7.9 }, { at: 19845, width: 7.9 }, // 19601-19865 m: OSM way 799394520
+    { at: 19885, width: 8.7 }, { at: 20278, width: 8.7 }, // 19865-20298 m: OSM way 799394521
+    { at: 20318, width: 8 }, { at: 20769, width: 8 }, // 20298-20789 m: OSM way 799394522
+    { at: 20809, width: 10 }, { at: 21148, width: 10 }, // 20789-21168 m: OSM way 799394523
+    { at: 21188, width: 9 }, { at: 21837, width: 9 }, // 21168-21857 m: OSM way 799394524
+    { at: 21877, width: 12 }, { at: 23958, width: 12 }, // 21857-23978 m: OSM way 41395652, 683303211, 683303210, ...
+    { at: 23998, width: 8 }, { at: 24000, width: 8 }, // 23978-24020 m: OSM way 1571450724
+    { at: 24040, width: 7.5 }, { at: 24290, width: 7.5 }, // 24020-24310 m: OSM way 799394494
+    { at: 24330, width: 7 }, { at: 24677, width: 7 }, // 24310-24697 m: OSM way 799394495
+    { at: 24741, width: 14 }, { at: 25292, width: 14 }, // 24721-25312 m: the GP-Strecke (no OSM width tags): 14 m, the GP circuit
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 50.3340025, lon: 6.945301, projLat: 50.355 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
