@@ -412,6 +412,9 @@ export class Hud {
       el.classList.toggle('gravel', w.surface.name === 'gravel');
       setStyle(el, '--dmg', `${Math.round(w.damage * 100)}%`);
       el.classList.toggle('damaged', w.damage > 0.5);
+      el.classList.toggle('flat', w.flat > 0.05); // a puncture, the tyre going down
+      el.classList.toggle('off', !!w.off); // the wheel's gone
+      if (w.flat > 0.05 || w.off) setText(el, w.off ? 'OFF' : `${Math.round((1 - w.flat) * 100)}%`);
     });
     car.brakeTemp.forEach((t, i) => setStyle(e.brakes[i], 'background', brakeColor(Math.round(t / 10) * 10)));
     setText(e.fuel, `FUEL ${Math.round(car.fuel)} KG`);

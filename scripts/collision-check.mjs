@@ -30,6 +30,7 @@ globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo()
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath, boxSegment, WALL_THICKNESS } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
+const { CarDamage } = await import('../src/damage.js');
 const { carBoxes, boxOverlap, boxGone } = await import('../src/carShape.js');
 const { collideCars, CONTACTS, Race, AIDriver, teamPace } = await import('../src/ai.js');
 const { TEAMS } = await import('../src/teams.js');
@@ -1292,6 +1293,66 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       `${id}: stopped ${along ? `${along} m past its box` : `${yaw} rad crooked in its box`}, gives up the stop and leaves the lane`,
       `gave up ${gaveUp === null ? 'never' : `after ${gaveUp.toFixed(1)} s`}, ${e.driver.pit ? `still in the stop (${e.pitStop.state}, ${car.speed.toFixed(1)} m/s)` : `out of the lane after ${t.toFixed(1)} s`}`);
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Tyre damage that develops (#108): a puncture after a cut, a slow deflation over time, and a wheel
+// torn off in a heavy hit square on it, not in a medium one.
+console.log('\n== Tyre damage (#108)');
+{
+  // a cut: a piece of debris hits the left front tyre (hitPart with cut), the air goes out in seconds
+  const cut = new CarPhysics(P, P.gridPose(0));
+  cut.damage.hitPart('tyre', 0, 0.15, 0, true);
+  check(cut.damage.leak[0] > 0 && cut.damage.tyre[0] < 0.3, 'puncture after a cut: the tyre leaks without being much damaged', `leak ${cut.damage.leak[0].toFixed(3)}/s, damage ${cut.damage.tyre[0].toFixed(2)}`);
+  const nocut = new CarPhysics(P, P.gridPose(0));
+  nocut.damage.hitPart('tyre', 0, 0.15, 0, false);
+  check(nocut.damage.leak[0] === 0, 'a battering this light (not a cut) does not puncture', `leak ${nocut.damage.leak[0]}`);
+
+  // slow deflation over time: grip falls and drag rises as the air goes; the car coasts shorter and pulls to the flat side
+  const coast = (leak) => {
+    const car = new CarPhysics(P, P.gridPose(0));
+    car.vel.x = Math.sin(car.yaw) * 45; car.vel.z = Math.cos(car.yaw) * 45; car.speed = 45;
+    for (const w of car.wheels) w.omega = 45 / w.r;
+    if (leak) car.damage.startLeak(0, leak);
+    const air = [];
+    for (let i = 0; i < 3 / dt; i++) {
+      car.step({ throttle: 0, brake: 0, steer: 0 }, dt);
+      if (i % (1 / dt) === 0) air.push(car.damage.air[0]);
+    }
+    return { car, air, v: car.speed, lat: car.lateral };
+  };
+  const clean = coast(0), slow = coast(1 / 8);
+  check(slow.air[1] < slow.air[0] && slow.air[2] < slow.air[1] && slow.air[2] > 0, 'slow deflation: the air goes steadily over time', slow.air.map((a) => a.toFixed(2)).join(' → '));
+  check(clean.air.every((a) => a === 1), 'no leak, no air lost', clean.air.join(' '));
+  check(slow.v < clean.v - 0.2, 'a deflating tyre drags: the car coasts slower', `${slow.v.toFixed(1)} m/s against ${clean.v.toFixed(1)}`);
+  check(slow.lat - clean.lat > 0.1, 'the car pulls towards the flat (left front) side', `${(slow.lat - clean.lat).toFixed(2)} m`);
+  const grip = (c) => c.car.wheels[0].grip / c.car.wheels[1].grip;
+  check(grip(slow) < 0.9 * grip(clean), 'the flat tyre has lost grip', `${grip(slow).toFixed(2)} against ${grip(clean).toFixed(2)}`);
+
+  // a damaged tyre can fail later: scheduled by the hit, then a slow leak starts on its own
+  const late = new CarDamage();
+  for (let c = 0; c < 4 && late.failAt.every((t) => t === Infinity); c++) late.add('tyre', c, 0.45); // some hit's dice fall to fail
+  let started = null;
+  for (let t = 0; t < 200 && started === null; t += 0.5) { late.step(0.5); if (late.leak.some((r) => r > 0)) started = t; }
+  check(late.failAt.every((t) => t === Infinity) && started !== null && started > 15, 'a damaged tyre starts to leak some time after the hit', `after ${started} s`);
+
+  // a wheel off: a heavy hit square on the wheel, not a medium one (side-on into the pit wall)
+  const side = (v) => run({ ...fromWall(WALL_THICKNESS / 2 + 1.0 + 0.3, -10, ...t), speed: 15, slide: [-n[0] * v, -n[1] * v], time: 1.5 });
+  const heavy = side(22), medium = side(12);
+  check(heavy.car.damage.wheelOff.some(Boolean) && heavy.car.damage.undrivable, 'wheel off: a heavy hit (22 m/s, 80 km/h) square on the wheels tears one off and wrecks the car', `off ${heavy.car.damage.wheelOff.map(Number)} tyre ${heavy.car.damage.tyre.map((x) => x.toFixed(2))}`);
+  check(!medium.car.damage.wheelOff.some(Boolean), 'wheel off: not in a medium hit (12 m/s, 43 km/h)', `off ${medium.car.damage.wheelOff.map(Number)} tyre ${medium.car.damage.tyre.map((x) => x.toFixed(2))}`);
+  const head = run({ ...fromWall(6, -6, ...into30), speed: 30, time: 2 });
+  check(!head.car.damage.wheelOff.some(Boolean), 'wheel off: not in a head-on hit (the nose and wing take it, not the wheel)', `off ${head.car.damage.wheelOff.map(Number)}`);
+  // the car with a wheel off: its corner on the road, no grip there, and it stays up
+  const off = new CarPhysics(P, P.gridPose(0));
+  off.damage.loseWheel(2);
+  for (let i = 0; i < 4 / dt; i++) off.step({ throttle: 0, brake: 0, steer: 0 }, dt);
+  check(off.wheels[2].grip === 0 && Math.abs(off.roll) < 0.35 && Math.abs(off.pitch) < 0.35 && !off.airborne, 'a car with a wheel off sits on that corner, upright', `roll ${off.roll.toFixed(2)} pitch ${off.pitch.toFixed(2)} z ${off.z.toFixed(2)}`);
+  // new tyres and a reset
+  const fix = new CarDamage();
+  fix.startLeak(1, 0.1); fix.spot[2] = 0.3; fix.step(5);
+  fix.repairTyres();
+  check(!fix.any, 'a pit stop (new tyres) puts the air and the flat spots right', JSON.stringify(fix.air));
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall checks pass');
