@@ -35,6 +35,7 @@ export const DAMAGE = {
 
   // front wing
   wingBreak: 0.7, // a wing half this damaged falls off
+  wingSideShare: 0.5, // a wall hit square on the side (not head-on) hurts a wing this much as a head-on one: a scraped endplate bends, it takes a nose-first hit to snap it
   wingAeroShare: 0.6, // share of its side's front downforce made by each half of the front wing
   bentAeroLoss: 0.6, // fraction of a half's downforce lost per unit damage while still attached
   wingDrag: 0.04, // fraction of the car's drag that comes from the whole front wing
@@ -66,7 +67,7 @@ export const DAMAGE = {
   mirrorCrush: 0.5, // ... and takes the mirror past this much
   noseWing: 0.5, // share of a hit on the nose's tip that each front wing half takes
   diffuser: 0.5, // share of a hit on the gearbox that the floor (diffuser) on that side takes
-  wingCrush: 0.1, // m a wing is crushed past its limit (ai.js) for a full hit: a fast clip snaps it, a steady shove bends it
+  wingCrush: 0.2, // m a wing is crushed past its limit (ai.js) for a full hit: a fast clip snaps it, a steady shove bends it
   // landings (landing()): how hard a corner was hit, as the speed of a quarter of the car
   // landing on it (physics.js: the push it took over a quarter of the car's mass)
   landMin: 3, // m/s: softer than this is free (≈ a 0.5 m drop: the suspension takes it)
@@ -87,7 +88,7 @@ const D = DAMAGE;
 const sideY = (s) => (s ? -1 : 1);
 export const PARTS = [
   // front wing: endplate tip, the endplate's outer face and the mainplane's leading edge
-  ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.4, pts: [[2.98, 0.98], [2.3, 0.98], [2.98, 0.35]].map(([x, y]) => [x, y * sideY(s)]) })),
+  ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.0, pts: [[2.98, 0.98], [2.3, 0.98], [2.98, 0.35]].map(([x, y]) => [x, y * sideY(s)]) })),
   // rear wing: endplates and the trailing edge
   { part: 'rearWing', i: null, k: 1.2, pts: [[-2.74, 0.5], [-2.74, -0.5], [-2.45, 0.51], [-2.45, -0.51]] },
   // power unit / gearbox: behind it only the rear crash structure and the wing
@@ -204,6 +205,7 @@ export class CarDamage {
     for (const p of PARTS) {
       let e = 0; // 1 = at the first contact, 0 = just beyond the crush depth
       for (const q of p.pts) e = Math.max(e, 1 - (first - reach(q)) / depth);
+      if (p.part === 'wing') e *= D.wingSideShare + (1 - D.wingSideShare) * Math.max(0, fwd);
       if (e > 0) this.add(p.part, p.i, hit * p.k * e);
     }
     // a big hit anywhere shakes the power unit and the gearbox
