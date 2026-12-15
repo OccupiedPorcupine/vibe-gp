@@ -64,7 +64,7 @@ function lap(P, line, scale, brake) {
     const slide = Math.max(...car.wheels.map((w) => w.slide));
     // ran wide: off the edge of the asphalt (kerbs are fine) or close to a wall
     const i = car.trackIndex;
-    const wide = car.lateral > Math.min(P.hw + 0.8, P.wallL[i] - 1.4) || car.lateral < -Math.min(P.hw + 0.8, P.wallR[i] - 1.4);
+    const wide = car.lateral > Math.min(P.hwI[i] + 0.8, P.wallL[i] - 1.4) || car.lateral < -Math.min(P.hwI[i] + 0.8, P.wallR[i] - 1.4);
     if (OFF.has(car.surface) || car.wallHit > 0.05 || wide || e.driver.stuck > 1) trouble[k] = 1;
     if (car.wallHit > 0.05) wall = true;
     if (slide > 1.6) headroom[k] = 0; // a real slide (the steering assist runs the fronts a little past peak anyway)

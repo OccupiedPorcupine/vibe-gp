@@ -94,8 +94,8 @@ export function findCorners(P, v) {
  */
 export function wantedWalls(P, corners, scale) {
   const N = P.N, ds = P.ds;
-  const base = P.hw + KERB_WIDTH + P.runoff;
-  const L = new Float64Array(N).fill(base), R = new Float64Array(N).fill(base);
+  const base = Float64Array.from(P.hwI, (h) => h + KERB_WIDTH + P.runoff); // per sample: the road's width varies
+  const L = Float64Array.from(base), R = Float64Array.from(base);
   if (scale > 0) {
     for (const c of corners) {
       const vOut = Math.max(c.vE, c.vC);
@@ -105,7 +105,7 @@ export function wantedWalls(P, corners, scale) {
       const a = c.i0 - Math.round(40 / ds), b = c.i1 + Math.round((30 + 0.5 * c.vC) / ds);
       for (let i = a; i <= b; i++) {
         const w = P.wrap(i);
-        out[w] = Math.max(out[w], base + extra);
+        out[w] = Math.max(out[w], base[w] + extra);
       }
     }
   }
@@ -120,7 +120,7 @@ export function wantedWalls(P, corners, scale) {
  * point that is too close: to the road itself for nearby stretches (an S-bend curling back),
  * or into the run-off of a separate stretch, or onto the pit lane and garages.
  */
-export function clearWidened(P, wl, wr, base) {
+export function clearWidened(P, wl, wr, base) { // base: the unwidened wall offset at each sample
   const N = P.N, ds = P.ds;
   const cell = 25, grid = new Map();
   const key = (x, z) => `${Math.floor(x / cell)},${Math.floor(z / cell)}`;
@@ -132,8 +132,8 @@ export function clearWidened(P, wl, wr, base) {
   for (let i = 0; i < N; i++) add(P.px[i], P.pz[i], i);
   const pit = P.pit;
   if (pit) for (let j = 0; j < pit.N; j++) add(pit.px[j], pit.pz[j], -1 - j);
-  const reach = Math.max(base, PIT_CLEAR) + MAX_EXTRA + 2;
-  const roadClear = P.hw + KERB_WIDTH + 3;
+  const baseMax = base.reduce((m, v) => Math.max(m, v), 0);
+  const reach = Math.max(baseMax, PIT_CLEAR) + MAX_EXTRA + 2;
   const ok = (i, x, z, t) => {
     const cx = Math.floor(x / cell), cz = Math.floor(z / cell), r = Math.ceil(reach / cell);
     for (let gx = cx - r; gx <= cx + r; gx++) {
@@ -152,10 +152,10 @@ export function clearWidened(P, wl, wr, base) {
           if (d >= reach) continue;
           const sd = Math.abs(i - j) * ds, sdist = Math.min(sd, P.length - sd);
           let need;
-          if (sdist < 2 * t + 30) need = roadClear; // the same stretch curling back
+          if (sdist < 2 * t + 30) need = P.hwI[j] + KERB_WIDTH + 3; // the same stretch curling back
           else {
             const facing = dx * P.leftX(j) + dz * P.leftZ(j) > 0 ? wl[j] : wr[j];
-            need = Math.max(base, Math.min(facing, base + MAX_EXTRA)) + 1;
+            need = Math.max(base[j], Math.min(facing, base[j] + MAX_EXTRA)) + 1;
           }
           if (d < need) return false;
         }
@@ -165,9 +165,9 @@ export function clearWidened(P, wl, wr, base) {
   };
   for (const [side, wall] of [[1, wl], [-1, wr]]) {
     for (let i = 0; i < N; i++) {
-      if (wall[i] <= base + 0.5) continue;
+      if (wall[i] <= base[i] + 0.5) continue;
       const lx = P.leftX(i) * side, lz = P.leftZ(i) * side;
-      let t = base;
+      let t = base[i];
       while (t + 2 <= wall[i] && ok(i, P.px[i] + lx * (t + 2), P.pz[i] + lz * (t + 2), t + 2)) t += 2;
       if (t + 2 > wall[i] && ok(i, P.px[i] + lx * wall[i], P.pz[i] + lz * wall[i], wall[i])) t = wall[i];
       wall[i] = t;

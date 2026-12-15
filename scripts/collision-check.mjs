@@ -1249,9 +1249,9 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
     const { T, L, e, car, step, go } = setup(id);
     const pit = T.pit;
     let jOff = 0;
-    while (jOff < pit.N - 1 && Math.abs(pit.mainLat[jOff]) < T.hw - 2.5) jOff++;
+    while (jOff < pit.N - 1 && Math.abs(pit.mainLat[jOff]) < T.hwI[pit.mainI[jOff]] - 2.5) jOff++;
     const s0 = (pit.mainS[jOff] + 100) % L;
-    go(T.poseAt(s0, pit.side * (T.hw - 1.5)), 30);
+    go(T.poseAt(s0, pit.side * (T.hwAt(s0) - 1.5)), 30);
     step(); // onPitLane is left over from the grid
     e.driver.planLap = e.lap;
     e.driver.pit = { phase, compound: car.compound, wing: false, served: false };

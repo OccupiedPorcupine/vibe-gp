@@ -65,10 +65,10 @@ export const PIT = {
 export class TrackPath {
   constructor(def) {
     this.def = def;
-    this.width = def.width ?? 14;
-    this.hw = this.width / 2;
+    this.width = def.width ?? 14; // the default road width: where def.widths has none
     this.runoff = def.runoff ?? DEFAULT_RUNOFF;
     this.sample();
+    this.sampleWidth();
     this.sampleElevation();
     this.computeKerbs();
     this.computeBanking();
@@ -130,6 +130,47 @@ export class TrackPath {
   }
 
   /**
+   * Road half width along the lap: hwI[i] at each sample, hwAt(s) at any lap metre. A track
+   * with def.widths [{ at, width }, ...] (lap metres from the start line, a closed loop) has
+   * the width blended smoothly between the knots; with none it is def.width everywhere.
+   * hwMin / hwMax: the narrowest / widest it gets.
+   */
+  sampleWidth() {
+    const N = this.N, w = this.def.widths;
+    this.hwI = new Float64Array(N);
+    if (!w?.length) {
+      this.hwI.fill(this.width / 2);
+      this.widthKnots = null;
+    } else {
+      this.widthKnots = [...w].sort((a, b) => a.at - b.at);
+      for (let i = 0; i < N; i++) this.hwI[i] = this.hwAt(i * this.ds);
+    }
+    this.hwMin = Math.min(...this.hwI);
+    this.hwMax = Math.max(...this.hwI);
+  }
+
+  /** The road's half width at a car's nearest centreline sample (`trackIndex`, -1 before it has one). */
+  hwNear(i) {
+    return this.hwI[i < 0 ? 0 : i % this.N];
+  }
+
+  /** The road's half width (m) at lap metre s (wraps round the lap). */
+  hwAt(s) {
+    const k = this.widthKnots;
+    if (!k) return this.width / 2;
+    const L = this.length, n = k.length;
+    s = ((s % L) + L) % L;
+    let j = 0; // the last knot at or before s (the last one wraps from the previous lap)
+    while (j < n && k[j].at <= s) j++;
+    const a = k[(j - 1 + n) % n], b = k[j % n];
+    let sa = a.at, sb = b.at;
+    if (sa > s) sa -= L; // before the first knot: the last one is the previous lap's
+    if (sb <= s) sb += L; // after the last: the first one is next lap's
+    const t = sb > sa ? (s - sa) / (sb - sa) : 0;
+    return (a.width + (b.width - a.width) * t * t * (3 - 2 * t)) / 2;
+  }
+
+  /**
    * Heights along the lap: py (m, relative to the start line), grade (dh/ds) and
    * vertical curvature vcurv (d²h/ds², 1/m; + = a dip that compresses the car).
    */
@@ -172,15 +213,18 @@ export class TrackPath {
   /** Road height `lat` metres left of the centreline (the centreline itself by default). */
   heightAt(s, lat = 0) {
     const h = this.lerpAt(this.py, s);
-    return lat === 0 ? h : h + this.lerpAt(this.bank, s) * Math.min(this.bankEdge, Math.max(-this.bankEdge, lat));
+    if (lat === 0) return h;
+    const e = this.lerpAt(this.bankEdgeI, s);
+    return h + this.lerpAt(this.bank, s) * Math.min(e, Math.max(-e, lat));
   }
   /** Rise of the road per metre to the left at s, at lateral offset lat (0 on the level run-off). */
   bankAt(s, lat = 0) {
-    return Math.abs(lat) < this.bankEdge ? this.lerpAt(this.bank, s) : 0;
+    return Math.abs(lat) < this.lerpAt(this.bankEdgeI, s) ? this.lerpAt(this.bank, s) : 0;
   }
   /** Ground height at sample i, `lat` metres left of the centreline. */
   roadY(i, lat) {
-    return this.py[i] + this.bank[i] * Math.min(this.bankEdge, Math.max(-this.bankEdge, lat));
+    const e = this.bankEdgeI[i];
+    return this.py[i] + this.bank[i] * Math.min(e, Math.max(-e, lat));
   }
   /** Unit normal of the road surface at sample i, along and across (the tilted part). */
   roadNormal(i) {
@@ -234,8 +278,7 @@ export class TrackPath {
 
   computeWalls() {
     const N = this.N;
-    const base = this.hw + KERB_WIDTH + this.runoff;
-    const minWall = this.hw + KERB_WIDTH + 1.5;
+    const base = this.hwMax + KERB_WIDTH + this.runoff; // the widest the road gets (a reach for neighbours)
     // the default run-off, widened on the outside of corners by how fast cars get there
     this.speedEst = speedProfile(this);
     this.turns = findCorners(this, this.speedEst);
@@ -245,7 +288,7 @@ export class TrackPath {
     // measured run-off widths (track edge to barrier face), later entries winning
     this.resolveEntries(this.surfaceSpec().width, (i0, sgn, a, b, e) => {
       const w = sgn > 0 ? wl : wr;
-      for (let d = a; d <= b; d++) w[this.wrap(i0 + d)] = this.hw + e[4] + WALL_THICKNESS / 2;
+      for (let d = a; d <= b; d++) { const i = this.wrap(i0 + d); w[i] = this.hwI[i] + e[4] + WALL_THICKNESS / 2; }
     });
     for (let i = 0; i < N; i++) {
       const k = this.curvature[i];
@@ -282,8 +325,8 @@ export class TrackPath {
             if (Math.abs(this.py[j] - this.py[i]) > GRADE_SEP) {
               // a crossing on a bridge: both roads get close walls (parapets above, the
               // abutments below) for as long as the other road is underneath / overhead
-              if (d < this.hw * 2 + KERB_WIDTH + BRIDGE_WALL) {
-                const lim = this.hw + KERB_WIDTH + BRIDGE_WALL;
+              if (d < this.hwI[i] + this.hwI[j] + KERB_WIDTH + BRIDGE_WALL) {
+                const lim = this.hwI[i] + KERB_WIDTH + BRIDGE_WALL;
                 wl[i] = Math.min(wl[i], lim);
                 wr[i] = Math.min(wr[i], lim);
                 if (this.py[i] > this.py[j]) this.bridge[i] = 1;
@@ -294,18 +337,19 @@ export class TrackPath {
             const side = dx * this.leftX(i) + dz * this.leftZ(i);
             if (side > 0) wl[i] = Math.min(wl[i], lim);
             else wr[i] = Math.min(wr[i], lim);
-            if (lim < minWall && i < j) this.overlaps.push({ i, j, d });
+            if (lim < this.hwI[i] + KERB_WIDTH + 1.5 && i < j) this.overlaps.push({ i, j, d });
           }
         }
       }
     }
     // widened run-off never reaches into another stretch's run-off or the pit lane
-    clearWidened(this, wl, wr, base);
+    clearWidened(this, wl, wr, want.base);
     // smooth: erode (min over a window) then blur, so walls never jump inwards abruptly
     const win = Math.round(16 / this.ds);
     this.wallL = boxFilter(minFilter(wl, win), win);
     this.wallR = boxFilter(minFilter(wr, win), win);
     for (let i = 0; i < N; i++) {
+      const minWall = this.hwI[i] + KERB_WIDTH + 1.5;
       this.wallL[i] = Math.max(this.wallL[i], minWall);
       this.wallR[i] = Math.max(this.wallR[i], minWall);
     }
@@ -345,7 +389,7 @@ export class TrackPath {
       }
     });
     const inTunnel = (i) => (this.def.tunnels ?? []).some(([a, b]) => i * this.ds >= a - 10 && i * this.ds <= b + 10);
-    const reach = this.hw + KERB_WIDTH + this.runoff + 2;
+    const reach = this.hwMax + KERB_WIDTH + this.runoff + 2;
     const limL = new Float64Array(N).fill(Infinity), limR = new Float64Array(N).fill(Infinity);
     for (let i = 0; i < N; i++) {
       if (inTunnel(i)) continue;
@@ -377,7 +421,7 @@ export class TrackPath {
       for (let i = 0; i < N; i++) {
         if (sm[i] < wall[i]) {
           wall[i] = Math.max(sm[i], STREET_MIN);
-          if (wall[i] < this.hw + 0.3) this.cityNarrow[i] = 1;
+          if (wall[i] < this.hwI[i] + 0.3) this.cityNarrow[i] = 1;
         }
       }
     }
@@ -390,7 +434,7 @@ export class TrackPath {
    * where a wall or the pit lane takes their place.
    */
   applyPitWalls() {
-    const N = this.N, hw = this.hw;
+    const N = this.N, hwI = this.hwI;
     this.openL = new Uint8Array(N);
     this.openR = new Uint8Array(N);
     this.pitWall = new Uint8Array(N); // wall on the pit side is a pit wall here
@@ -428,6 +472,7 @@ export class TrackPath {
               // which edge of the lane faces this part of the track
               const facesOuter = Math.sign(-(dx * pit.leftX(j) + dz * pit.leftZ(j))) === pit.outer;
               let lim;
+              const hw = hwI[i];
               if (d < hw + PIT.hw * 0.5) {
                 // the lane overlaps the track (the merge itself): which edge faces it is meaningless
                 (side > 0 ? this.openL : this.openR)[i] = 1;
@@ -464,7 +509,7 @@ export class TrackPath {
         }
         for (let i = 0; i < N; i++) {
           if (near[i] && sm[i] < wall[i] - 0.25) {
-            wall[i] = Math.max(sm[i], hw + 0.45);
+            wall[i] = Math.max(sm[i], hwI[i] + 0.45);
             this.pitWall[i] = 1;
           }
         }
@@ -475,8 +520,8 @@ export class TrackPath {
     this.kerbR = new Uint8Array(N);
     for (let i = 0; i < N; i++) {
       if (!this.kerb[i]) continue;
-      this.kerbL[i] = !this.openL[i] && this.wallL[i] > hw + KERB_WIDTH + 0.5 ? 1 : 0;
-      this.kerbR[i] = !this.openR[i] && this.wallR[i] > hw + KERB_WIDTH + 0.5 ? 1 : 0;
+      this.kerbL[i] = !this.openL[i] && this.wallL[i] > hwI[i] + KERB_WIDTH + 0.5 ? 1 : 0;
+      this.kerbR[i] = !this.openR[i] && this.wallR[i] > hwI[i] + KERB_WIDTH + 0.5 ? 1 : 0;
     }
   }
 
@@ -489,7 +534,7 @@ export class TrackPath {
    */
   computeTyreBarriers() {
     const N = this.N, ds = this.ds;
-    const base = this.hw + KERB_WIDTH + this.runoff;
+    const base = (i) => this.hwI[i] + KERB_WIDTH + this.runoff;
     const before = Math.round(15 / ds), after = Math.round(45 / ds), taper = Math.max(1, Math.round(6 / ds));
     for (const side of [1, -1]) {
       const wall = side > 0 ? this.wallL : this.wallR;
@@ -502,7 +547,7 @@ export class TrackPath {
         for (let d = -before; d <= after; d++) want[this.wrap(i + d)] = 1;
       }
       for (let i = 0; i < N; i++) {
-        const roomy = wall[i] >= base - 1 && !open[i] && !(pitSide && this.pitWall[i]);
+        const roomy = wall[i] >= base(i) - 1 && !open[i] && !(pitSide && this.pitWall[i]);
         if (!roomy) want[i] = 0;
       }
       // erode then blur: the stack tapers to nothing inside the allowed stretch
@@ -521,7 +566,8 @@ export class TrackPath {
   computeBanking() {
     const N = this.N, ds = this.ds;
     this.bank = new Float64Array(N);
-    this.bankEdge = this.hw + KERB_WIDTH;
+    this.bankEdgeI = this.hwI.map((h) => h + KERB_WIDTH); // how far out the road's tilt reaches, from the centreline
+    this.bankEdge = this.hwMax + KERB_WIDTH; // at its widest
     for (const [at, from, to, degrees, ramp = 40] of this.def.land?.banking ?? []) {
       const i0 = this.anchorIndex(at);
       if (i0 < 0) continue;
@@ -619,7 +665,7 @@ export class TrackPath {
    * and its inner edge sweeps out to the barrier at each end of a trap.
    */
   computeRunoff() {
-    const N = this.N, ds = this.ds, hw = this.hw;
+    const N = this.N, ds = this.ds;
     const spec = this.surfaceSpec();
     // hand-placed entries, plus ones placed from the corners by the circuit's style
     const auto = autoSurfaces(this, this.turns, spec.auto);
@@ -632,7 +678,7 @@ export class TrackPath {
     this.gravelOutR = new Float32Array(N);
     this.sausageL = new Uint8Array(N);
     this.sausageR = new Uint8Array(N);
-    this.sausageLat = hw + KERB_WIDTH + SAUSAGE.gap; // inner edge, from the centreline
+    this.sausageLatI = this.hwI.map((h) => h + KERB_WIDTH + SAUSAGE.gap); // inner edge, from the centreline
     const resolve = (list, each) => this.resolveEntries(list, each);
     this.runoffWarnings ??= [];
 
@@ -663,7 +709,6 @@ export class TrackPath {
       const k = e[4], obj = k && typeof k === 'object' ? k : null;
       const kind = obj || k === 'paint' ? 2 : 1;
       const strip = obj ? obj.strip : e[5];
-      const w = kind === 2 && strip > 0 ? hw + KERB_WIDTH + strip : Infinity;
       const grass = obj?.beyond === 'grass' || (!obj && e[6] === 'grass') ? 1 : 0;
       const pi = obj?.bands ? paintIndex(obj.bands[0][1], obj.bands)
         : obj?.paint !== undefined || obj?.pattern ? paintIndex(obj.paint ?? this.paints[0], obj.pattern) : 0;
@@ -671,6 +716,7 @@ export class TrackPath {
       for (let d = a; d <= b; d++) {
         const i = this.wrap(i0 + d);
         (L ? this.pavedL : this.pavedR)[i] = kind;
+        const w = kind === 2 && strip > 0 ? this.hwI[i] + KERB_WIDTH + strip : Infinity;
         (L ? this.paintOutL : this.paintOutR)[i] = w;
         (L ? this.grassOutL : this.grassOutR)[i] = w < Infinity ? grass : 0;
         (L ? this.paintIdxL : this.paintIdxR)[i] = pi;
@@ -680,7 +726,7 @@ export class TrackPath {
     const taper = Math.max(1, Math.round(10 / ds));
     resolve(traps, (i0, sgn, a, b, e) => {
       // a strip of grass (or paved run-off) between the kerb and the stones
-      const gravelIn = hw + KERB_WIDTH + (e[4] ?? 1.2);
+      const gravelInAt = (i) => this.hwI[i] + KERB_WIDTH + (e[4] ?? 1.2);
       const wall = sgn > 0 ? this.wallL : this.wallR, tyre = sgn > 0 ? this.tyreL : this.tyreR;
       const open = sgn > 0 ? this.openL : this.openR;
       const pitSide = this.pit && this.pit.side === sgn;
@@ -690,7 +736,7 @@ export class TrackPath {
       for (let d = a; d <= b; d++) {
         const i = this.wrap(i0 + d);
         const outer = wall[i] - (tyre[i] > 0 ? 0.6 : WALL_THICKNESS / 2 + 0.6);
-        room.push(!open[i] && !(pitSide && this.pitWall[i]) && !this.bridge?.[i] && outer - gravelIn >= 3 ? outer : 0);
+        room.push(!open[i] && !(pitSide && this.pitWall[i]) && !this.bridge?.[i] && outer - gravelInAt(i) >= 3 ? outer : 0);
       }
       for (let d0 = 0; d0 < room.length; ) {
         if (!room[d0]) {
@@ -704,7 +750,7 @@ export class TrackPath {
           for (let d = d0; d <= d1; d++) {
             const i = this.wrap(i0 + a + d), outer = room[d];
             const t = Math.min(1, Math.min(d - d0, d1 - d) / taper);
-            const inner = outer - (outer - gravelIn) * (t * t * (3 - 2 * t)) - 0.01;
+            const inner = outer - (outer - gravelInAt(i)) * (t * t * (3 - 2 * t)) - 0.01;
             // overlapping entries: keep the widest band
             if (!outA[i] || inner < inA[i]) inA[i] = inner;
             outA[i] = Math.max(outA[i], outer);
@@ -719,7 +765,7 @@ export class TrackPath {
         const sgn = side || (Math.abs(k) > 1 / 150 ? Math.sign(k) : 0);
         if (!sgn) continue;
         const wall = sgn > 0 ? this.wallL : this.wallR;
-        if (wall[i] > this.sausageLat + SAUSAGE.width + 1) (sgn > 0 ? this.sausageL : this.sausageR)[i] = 1;
+        if (wall[i] > this.sausageLatI[i] + SAUSAGE.width + 1) (sgn > 0 ? this.sausageL : this.sausageR)[i] = 1;
       }
     });
   }
@@ -727,9 +773,10 @@ export class TrackPath {
   /** Surface under a point `lat` metres left of the centreline at sample i. */
   surfaceAt(i, lat) {
     const off = Math.abs(lat), left = lat > 0;
-    if (off <= this.hw) return 'asphalt';
-    if (off <= this.hw + KERB_WIDTH && (left ? this.kerbL : this.kerbR)[i]) return 'kerb';
-    if ((left ? this.sausageL : this.sausageR)[i] && off >= this.sausageLat && off <= this.sausageLat + SAUSAGE.width) return 'sausage';
+    const hw = this.hwI[i];
+    if (off <= hw) return 'asphalt';
+    if (off <= hw + KERB_WIDTH && (left ? this.kerbL : this.kerbR)[i]) return 'kerb';
+    if ((left ? this.sausageL : this.sausageR)[i] && off >= this.sausageLatI[i] && off <= this.sausageLatI[i] + SAUSAGE.width) return 'sausage';
     const gIn = (left ? this.gravelInL : this.gravelInR)[i], gOut = (left ? this.gravelOutL : this.gravelOutR)[i];
     if (gOut && off >= gIn && off <= gOut) return 'gravel';
     if ((left ? this.pavedL : this.pavedR)[i] && !((left ? this.grassOutL : this.grassOutR)[i] && off > (left ? this.paintOutL : this.paintOutR)[i])) return 'runoff';
@@ -773,7 +820,7 @@ export class TrackPath {
       const keep = [];
       for (let j = 0; j < pit.N; j++) {
         const [x, z] = wpt(j);
-        keep.push(Math.abs(this.query(x, z).lateral) >= this.hw + KERB_WIDTH + 0.3);
+        { const q = this.query(x, z); keep.push(Math.abs(q.lateral) >= this.hwI[q.i] + KERB_WIDTH + 0.3); }
       }
       const outerEnds = [];
       for (const [j0, count] of flagRuns(keep, false)) {
@@ -950,7 +997,8 @@ export class TrackPath {
   /** Starting grid slot i (0 = pole), staggered left/right behind the line. */
   gridPose(slot) {
     const dist = 11 + slot * 8;
-    const lateral = slot % 2 === 0 ? this.hw * 0.45 : -this.hw * 0.45;
+    const hw = this.hwAt(-dist);
+    const lateral = slot % 2 === 0 ? hw * 0.45 : -hw * 0.45;
     return this.poseAt(-dist, lateral);
   }
 
@@ -992,13 +1040,15 @@ export class TrackPath {
 export class PitPath {
   constructor(main, def) {
     this.main = main;
-    const hw = main.hw;
     let pts = def.points.map(([x, y]) => [x, -y]);
     // Nearest point on the stretch of lap the lane runs beside (entry to exit), not the
     // whole lap: mid-lane another section can be nearer (Monaco's Swimming Pool), which
     // would stall the lane's lap distance and put it on that section's side.
     const qa = main.query(...pts[0]), qb = main.query(...pts[pts.length - 1]);
     const span = ((((qb.s - qa.s) % main.length) + main.length) % main.length) / main.ds;
+    // the lane is laid out against one track width: the widest along the stretch it runs beside
+    let hw = 0;
+    for (let k = 0; k <= span; k++) hw = Math.max(hw, main.hwI[main.wrap(Math.round(qa.s / main.ds) + k)]);
     const mid = main.wrap(Math.round(qa.s / main.ds + span / 2));
     const near = (x, z) => main.query(x, z, mid, Math.ceil(span / 2) + 6);
     const need = hw + PIT.wallGap + PIT.hw;

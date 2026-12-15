@@ -129,15 +129,15 @@ export class Track {
     // Flat layers a few cm apart are below depth precision from a high or distant camera,
     // so they are also layered with polygon offset: grass < road < kerbs / pit lane < paint.
     // (where a street circuit narrows between buildings, the asphalt stops under the barriers)
-    const edgeL = (i) => Math.min(P.hw, P.wallL[i]), edgeR = (i) => -Math.min(P.hw, P.wallR[i]);
-    const road = this.strip(edgeR, edgeL, 0.02, (lat) => (lat + P.hw) / P.width);
+    const edgeL = (i) => Math.min(P.hwI[i], P.wallL[i]), edgeR = (i) => -Math.min(P.hwI[i], P.wallR[i]);
+    const road = this.strip(edgeR, edgeL, 0.02, (lat, i) => (lat + P.hwI[i]) / (P.hwI[i] * 2));
     g.add(this.mesh(road, layered(asphaltMaterial(), 1)));
 
     // kerbs on each side of every corner run (none where the pit wall or pit lane takes their place)
     const kerbMat = layered(kerbMaterial(1 / 4, this.def.kerb?.colors), 2); // one stripe pair every 4 m
     for (const side of [1, -1]) {
       for (const [i0, count] of this.runs(side > 0 ? P.kerbL : P.kerbR)) {
-        const a = side * P.hw, bEdge = side * (P.hw + KERB_WIDTH);
+        const a = (i) => side * P.hwI[i], bEdge = (i) => side * (P.hwI[i] + KERB_WIDTH);
         g.add(this.mesh(this.strip(a, bEdge, 0.04, (lat) => Math.abs(lat), i0, count), kerbMat));
       }
     }
@@ -156,8 +156,8 @@ export class Track {
     // start line, gantry, grid boxes
     const start = P.poseAt(0);
     const line = new THREE.Mesh(
-      planeXZ(-P.hw, -0.6, P.hw, 0.6, 0.03),
-      layered(checkerMaterial(P.width / 0.6, 2), 3),
+      planeXZ(-P.hwAt(0), -0.6, P.hwAt(0), 0.6, 0.03),
+      layered(checkerMaterial(P.hwAt(0) * 2 / 0.6, 2), 3),
     );
     line.position.set(start.x, start.y, start.z);
     line.rotation.set(-Math.atan(start.grade), start.yaw, 0, 'YXZ');
@@ -339,8 +339,8 @@ export class Track {
         a: [P.px[i] + lx * latA, P.roadY(i, latA) + y, P.pz[i] + lz * latA],
         b: [P.px[i] + lx * latB, P.roadY(i, latB) + y, P.pz[i] + lz * latB],
         na: P.roadNormal(i),
-        uva: [s, uvY(latA)],
-        uvb: [s, uvY(latB)],
+        uva: [s, uvY(latA, i)],
+        uvb: [s, uvY(latB, i)],
       };
     });
   }
@@ -355,18 +355,18 @@ export class Track {
     // paved run-off (runoff `paved` entries): from the track edge (under the kerb) out to
     // the barrier, or to where a gravel trap starts
     const asphaltRunoff = layered(runoffMaterial(), 1);
-    const paintMats = P.paints.map((p) => layered(runoffMaterial(p, p[2], P.bankEdge), 1));
+    const paintMats = P.paints.map((p) => layered(runoffMaterial(p, p[2], P.hwMax + KERB_WIDTH), 1));
     for (const side of [1, -1]) {
       const kinds = side > 0 ? P.pavedL : P.pavedR;
       const wall = side > 0 ? P.wallL : P.wallR, tyre = side > 0 ? P.tyreL : P.tyreR;
       const gIn = side > 0 ? P.gravelInL : P.gravelInR, gOut = side > 0 ? P.gravelOutL : P.gravelOutR;
       const paintOut = side > 0 ? P.paintOutL : P.paintOutR;
       const grassOut = side > 0 ? P.grassOutL : P.grassOutR, paintIdx = side > 0 ? P.paintIdxL : P.paintIdxR;
-      const outerOf = (i) => Math.max(P.hw + 0.5, gOut[i] > 0 ? gIn[i] : wall[i] + tyre[i]);
+      const outerOf = (i) => Math.max(P.hwI[i] + 0.5, gOut[i] > 0 ? gIn[i] : wall[i] + tyre[i]);
       // kind 1: plain asphalt (also beyond a painted strip), kind 2: painted
       const lats = [
-        (i) => (kinds[i] === 1 ? [P.hw, outerOf(i)] : [Math.min(paintOut[i], outerOf(i)), outerOf(i)]),
-        (i) => [P.hw, Math.min(paintOut[i], outerOf(i))],
+        (i) => (kinds[i] === 1 ? [P.hwI[i], outerOf(i)] : [Math.min(paintOut[i], outerOf(i)), outerOf(i)]),
+        (i) => [P.hwI[i], Math.min(paintOut[i], outerOf(i))],
       ];
       // (one mesh per material: plain asphalt, then each paint colour pair)
       const groups = [[1, asphaltRunoff, (i) => kinds[i] === 1 || (kinds[i] === 2 && !grassOut[i] && paintOut[i] < outerOf(i) - 0.3)]];
@@ -378,10 +378,10 @@ export class Track {
           // over a banked stretch, one ribbon on the tilted part and one on the level beyond
           let banked = false;
           for (let k = 0; k < n; k++) banked ||= P.bank[P.wrap(i0 + k)] !== 0;
-          const clips = banked ? [[0, P.bankEdge], [P.bankEdge, Infinity]] : [[0, Infinity]];
-          for (const [c0, c1] of clips) {
+          const clips = banked ? [[() => 0, (i) => P.bankEdgeI[i]], [(i) => P.bankEdgeI[i], () => Infinity]] : [[() => 0, () => Infinity]];
+          for (const [clip0, clip1] of clips) {
             const geo = ribbonGeometry(n, (k) => {
-              const i = P.wrap(i0 + k), lx = P.leftX(i), lz = P.leftZ(i);
+              const i = P.wrap(i0 + k), lx = P.leftX(i), lz = P.leftZ(i), c0 = clip0(i), c1 = clip1(i);
               const [la, lb] = lats[kind - 1](i);
               const a = side * Math.min(c1, Math.max(c0, la)), b = side * Math.min(c1, Math.max(c0, lb));
               return {
@@ -432,7 +432,7 @@ export class Track {
           const i = P.wrap(i0 + k), lx = P.leftX(i), lz = P.leftZ(i);
           const ramp = Math.min(1, k / 1.5, (n - 1 - k) / 1.5); // ends slope down to the ground
           for (const [f, hf] of prof) {
-            const lat = side * (P.sausageLat + f * SAUSAGE.width);
+            const lat = side * (P.sausageLatI[i] + f * SAUSAGE.width);
             pos.push(P.px[i] + lx * lat, P.roadY(i, lat) + 0.02 + hf * SAUSAGE.height * Math.max(0, ramp), P.pz[i] + lz * lat);
             uvs.push((i0 + k) * P.ds, f);
           }
@@ -518,11 +518,11 @@ export class Track {
     for (const sgn of [1, -1]) {
       const w0 = sgn > 0 ? P.wallL : P.wallR, ty = sgn > 0 ? P.tyreL : P.tyreR;
       const wall = w0.map((w, i) => w + ty[i]); // concrete sits behind any tyre stack
-      const minEdge = P.hw + KERB_WIDTH + 0.5;
+      const minEdge = (k) => P.hwI[P.wrap(k)] + KERB_WIDTH + 0.5;
       const cap = (k) => insideCap(P.curvature[P.wrap(k)], sgn);
-      const edge = (k) => sgn * Math.max(minEdge, Math.min(wall[P.wrap(k)] + VERGE, cap(k)));
+      const edge = (k) => sgn * Math.max(minEdge(k), Math.min(wall[P.wrap(k)] + VERGE, cap(k)));
       const outer = (k) => sgn * Math.max(Math.abs(edge(k)) + 0.5, Math.min(wall[P.wrap(k)] + VERGE + SKIRT, cap(k)));
-      side(P.N + 1, mainAt, edge, outer, 1, () => sgn * P.bankEdge);
+      side(P.N + 1, mainAt, edge, outer, 1, (k) => sgn * P.bankEdgeI[P.wrap(k)]);
     }
 
     if (pit) {
@@ -628,7 +628,7 @@ export class Track {
     g.rotation.y = pose.yaw; // local +X = driver's left, local +Z = forward
     const steel = simpleMaterial(0x3a3d44, 0.4, 0.8);
     const postH = 8;
-    const half = P.hw + KERB_WIDTH + 2;
+    const half = P.hwI[pose.i] + KERB_WIDTH + 2;
     // a post never stands beyond the wall (on the pit side it sits on the pit wall)
     const xl = Math.min(half, P.wallL[pose.i]), xr = -Math.min(half, P.wallR[pose.i]);
     for (const x of [xr, xl]) {

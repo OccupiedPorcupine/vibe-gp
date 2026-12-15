@@ -142,7 +142,7 @@ export class Hud {
     this.mapPath = path;
     this.fullViewBox = `${b.minX - pad} ${b.minZ - pad} ${b.maxX - b.minX + pad * 2} ${b.maxZ - b.minZ + pad * 2}`;
     const start = path.poseAt(0);
-    const hw = path.hw, sx = start.x, sz = start.z, lx = Math.cos(start.yaw), lz = -Math.sin(start.yaw);
+    const hw = path.hwAt(0), sx = start.x, sz = start.z, lx = Math.cos(start.yaw), lz = -Math.sin(start.yaw);
     this.el.map.innerHTML = `
       <g class="map-full">
         ${path.pit ? `<path d="${path.pit.svgPath(3)}" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="${sw * 0.45}" stroke-linejoin="round"/>` : ''}

@@ -252,7 +252,7 @@ export class Flags {
     const p = e.physics, P = this.race.path;
     if (e.finished || e.cleared || p.onPitLane) return null;
     if (p.ghost) return 'retired'; // the marshals are lifting it away
-    const off = Math.abs(p.lateral) - P.hw; // m past the asphalt's edge
+    const off = Math.abs(p.lateral) - P.hwNear(p.trackIndex); // m past the asphalt's edge
     const near = off < YELLOW.reach;
     // retired: until the marshals take it, or (out of their reach) once it has settled there
     if (e.retired) return near && (off < MARSHAL.reach || !(e.still > YELLOW.settle)) ? 'retired' : null;
@@ -297,7 +297,7 @@ export class Flags {
    */
   inSCQueue(e) {
     const race = this.race, p = e.physics, L = race.path.length;
-    if (!this.underSC || Math.abs(p.lateral) > race.path.hw) return false;
+    if (!this.underSC || Math.abs(p.lateral) > race.path.hwNear(p.trackIndex)) return false;
     return [race.sc, ...race.entries].some((o) => {
       if (!o || o === e || o.retired || o.finished || o.physics.onPitLane || o.physics.ghost) return false;
       const d = lapDelta(o.physics.trackS, p.trackS, L);
@@ -364,7 +364,7 @@ export class Flags {
         any = true;
         continue;
       }
-      if (Math.abs(p.lateral) > P.hw + SC.onTrack) continue;
+      if (Math.abs(p.lateral) > P.hwNear(p.trackIndex) + SC.onTrack) continue;
       const still = e.still ?? 0;
       if (still > SC.abandon) continue; // given up on (SC.abandon)
       if (still > 1) any = true;
