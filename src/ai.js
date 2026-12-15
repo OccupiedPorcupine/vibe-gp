@@ -149,6 +149,11 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
     const crest = -P.vcurv[i];
     vcap[i] = Math.min(95, crest > 0 ? Math.sqrt((9.81 * 0.7) / crest) : 95);
   }
+  // a road narrower than the track's default leaves less room for a slide: racing cars (not the
+  // lone learner, whose profile is fitted to a clean lap) take its corners slower, by how much
+  // narrower it is. Only a track with its own widths (P.widthKnots) has any.
+  const NP = 0.45; // exponent: a road 0.6 times the default width takes corners 0.79 times as fast (measured: Nordschleife)
+  const narrow = P.widthKnots ? Float64Array.from(P.hwI, (h) => Math.min(1, (h / (P.width / 2)) ** NP)) : null;
   const K = Math.ceil(P.length / AI_SEG);
   const segOf = (i) => Math.min(K - 1, Math.floor((i * P.ds) / AI_SEG));
   const vlim = new Float64Array(N);
@@ -166,7 +171,7 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
       current = { scale, brake: brakeUse };
     }
     const v = out ?? vlim;
-    for (let i = 0; i < N; i++) v[i] = Math.min(vcap[i], vc[i] * corner * (scale ? scale[segOf(i)] : 1));
+    for (let i = 0; i < N; i++) v[i] = Math.min(vcap[i], vc[i] * corner * (out && narrow ? narrow[i] : 1) * (scale ? scale[segOf(i)] : 1));
     // the slowest point of a corner governs the few metres around it (hairpin apexes are
     // sharper than a few samples can measure)
     const w = Math.max(1, Math.round(8 / P.ds));
