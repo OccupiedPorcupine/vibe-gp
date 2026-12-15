@@ -1316,7 +1316,7 @@ export class CarPhysics {
   collideWalls(yaw0 = this.yaw) {
     const T = this.track;
     const p = this.position;
-    const pose = (this.prevPose ??= { position: null, yaw: 0, height: 0 });
+    const pose = (this.prevPose ??= { position: null, yaw: 0, height: 0, shape: this.shape }); // (the same fields as the safety car's: one object layout for the JIT)
     pose.position = this.prevPos;
     pose.yaw = yaw0;
     pose.height = this.height;

@@ -1245,14 +1245,16 @@ export function marshalLift(e) {
  * Car-to-car contacts so far (for scripts/ai-check.mjs): new touches closing at over 1 m/s,
  * and hard ones (> 5 m/s); parts: new touches by the pair of boxes that closed fastest
  * ('wingL>wheelRR', names sorted). step: collideCars() calls so far; each car's touched[i]
- * is the step its box i last touched another car (for the debug overlay).
+ * is the step its box i last touched another car (for the debug overlay). timing: set it to
+ * add up the time collideCars() takes in ms (scripts/collision-perf.mjs).
  */
-export const CONTACTS = { touches: 0, hard: 0, involving: new Map(), parts: new Map(), launches: 0, step: 0 };
+export const CONTACTS = { touches: 0, hard: 0, involving: new Map(), parts: new Map(), launches: 0, step: 0, timing: false, ms: 0 };
 let stepNo = 0;
 
 /** Car-to-car contact for every pair in the field, once per physics step of dt seconds. */
 export function collideCars(field, dt = 1 / 120) {
   CONTACTS.step = ++stepNo;
+  const t0 = CONTACTS.timing ? performance.now() : 0;
   for (let a = 0; a < field.length; a++) {
     if (field[a].physics.ghost) continue; // being lifted away by the marshals (Race.marshal)
     for (let b = a + 1; b < field.length; b++) {
@@ -1264,6 +1266,7 @@ export function collideCars(field, dt = 1 / 120) {
       for (const e of [field[a], field[b]]) CONTACTS.involving.set(e, (CONTACTS.involving.get(e) ?? 0) + 1);
     }
   }
+  if (CONTACTS.timing) CONTACTS.ms += performance.now() - t0;
 }
 
 // Car-to-car contact response
