@@ -17,14 +17,15 @@ const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
-const { Race, AIDriver, teamPace } = await import('../src/ai.js');
+const { Race, AIDriver, teamPace, raceLaps } = await import('../src/ai.js');
 const { YELLOW } = await import('../src/flags.js');
 
 const id = process.argv[2] || 'monaco', seed = +(process.argv[3] ?? 1);
 const stopAt = +(process.argv[4] ?? 70), stopFor = +(process.argv[5] ?? 25);
 const P = new TrackPath(TRACKS.find((t) => t.id === id));
 const player = new CarPhysics(P, P.gridPose(0));
-const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: 10, laps: 5, seed });
+// 5 laps, or about 25 km on a long lap (the Nordschleife: 1), as the game sets it
+const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: 10, laps: raceLaps(5, P.length), seed });
 player.reset(race.playerGrid());
 race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1), seed: 99 });
 race.player.driver.race = race;
@@ -43,7 +44,7 @@ const stats0 = {};
 
 const dt = 1 / 120;
 let hold = 3.6;
-while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length && race.time < 60 * 20) {
+while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length && race.time < 60 * 20 * Math.max(1, (race.laps * P.length) / 25000)) {
   const holding = hold > 0;
   hold -= dt;
   // the car that stops: the one running fifth at stopAt (on the asphalt), braked to a standstill on the line

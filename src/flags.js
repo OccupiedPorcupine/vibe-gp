@@ -31,9 +31,13 @@
 // the line's speed, so the cars behind close up into a queue. The pit lane stays open.
 // Once the track has been clear for SC.clear s (and it has been out SC.minOut s, with the
 // queue formed: SC.queued of the running cars within SC.queue m or SC.queueGap s of the
-// car ahead) it's in this lap: it speeds up to SC.inPace, pulls off into the pit lane's
-// mouth, the queue holds station, and racing resumes as the first of it crosses the line. Race (src/ai.js) drives the
-// car itself: spawnSC, removeSC, sc, scPeelS.
+// car ahead) it's in this lap: it speeds up to SC.inPace and pulls off into the pit lane's
+// mouth if that's within SC.inMax m, or else at a marshal post SC.inAt m up the road; the
+// queue holds station, and racing resumes as the first of it crosses the line (or passes
+// that post). Race (src/ai.js) drives the car itself: spawnSC, removeSC, sc, scPeelS.
+//
+// The timings (here and MARSHAL's) are cut to the game's short races, 5 laps by default:
+// from a car stopping to the green takes about a minute, not the two of a real race.
 
 import { MARSHAL } from './ai.js';
 
@@ -54,7 +58,7 @@ export function spinning(p) {
 export const YELLOW = {
   sector: 200, // m: marshal sectors about this long
   warn: 150, // m before a yellow sector the flag is shown
-  hold: 4, // s the flag stays out after the trouble there has gone
+  hold: 2, // s the flag stays out after the trouble there has gone
   reach: 6, // m past the asphalt edge a stopped car still brings out a yellow
   stopped: 3, // m/s: slower than this, a car on the track counts as stopped ...
   stillFor: 0.5, // ... once it has been for this long (s), and isn't just queuing: a car within
@@ -75,31 +79,31 @@ export const YELLOW = {
   // catch a car lifting to that speed, nor get past it
   near: 40, // m: two cars closer than this are watched for passes
   going: 8, // m/s: a car has got going from the grid once past this (until then it isn't 'stopped')
-  settle: 5, // s a retired car beyond the marshals' reach stands still before it stops counting
+  settle: 3, // s a retired car beyond the marshals' reach stands still before it stops counting
   brake: 12, // m/s²: the cap allows for slowing to it at this rate (a car at yellow speeds has
   brakeLook: 200, // little downforce), looking this far (m) up the road
 };
 
 export const SC = {
-  after: 12, // s one car stopped on the track brings it out ...
+  after: 8, // s one car stopped on the track brings it out ...
   pile: 2, // ... or this many stopped at once ...
   pileFor: 4, // ... each for this long (s)
   onTrack: 1, // m past the asphalt edge that still counts as on the track
-  pace: 0.8, // its speed: share of a road car's limit (src/safetyCar.js, the GT's speed profile) ...
+  pace: 0.6, // its speed: share of a road car's limit (src/safetyCar.js, the GT's speed profile) ...
   inPace: 1, // ... and on its way in to the pit lane (the queue formed, it doesn't hold it up)
-  catchUp: 0.85, // the most the field may carry behind it, catching up: share of the line's speed
+  catchUp: 0.9, // the most the field may carry behind it, catching up: share of the line's speed
   ahead: 150, // m ahead of the leader where it joins the track (clear of other cars)
-  minOut: 40, // s out at least
-  clear: 5, // s with nothing stopped on the track before it comes in
+  minOut: 20, // s out at least
+  clear: 3, // s with nothing stopped on the track before it comes in
   queue: 60, // m: the queue has formed when the cars running are this close to the one in front ...
   queueGap: 2, // ... or this many seconds behind it at their speed (a queue stretches at speed) ...
   queued: 0.7, // ... most of them
-  restartFor: 90, // s at most from pulling off to the green (the leader not reaching the line)
+  restartFor: 30, // s at most from pulling off to the green (the leader not reaching the line)
   abandon: 60, // s: a car stopped on the track this long (one the marshals don't take: the player's, or an
   // AI car still trying to get going) no longer holds the safety car out or brings it out
   // again; the field goes round it under the local yellow
-  inMax: 3000, // m: in this lap pulls it off into the pit lane's mouth if that's this close, or else
-  inAt: 1500, // ... this far up the road (a long lap: the Nordschleife), off the track at a marshal post
+  inMax: 700, // m: in this lap pulls it off into the pit lane's mouth if that's this close, or else
+  inAt: 400, // ... this far up the road, off the track at a marshal post (racing resumes there)
   warnAfter: 8, // s after it's deployed before speeding under it is warned (the whole circuit capped at once)
 };
 
@@ -283,7 +287,22 @@ export class Flags {
     if (e.isSC) return false;
     const p = e.physics;
     if (by && this.owesTo(e, by)) return true;
-    return e.retired || e.finished || p.onPitLane || p.ghost || !!this.trouble(e) || this.causing(e) || p.speed < 0.5 * this.race.line.vAt(p.trackS);
+    return e.retired || e.finished || p.onPitLane || p.ghost || !!this.trouble(e) || this.causing(e) || (p.speed < 0.5 * this.race.line.vAt(p.trackS) && !this.inSCQueue(e));
+  }
+
+  /**
+   * Under the safety car, is e (on the track) slow because the queue is, not crawling: close
+   * behind it or another running car (queuedTo)? The safety car, a road car, brakes for a
+   * corner far earlier than the line does, and the cars behind it with it.
+   */
+  inSCQueue(e) {
+    const race = this.race, p = e.physics, L = race.path.length;
+    if (!this.underSC || Math.abs(p.lateral) > race.path.hw) return false;
+    return [race.sc, ...race.entries].some((o) => {
+      if (!o || o === e || o.retired || o.finished || o.physics.onPitLane || o.physics.ghost) return false;
+      const d = lapDelta(o.physics.trackS, p.trackS, L);
+      return d > 0 && queuedTo(d, p.speed);
+    });
   }
 
   /** Once per race step, after the cars have moved. */

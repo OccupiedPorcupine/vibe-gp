@@ -35,6 +35,17 @@ console.log(`racing line built in ${(performance.now() - t0).toFixed(0)} ms; ${r
 player.reset(race.playerGrid());
 race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1, level), seed: 99 });
 race.player.driver.race = race; // so it keeps to the flags (src/flags.js) as the others do
+// each safety car's phases (race time, s): deployed, called in, pulled off, green
+const scPeriods = [];
+{
+  const onEvent = race.flags.onEvent;
+  race.flags.onEvent = (e, kind, info) => {
+    onEvent?.(e, kind, info);
+    if (e) return;
+    if (kind === 'sc') scPeriods.push({ sc: race.sinceGreen });
+    else if (scPeriods.length && ['scIn', 'restart', 'green'].includes(kind)) scPeriods.at(-1)[kind] ??= race.sinceGreen;
+  };
+}
 
 const stats = new Map(race.entries.map((e) => [e, { wall: 0, touch: 0, pinRun: 0, pinned: 0, pinnedTime: 0, off: 0, respawn: 0, lapStart: null, best: Infinity, lastLap: 0, laps: [] }]));
 const origRespawn = AIDriver.prototype.respawn;
@@ -110,6 +121,8 @@ if (CONTACTS.parts.size) console.log(`  by parts: ${[...CONTACTS.parts].sort((a,
 {
   const f = race.flags.stats;
   console.log(`flags: ${f.yellows} yellows, ${f.safetyCars} safety cars; under yellow or the safety car ${f.overtakes} overtakes, ${f.speeding} speeding warnings, ${f.penalties} penalties`);
+  const ph = (a, b) => (a !== undefined && b !== undefined ? (b - a).toFixed(1) : '--');
+  for (const p of scPeriods) console.log(`  safety car at ${p.sc.toFixed(1)} s: out ${ph(p.sc, p.scIn)} s, in-lap ${ph(p.scIn, p.restart)} s, to the green ${ph(p.restart, p.green)} s; ${ph(p.sc, p.green)} s in all`);
 }
 console.log(`pit stops: ${pits.stops} (boxes ${[...pits.boxes].sort((a, b) => a - b).join(' ')}), pit lane ${pits.stops ? (pits.laneTime / pits.stops).toFixed(1) : '--'} s a stop on average; pit-lane wall frames ${pits.wall}${pits.wall ? ` (by box: ${[...pits.byBox].sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k}: ${n}`).join(', ')})` : ''}`);
 console.log(`simulated ${(race.time).toFixed(0)} s in ${(ms / 1000).toFixed(1)} s (${((ms / frames) * 1000 / race.entries.length).toFixed(0)} µs per car-step)`);

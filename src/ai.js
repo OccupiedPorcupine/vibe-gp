@@ -42,7 +42,7 @@ const STAMP = 20, STAMP_OFFSET = 400; // timing loops every 20 m, from 400 m beh
  * rises `height` m over `lift` s and is gone. It stays in the standings as retired (OUT).
  * A car that stopped further out, clear of the track, is left where it is.
  */
-export const MARSHAL = { wait: 4, lift: 3, height: 6, reach: 2.5 };
+export const MARSHAL = { wait: 2, lift: 2, height: 6, reach: 2.5 };
 const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
 
 /**
