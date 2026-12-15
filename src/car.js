@@ -622,7 +622,11 @@ export class Car {
       const d = damage.suspension[i];
       w.toe = w.sx * DAMAGE.suspToe * d * 2; // a little exaggerated so it can be seen
       w.camber = w.sx * DAMAGE.suspCamber * d;
-      w.drop = 0.05 * d;
+      w.drop = 0.05 * d + 0.07 * damage.flat(i) + (damage.wheelOff[i] ? 0.18 : 0); // a flat tyre sits low; a lost wheel's corner on the road
+      // a wheel torn off flies away as debris
+      if (damage.wheelOff[i] && !w.gone && state) this.spawnDebris(w.steer, state, w.sx);
+      w.gone = damage.wheelOff[i];
+      w.steer.visible = !w.gone && w.pitVisible !== false;
     });
     this.updateSmoke(Math.min(1, Math.max(0, (damage.engine - 0.25) / 0.6)), state, dt);
   }
@@ -1033,6 +1037,7 @@ export class Car {
   /** Show or hide wheel i (0 FL, 1 FR, 2 RL, 3 RR): off the car mid pit stop. */
   setWheelVisible(i, on) {
     this.wheels[i].spin.visible = on;
+    this.wheels[i].pitVisible = on;
   }
 
   /**
