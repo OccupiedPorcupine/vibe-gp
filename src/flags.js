@@ -9,9 +9,10 @@
 // In a yellow every car (the AI and the player) slows to at most YELLOW.slow of the AI
 // line's speed, and doesn't overtake. A car that passes one still racing there has
 // YELLOW.giveBack s to let it by again (every place it took: each is a debt of its own), and
-// up to YELLOW.grace s more while the car it's owed to is still close behind it (YELLOW.retake);
-// if it doesn't, or takes the flag still owing it, a time penalty. The car it's owed to goes
-// after it, past the yellow's cap (YELLOW.retakePace), and may pass it to take the place back. A debt lapses if that car stops, gets into trouble, pits or
+// up to YELLOW.grace s more while the car it's owed to is still close behind it
+// (YELLOW.retake m or retakeGap s); if it doesn't, or takes the flag still owing it, a time
+// penalty. The car it's owed to goes after it, a margin over the yellow's cap (YELLOW.retakePace), and
+// may pass it to take the place back. A debt lapses if that car stops, gets into trouble, pits or
 // retires. A car that is stopped, crawling, in the pit lane or that brought the yellow out may
 // be passed. Speeding through a yellow earns a warning; YELLOW.warnings of them, a penalty.
 //
@@ -24,7 +25,7 @@
 //
 // The safety car (SC, if the setting is on): when the track is blocked, by a car stopped on
 // it for SC.after s (one the marshals don't take: still trying to get going, or a wreck
-// waiting for its driver) or SC.pile cars stopped at once, it joins the track ahead of the
+// waiting for its driver; not one that never got off the grid) or SC.pile cars stopped at once, it joins the track ahead of the
 // leader and leads the field round at SC.pace of what it can do (it's a road car: see
 // src/safetyCar.js). The whole circuit is
 // then under the yellow rules: no overtaking (it included), and no more than SC.catchUp of
@@ -71,12 +72,15 @@ export const YELLOW = {
   penalty: 5, // s: overtaking under yellow, or one speeding warning too many
   giveBack: 10, // s to give back a place taken under yellow before it's a penalty ...
   grace: 20, // ... and up to this much longer while it's being given back: the car owed it within
-  retake: 100, // this many m behind (or alongside), going after it (see retakePace)
+  retake: 100, // this many m behind (or alongside) ...
+  retakeGap: 2, // ... or this many s behind at its speed (a gap stretches at speed: the car owed
+  // the place is still close behind, going after it (see retakePace))
   passFrom: 60, // m: it starts out of line to go by from this far back (with #89's longer look at
   // the car ahead's speed it otherwise sat in its wake, braking for it)
-  retakePace: 1, // the car owed the place goes after it at this share of the line's speed at
-  // least, with no yellow cap (and no speeding warnings): one at the yellow's speed would never
-  // catch a car lifting to that speed, nor get past it
+  retakePace: 0.95, // the car owed the place goes after it at the line's full speed at least, and
+  // in a yellow at up to this share of it, a margin over the flag's cap (speeding judged against
+  // that): one at the yellow's speed would never catch a car lifting to that speed. (It was the
+  // full speed, no cap, before the car giving the place back moved off the line for it: #96)
   near: 40, // m: two cars closer than this are watched for passes
   going: 8, // m/s: a car has got going from the grid once past this (until then it isn't 'stopped')
   settle: 3, // s a retired car beyond the marshals' reach stands still before it stops counting
@@ -106,6 +110,9 @@ export const SC = {
   inAt: 400, // ... this far up the road, off the track at a marshal post (racing resumes there)
   warnAfter: 8, // s after it's deployed before speeding under it is warned (the whole circuit capped at once)
 };
+
+/** Is a car gap m behind one that owes it a place, going v m/s, close enough to take it back? */
+export const retakeTo = (gap, v) => gap < Math.max(YELLOW.retake, YELLOW.retakeGap * v);
 
 /** Is a car gap m behind the one in front, going v m/s, in the queue behind the safety car? */
 export const queuedTo = (gap, v) => gap < Math.max(SC.queue, SC.queueGap * v);
@@ -226,24 +233,27 @@ export class Flags {
     return this.underSC || this.yellowAt(s) >= 0;
   }
 
-  /** The most a car may carry at lap distance s where it's restricted (m/s). */
-  capAt(s) {
+  /**
+   * The most a car may carry at lap distance s where it's restricted (m/s); `retaking`: a car
+   * going after a place it's owed (owedAhead), which may carry YELLOW.retakePace of the line.
+   */
+  capAt(s, retaking = false) {
     // the line's braking zones are built for its full speed (with the downforce that brings):
     // at a share of it the cap falls faster than a car at that speed can brake, so it's
     // eased into, at YELLOW.brake, from up to YELLOW.brakeLook m ahead
     let cap = Infinity;
     for (let d = 0; d <= YELLOW.brakeLook; d += 10) {
-      const c = this.rawCap(s + d);
+      const c = this.rawCap(s + d, retaking);
       if (c < Infinity) cap = Math.min(cap, Math.sqrt(c * c + 2 * YELLOW.brake * d));
     }
     return cap;
   }
 
   /** The cap at lap distance s itself (capAt eases into it): a yellow there, the safety car. */
-  rawCap(s) {
-    const v = this.race.line.vAt(s);
-    let cap = this.yellowAt(s) >= 0 ? YELLOW.slow * v : Infinity;
-    if (this.underSC) cap = Math.min(cap, SC.catchUp * v);
+  rawCap(s, retaking = false) {
+    const v = this.race.line.vAt(s), more = retaking ? YELLOW.retakePace : 0;
+    let cap = this.yellowAt(s) >= 0 ? Math.max(YELLOW.slow, more) * v : Infinity;
+    if (this.underSC) cap = Math.min(cap, Math.max(SC.catchUp, more) * v);
     return cap;
   }
 
@@ -352,7 +362,8 @@ export class Flags {
 
   /**
    * Cars stopped on the track: { long } one stopped SC.after s, { pile } SC.pile of them
-   * stopped SC.pileFor s, { any } any stopped (or being lifted away) at all.
+   * stopped SC.pileFor s, { any } any stopped (or being lifted away) at all. A car that has
+   * never got going (sitting on the grid) isn't one.
    */
   blockage() {
     const P = this.race.path;
@@ -365,6 +376,8 @@ export class Flags {
         continue;
       }
       if (Math.abs(p.lateral) > P.hw + SC.onTrack) continue;
+      // (nor a car that has never got going: still on the grid, as for the yellow, YELLOW.going)
+      if (!this.moved.has(e)) continue;
       const still = e.still ?? 0;
       if (still > SC.abandon) continue; // given up on (SC.abandon)
       if (still > 1) any = true;
@@ -460,25 +473,25 @@ export class Flags {
     return this.owe.all(e);
   }
 
-  /** Is a car that owes e a place under yellow on the road ahead of it, within `range` m? */
-  owedAhead(e, range = YELLOW.retake) {
+  /** Is a car that owes e a place under yellow on the road ahead of it, close (retakeTo)? */
+  owedAhead(e) {
     const L = this.race.path.length, s = e.physics.trackS;
     for (const [by, l] of this.owe.map) {
       if (!l.some((d) => d.to === e && !d.pit)) continue;
       const d = lapDelta(by.physics.trackS, s, L);
-      if (d > 0 && d < range) return true;
+      if (d > 0 && retakeTo(d, e.physics.speed)) return true;
     }
     return false;
   }
 
   /**
-   * Is e (owing debt o) letting the car it owes by? That car is within YELLOW.retake m behind
-   * it (or alongside): going after the place (YELLOW.retakePace), so not losing touch unless
+   * Is e (owing debt o) letting the car it owes by? That car is close behind it (retakeTo) or
+   * alongside: going after the place (YELLOW.retakePace), so not losing touch unless
    * e is driving away from it. (How long that takes varies a lot: from a few seconds on a
    * straight to most of a lap round Monaco's hairpins, hence the long YELLOW.grace.)
    */
   givingBack(e, o, L) {
-    return lapDelta(e.physics.trackS, o.to.physics.trackS, L) < YELLOW.retake;
+    return retakeTo(lapDelta(e.physics.trackS, o.to.physics.trackS, L), o.to.physics.speed);
   }
 
   /** Does e owe car `to` a place? */
@@ -549,8 +562,8 @@ export class Flags {
       // (the safety car just deployed caps the whole circuit at once: a few seconds to slow,
       // except in a local yellow)
       const settling = this.sc.phase === 'out' && this.sc.t < SC.warnAfter && this.yellowAt(p.trackS) < 0;
-      // (nor a car going after a place it's owed: YELLOW.retakePace)
-      const fast = !e.finished && !e.retired && !p.onPitLane && !settling && this.restricted(p.trackS) && p.speed > this.capAt(p.trackS) + YELLOW.tolerance && !this.owedAhead(e, YELLOW.retake);
+      // (a car going after a place it's owed is held to YELLOW.retakePace)
+      const fast = !e.finished && !e.retired && !p.onPitLane && !settling && this.restricted(p.trackS) && p.speed > this.capAt(p.trackS, this.owedAhead(e)) + YELLOW.tolerance;
       if (!fast) {
         w.speeding = 0;
         return;
