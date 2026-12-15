@@ -267,7 +267,7 @@ export const STYLES = {
   rookie: { name: 'Rookie', corner: 1.005, brake: 1.06, gap: 0.85, room: 0, pass: 1, mistakes: 0.45, snap: 0.5, tyreCare: 0.5, wobble: 2.5, late: 0.95, tyres: [0.4, 0.5, 0.1], pitWear: 0.76, endWear: 0.9 },
 };
 const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the wear in full (see tyreGrip), by the cliff
-const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 8 }; // full lock, front slide and metres off the line past which the throttle is lifted (see drive)
+const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 3, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced'];
@@ -776,13 +776,17 @@ export class AIDriver {
     const steer = Math.max(-1, Math.min(1, err * gain));
     // at full lock with the fronts past their peak, and well off the line, the car is
     // understeering across the road: more throttle only pushes it wider (out of the pit exit at
-    // a heading to the track: #94). Lift until the fronts bite again. (Not for the corners
-    // where the car sits at full lock on the line: the lone lap slowed 1-2% for it)
+    // a heading to the track: #94), and full braking uses up the grip the fronts need to turn.
+    // Lift, and ease off the brakes, until the fronts bite again. (Not for the corners where the
+    // car sits at full lock on the line: the lone lap slowed 1-2% for it. But not 8 m off it
+    // either, as it was: by then a car on the Nordschleife's narrow road is in the barrier.
+    // Most of its exits there were this, at 0.8-1.0 of its planned speed, mostly by tight
+    // corners going downhill: #88)
     const pinned = Math.abs(steer) > LOCK_LIFT.steer && Math.max(car.wheels[0].slide, car.wheels[1].slide) > LOCK_LIFT.slide && Math.abs(car.lateral - lineLat - this.offset) > LOCK_LIFT.off;
     return {
       steer,
       throttle: v < vt && !pinned ? 1 : 0,
-      brake: v > vt + 0.3 ? Math.min(1, (v - vt) / 1.5) : 0,
+      brake: v > vt + 0.3 ? Math.min(pinned ? LOCK_LIFT.brake : 1, (v - vt) / 1.5) : 0,
       ...tc,
     };
   }
