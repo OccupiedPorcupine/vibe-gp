@@ -53,6 +53,14 @@ const farUv = positionWorld.xz.sub(farOrigin).div(farSize);
 // also streaks of whatever lies at its edge. The far raster takes the water on itself.)
 const nearW = clamp(inside(nearUv, landSize).div(BAND), 0, 1).mul(farOn).add(farOn.oneMinus());
 const farW = nearW.oneMinus().mul(farOn);
+// the static shadows of trees, stands and buildings baked into the near raster's cells (bakeShade):
+// the ground's colour is multiplied by them
+const white = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+white.needsUpdate = true;
+const shadeTex = texture(white, vec2(0.5));
+/** The factor the ground's colour is multiplied by: 1 where lit. */
+export const landShade = shadeTex.sample(nearUv).r;
+
 /** The baked land colour (rgb) and coverage (a) at the shaded point. */
 export const landSample = landTex.sample(nearUv).mul(nearW).add(farTex.sample(farUv).mul(farW));
 
@@ -66,6 +74,7 @@ export function setLandMaps(land) {
   farOrigin.value.set(far ? far.x0 : 0, far ? far.z0 : 0);
   farSize.value.set(far ? far.nx * FAR_CELL : 1, far ? far.nz * FAR_CELL : 1);
   farOn.value = far ? 1 : 0;
+  shadeTex.value = land?.shade ?? white;
 }
 
 // ---- CPU side ----
