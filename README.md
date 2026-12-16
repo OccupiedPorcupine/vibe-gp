@@ -60,6 +60,8 @@ Changing it reloads the game. Add `?quality=full` or `?quality=mobile` to the UR
 
 Add `?perf=1` to the URL for a performance overlay (frame times, render CPU, draw calls, triangles) and a report on `window.__perfReport`. See [docs/performance.md](docs/performance.md).
 
+The renderer uses a reversed-Z depth buffer: a float depth buffer that keeps its precision in the distance, so flat ground layers a few millimetres apart don't z-fight even kilometres away. It works on WebGPU, and on WebGL2 where the browser has `EXT_clip_control`. Without that extension, three.js falls back to an ordinary depth buffer, and the ground layers are then pushed apart with polygon offset as well (`layered()` in src/materials.js). Settings > Display shows which backend and depth mode are in use. To compare, add `?depth=classic` for the ordinary depth buffer, or `?webgl=1` to force the WebGL2 backend.
+
 The gear in the top-right corner opens **Settings**: traction control (traction, stability & steering assists), ABS, damage on / off (off also repairs the car), music and sound effects. Settings are saved between sessions.
 
 ## Project layout
