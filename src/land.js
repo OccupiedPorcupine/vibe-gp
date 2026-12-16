@@ -30,7 +30,7 @@ const FAR_CELL = 16, FAR_PAD = 2600, BAND = 80;
 /** The sun (main.js lights the day with it): the baked shadows fall away from it. */
 export const SUN_DIR = [0.45, 0.8, 0.35];
 // baked shadows: how lit (0-255) the ground is in a tree's shadow, in a building's, and at a tree's foot
-const LIT = { tree: 150, building: 135, foot: 195 };
+const LIT = { tree: 125, building: 105, foot: 175 };
 
 // ---- shader side: one colour texture, swapped per track (1x1 transparent = no land) ----
 // The land's look is baked per cell on the CPU (bakeColours), so the ground shader only
