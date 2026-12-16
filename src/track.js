@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxGeometry, ribbonGeometry, drapedPlane, poseFrame, ribbonQuadHeight } from './geometry.js';
 import { mergeStatic, freezeStatic } from './staticScene.js';
 import {
-  asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, layered, decal,
+  asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, layered,
   gravelMaterial, sausageMaterial, pavedMaterial, runoffMaterial, waterMaterial, fineGrain,
 } from './materials.js';
 import { buildGarageFronts } from './pitBoxes.js';
@@ -163,7 +163,7 @@ export class Track {
     const start = P.poseAt(0);
     const line = this.mesh(
       this.roadPaint(start, -P.hwAt(0), -0.6, P.hwAt(0), 0.6),
-      decal(checkerMaterial(P.hwAt(0) * 2 / 0.6, 2), 3),
+      layered(checkerMaterial(P.hwAt(0) * 2 / 0.6, 2), 3),
     );
     g.add(line);
     g.add(this.gantry(start));
@@ -702,7 +702,7 @@ export class Track {
 
   gridSlots() {
     const g = new THREE.Group();
-    const paint = decal(simpleMaterial(0xf0f0f0, 0.6), 3);
+    const paint = layered(simpleMaterial(0xf0f0f0, 0.6), 3);
     for (let i = 0; i < 6; i++) {
       const p = this.path.gridPose(i);
       // the bar across the front of the slot, and a line down each side

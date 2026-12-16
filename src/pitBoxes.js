@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import { texture, uv, float } from 'three/tsl';
 import { boxGeometry } from './geometry.js';
-import { simpleMaterial, decal } from './materials.js';
+import { simpleMaterial, layered } from './materials.js';
 import { drawLogo } from './logos.js';
 import { garageTeam } from './teams.js';
 import { PIT } from './trackPath.js';
@@ -188,7 +188,7 @@ export function buildGarageFronts(pit, group, front, lanePaint) {
   }
   if (boxes.length) {
     const tex = atlas(boxes, 4); // under 1,500 px each way
-    const mat = decal(texturedMaterial(tex, 0.6), 3);
+    const mat = layered(texturedMaterial(tex, 0.6), 3);
     for (const b of boxes) b.mesh.material = mat;
     textures.push(tex);
   }
