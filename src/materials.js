@@ -479,12 +479,34 @@ export function rimMaterial() {
   return m;
 }
 
+// Polygon offset for the flat ground layers: only needed with an ordinary depth buffer
+// (main.js sets this once the renderer knows whether it got reversed-Z).
+let layerOffsets = true;
+
+/** With reversed-Z depth the ground layers need no polygon offset (layered). Call before any track is built. */
+export function setLayerOffsets(on) {
+  layerOffsets = on;
+}
+
 /**
- * Draw a flat ground-level material on top of the layers below it: flat layers a few cm
- * apart are below depth precision from a high or distant camera, so they are also
- * layered with polygon offset (grass < road < kerbs / pit lane < paint < paint detail).
+ * Draw a flat ground-level material on top of the layers below it (grass < road < kerbs /
+ * pit lane < paint < paint detail). The layers sit 5 mm to a few cm apart. A reversed-Z
+ * depth buffer resolves that at any distance (about 0.5 mm at 4 km), so this does
+ * nothing. An ordinary one (WebGL2 without EXT_clip_control, or ?depth=classic) can't
+ * from a high or distant camera, so there the layers are also pushed forward with
+ * polygon offset.
  */
 export function layered(m, level) {
+  return layerOffsets ? decal(m, level) : m;
+}
+
+/**
+ * A flat piece laid on the road (the start line, grid slots, pit box markings): always
+ * pushed forward with polygon offset, whatever the depth buffer. A flat quad doesn't
+ * follow the road's crossfall, so in places it dips a few cm under the asphalt (up to
+ * 23 mm at Spa's grid). The strips that layered() covers are built along the surface.
+ */
+export function decal(m, level) {
   m.polygonOffset = true;
   m.polygonOffsetFactor = -level;
   m.polygonOffsetUnits = -level * 2;

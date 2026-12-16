@@ -10,7 +10,7 @@ import { CameraRig } from './camera.js';
 import { LapTimer, StartLights, formatTime } from './race.js';
 import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
-import { skyNode, nightSkyNode, hazeNode, haze } from './materials.js';
+import { skyNode, nightSkyNode, hazeNode, haze, setLayerOffsets } from './materials.js';
 import { setFloodMask, nightU, FloodlightPool } from './night.js';
 import { setLandMaps } from './land.js';
 import { LoadingBar, nextFrame } from './loading.js';
@@ -90,7 +90,17 @@ function saveBest(id, t) {
 }
 
 async function start() {
-  const renderer = new THREE.WebGPURenderer({ antialias: true });
+  // Reversed-Z depth: a float depth buffer cleared to 1 at the near plane and 0 at the far,
+  // which keeps its precision in the distance (an ordinary one spends it close to the
+  // camera, so far-off flat layers z-fight). three.js falls back to ordinary depth on WebGL2
+  // without EXT_clip_control. ?depth=classic turns it off and ?webgl=1 forces the WebGL2
+  // backend, to compare the two.
+  const urlRender = new URLSearchParams(location.search);
+  const renderer = new THREE.WebGPURenderer({
+    antialias: true,
+    reversedDepthBuffer: urlRender.get('depth') !== 'classic',
+    forceWebGL: urlRender.has('webgl'),
+  });
   // Graphics (Settings): High draws at the screen's resolution (up to 2x); Auto does too but
   // steps quality down while frames stutter (the governor below); Low starts at 1x and its
   // lighter profile, and steps down as well
@@ -114,8 +124,10 @@ async function start() {
     },
   });
 
-  const backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (fallback)';
+  // (after init: the WebGL2 backend turns reversed depth off if it can't do it)
+  const backend = `${renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (fallback)'}, ${renderer.reversedDepthBuffer ? 'reversed-Z' : 'standard'} depth`;
   document.getElementById('backend').textContent = backend;
+  setLayerOffsets(!renderer.reversedDepthBuffer); // the flat ground layers' polygon offset (materials.js layered)
 
   const scene = new THREE.Scene();
   // Image-based lighting: the prefiltered sky dome is the main light for every surface

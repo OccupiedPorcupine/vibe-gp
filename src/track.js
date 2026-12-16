@@ -6,7 +6,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxGeometry, ribbonGeometry, planeXZ } from './geometry.js';
 import { mergeStatic, freezeStatic } from './staticScene.js';
 import {
-  asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, layered,
+  asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, layered, decal,
   gravelMaterial, sausageMaterial, pavedMaterial, runoffMaterial, waterMaterial, fineGrain,
 } from './materials.js';
 import { buildGarageFronts } from './pitBoxes.js';
@@ -126,8 +126,8 @@ export class Track {
 
     yield [0.45, 'Laying the asphalt'];
     // asphalt: uv.x = metres along, uv.y = 0 (right edge) .. 1 (left edge)
-    // Flat layers a few cm apart are below depth precision from a high or distant camera,
-    // so they are also layered with polygon offset: grass < road < kerbs / pit lane < paint.
+    // Flat layers sit a few cm apart, ordered grass < road < kerbs / pit lane < paint
+    // (layered: polygon offset as well, where the depth buffer isn't reversed-Z).
     // (where a street circuit narrows between buildings, the asphalt stops under the barriers)
     const edgeL = (i) => Math.min(P.hwI[i], P.wallL[i]), edgeR = (i) => -Math.min(P.hwI[i], P.wallR[i]);
     const road = this.strip(edgeR, edgeL, 0.02, (lat, i) => (lat + P.hwI[i]) / (P.hwI[i] * 2));
@@ -157,7 +157,7 @@ export class Track {
     const start = P.poseAt(0);
     const line = new THREE.Mesh(
       planeXZ(-P.hwAt(0), -0.6, P.hwAt(0), 0.6, 0.03),
-      layered(checkerMaterial(P.hwAt(0) * 2 / 0.6, 2), 3),
+      decal(checkerMaterial(P.hwAt(0) * 2 / 0.6, 2), 3), // flat: see decal()
     );
     line.position.set(start.x, start.y, start.z);
     line.rotation.set(-Math.atan(start.grade), start.yaw, 0, 'YXZ');
@@ -655,7 +655,7 @@ export class Track {
 
   gridSlots() {
     const g = new THREE.Group();
-    const paint = layered(simpleMaterial(0xf0f0f0, 0.6), 3);
+    const paint = decal(simpleMaterial(0xf0f0f0, 0.6), 3); // flat slots: see decal()
     for (let i = 0; i < 6; i++) {
       const p = this.path.gridPose(i);
       const slot = new THREE.Group();
