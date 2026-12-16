@@ -4,8 +4,8 @@
 // front axle goes. Garages without a team have their shutters down.
 import * as THREE from 'three/webgpu';
 import { texture, uv, float } from 'three/tsl';
-import { boxGeometry, planeXZ } from './geometry.js';
-import { simpleMaterial, decal } from './materials.js';
+import { boxGeometry } from './geometry.js';
+import { simpleMaterial, layered } from './materials.js';
 import { drawLogo } from './logos.js';
 import { garageTeam } from './teams.js';
 import { PIT } from './trackPath.js';
@@ -135,9 +135,10 @@ function boxCanvas(team) {
 
 /**
  * Doors, boards and pit boxes for every garage of the lane. `front(j)` is the facade's
- * offset from the lane centre at sample j. Returns the textures made (for disposal).
+ * offset from the lane centre at sample j. `lanePaint(pose, minX, minZ, maxX, maxZ)` builds a
+ * marking on the lane about a pose (Track.lanePaint). Returns the textures made (for disposal).
  */
-export function buildGarageFronts(pit, group, front) {
+export function buildGarageFronts(pit, group, front, lanePaint) {
   const o = pit.outer; // garage side, as a sign on the lane's left normal
   const pitch = pit.garagePitch;
   const textures = [];
@@ -171,12 +172,11 @@ export function buildGarageFronts(pit, group, front) {
     if (team) {
       const b = pit.box(k);
       const { length: L, width: W } = PIT.box;
-      const paint = new THREE.Mesh(planeXZ(-W / 2, -L / 2, W / 2, L / 2, 0.035));
-      // planeXZ's u runs along local +X (the lane's left); the canvas reads left-to-right
+      const paint = new THREE.Mesh(lanePaint(b, -W / 2, -L / 2, W / 2, L / 2));
+      paint.receiveShadow = true;
+      // the paint's u runs along local +X (the lane's left); the canvas reads left-to-right
       // across the driver's view, so flip it
       boxes.push({ canvas: boxCanvas(team), mesh: paint, flipU: true });
-      paint.position.set(b.x, b.y, b.z);
-      paint.rotation.set(-Math.atan(b.grade), b.yaw, 0, 'YXZ');
       group.add(paint);
     }
   }
@@ -188,7 +188,7 @@ export function buildGarageFronts(pit, group, front) {
   }
   if (boxes.length) {
     const tex = atlas(boxes, 4); // under 1,500 px each way
-    const mat = decal(texturedMaterial(tex, 0.6), 3); // flat on the lane: see decal()
+    const mat = layered(texturedMaterial(tex, 0.6), 3);
     for (const b of boxes) b.mesh.material = mat;
     textures.push(tex);
   }
