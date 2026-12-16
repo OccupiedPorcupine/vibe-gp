@@ -12,7 +12,7 @@ import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
 import { skyNode, nightSkyNode, hazeNode, haze, setLayerOffsets } from './materials.js';
 import { setFloodMask, nightU, FloodlightPool } from './night.js';
-import { setLandMaps, SUN_DIR } from './land.js';
+import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR } from './land.js';
 import { LoadingBar, nextFrame } from './loading.js';
 import { CARDS } from './tracks/cards.js';
 import { TEAMS, teamById, teamLogoCanvas, teamGarage } from './teams.js';
@@ -245,6 +245,7 @@ async function start() {
     keyDir = a.key.dir;
     renderer.toneMappingExposure = a.exposure;
     nightU.value = night ? 1 : 0;
+    shadeDay.value = night ? 0 : 1;
   }
 
   const input = new Input();
@@ -961,6 +962,7 @@ async function start() {
     const py = viewed.height;
     sun.position.set(p.x + keyDir[0] * 100, py + keyDir[1] * 100, p.z + keyDir[2] * 100);
     sun.target.position.set(p.x, py, p.z);
+    setShadeCentre(p.x, p.z);
     floods.update(camera.position, track?.floodStrength);
 
     boxMarker.update(dt, pitStop, !menu.visible && !driving);

@@ -13,7 +13,7 @@
 //
 // Map coordinates: +x east, +y north; world.x = x, world.z = -y.
 import * as THREE from 'three/webgpu';
-import { texture, uniform, positionWorld, vec2, float, min, clamp } from 'three/tsl';
+import { texture, uniform, positionWorld, vec2, float, min, clamp, mix, smoothstep, length } from 'three/tsl';
 import { VERGE, SKIRT } from './terrain.js';
 import { PIT } from './trackPath.js';
 import { ANISOTROPY } from './quality.js';
@@ -54,12 +54,20 @@ const farUv = positionWorld.xz.sub(farOrigin).div(farSize);
 const nearW = clamp(inside(nearUv, landSize).div(BAND), 0, 1).mul(farOn).add(farOn.oneMinus());
 const farW = nearW.oneMinus().mul(farOn);
 // the static shadows of trees, stands and buildings baked into the near raster's cells (bakeShade):
-// the ground's colour is multiplied by them
+// the ground's colour is multiplied by them, in the day (shadeDay), beyond the shadow map's reach
+// of the viewed car (shadeAt, set by main.js): near it the shadow map does the job
 const white = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
 white.needsUpdate = true;
 const shadeTex = texture(white, vec2(0.5));
-/** The factor the ground's colour is multiplied by: 1 where lit. */
-export const landShade = shadeTex.sample(nearUv).r;
+const shadeAt = uniform(new THREE.Vector2(0, 0));
+export const shadeDay = uniform(1); // 1 by day, 0 at night
+const shadeAmt = smoothstep(float(28), float(46), length(positionWorld.xz.sub(shadeAt))).mul(shadeDay);
+/** The factor the ground's colour is multiplied by: 1 where lit (or the shadow map covers). */
+export const landShade = mix(float(1), shadeTex.sample(nearUv).r, shadeAmt);
+/** Where the shadow map is centred (the viewed car). */
+export function setShadeCentre(x, z) {
+  shadeAt.value.set(x, z);
+}
 
 /** The baked land colour (rgb) and coverage (a) at the shaded point. */
 export const landSample = landTex.sample(nearUv).mul(nearW).add(farTex.sample(farUv).mul(farW));
