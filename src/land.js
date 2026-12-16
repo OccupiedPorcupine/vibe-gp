@@ -44,10 +44,11 @@ const farOn = uniform(0); // 1 when the track has a far raster
 const inside = (uv, size) => min(min(uv.x, uv.x.oneMinus()).mul(size.x), min(uv.y, uv.y.oneMinus()).mul(size.y));
 const nearUv = positionWorld.xz.sub(landOrigin).div(landSize);
 const farUv = positionWorld.xz.sub(farOrigin).div(farSize);
-// the near raster in full inside; over its outer BAND m it gives way to the far one, which
-// itself fades out at its own edge (clamped texels would otherwise streak out past it)
+// the near raster in full inside; over its outer BAND m it gives way to the far one. (Without
+// a far raster the near one's clamped edge texels carry on past it: the sea, mostly, but
+// also streaks of whatever lies at its edge. The far raster takes the water on itself.)
 const nearW = clamp(inside(nearUv, landSize).div(BAND), 0, 1).mul(farOn).add(farOn.oneMinus());
-const farW = clamp(inside(farUv, farSize).div(200), 0, 1).mul(nearW.oneMinus());
+const farW = nearW.oneMinus().mul(farOn);
 /** The baked land colour (rgb) and coverage (a) at the shaded point. */
 export const landSample = landTex.sample(nearUv).mul(nearW).add(farTex.sample(farUv).mul(farW));
 
@@ -120,7 +121,7 @@ export class LandMap {
     this.texture = this.bakeColours(def.surfaces?.gravel, def.scenery?.landColors);
     // the woods and scrub past it: the near file's own (forest and scrub areas stand in the far
     // raster too, for those reaching out) and osm/<id>-far.js's (osm.far)
-    this.far = osm.far ? new FarMap(P, [...osmAreas, ...(osm.far.areas ?? []).map((a) => ({ kind: a[0], pts: ringsOf(a) }))], hand, def.scenery?.landColors) : null;
+    this.far = osm.far ? new FarMap(P, this, [...osmAreas, ...(osm.far.areas ?? []).map((a) => ({ kind: a[0], pts: ringsOf(a) }))], hand, def.scenery?.landColors) : null;
   }
 
   idx(x, z) {
@@ -433,13 +434,24 @@ function fillRings({ nx, nz, x0, z0 }, cell, pts, v, arr) {
  * and where the stand-in trees go (terrain.js buildStandIns). Everything else is plain ground.
  */
 class FarMap {
-  constructor(P, areas, hand, overrides = {}) {
+  constructor(P, near, areas, hand, overrides = {}) {
     const b = P.bounds();
     this.x0 = b.minX - FAR_PAD;
     this.z0 = b.minZ - FAR_PAD;
     this.nx = Math.ceil((b.maxX - b.minX + 2 * FAR_PAD) / FAR_CELL);
     this.nz = Math.ceil((b.maxZ - b.minZ + 2 * FAR_PAD) / FAR_CELL);
     this.cls = new Uint8Array(this.nx * this.nz).fill(NONE);
+    // the sea (or a lake) running off the edge of the near raster carries on: a far cell
+    // beyond that edge takes the water of the edge cell it lines up with (as the near raster's
+    // clamped texels did). Past this raster's own edge it is the clamped texel again.
+    for (let j = 0; j < this.nz; j++) {
+      const z = this.z0 + (j + 0.5) * FAR_CELL;
+      for (let i = 0; i < this.nx; i++) {
+        const x = this.x0 + (i + 0.5) * FAR_CELL;
+        const ni = Math.min(near.nx - 1, Math.max(0, Math.floor((x - near.x0) / CELL))), nj = Math.min(near.nz - 1, Math.max(0, Math.floor((z - near.z0) / CELL)));
+        if (near.cls[nj * near.nx + ni] === KIND.water) this.cls[j * this.nx + i] = KIND.water;
+      }
+    }
     const woods = [...areas, ...hand.map((a) => ({ kind: a.kind, pts: a.pts }))].filter((a) => a.kind === 'forest' || a.kind === 'scrub');
     // scrub first, so a wood over it wins
     for (const kind of ['scrub', 'forest']) for (const a of woods) if (a.kind === kind) fillRings(this, FAR_CELL, a.pts, KIND[kind], this.cls);
@@ -458,8 +470,8 @@ class FarMap {
     const { nx, nz, cls, x0, z0 } = this;
     const hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
     const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
-    const C = Object.fromEntries(Object.entries({ scrub: 0x5a693a, scrubDark: 0x34452a, canopy: 0x3d5e2c, canopy2: 0x4c6d33, canopyGap: 0x22331b, ...overrides })
-      .filter(([k]) => ['scrub', 'scrubDark', 'canopy', 'canopy2', 'canopyGap'].includes(k)).map(([k, v]) => [k, hex(v)]));
+    const C = Object.fromEntries(Object.entries({ scrub: 0x5a693a, scrubDark: 0x34452a, canopy: 0x3d5e2c, canopy2: 0x4c6d33, canopyGap: 0x22331b, water: 0x22363a, ...overrides })
+      .filter(([k]) => ['scrub', 'scrubDark', 'canopy', 'canopy2', 'canopyGap', 'water'].includes(k)).map(([k, v]) => [k, hex(v)]));
     const data = new Uint8Array(nx * nz * 4);
     for (let j = 0; j < nz; j++) {
       const z = z0 + (j + 0.5) * FAR_CELL;
@@ -468,10 +480,12 @@ class FarMap {
         if (c === NONE) continue;
         const x = x0 + (i + 0.5) * FAR_CELL;
         const n1 = vnoise(x / 120, z / 120), n2 = vnoise(x / 28 + 17, z / 28 - 3);
-        const col = c === KIND.forest
+        // (the outer rim keeps only the water: a wood there would be clamped out as stripes)
+        if (c !== KIND.water && (i < 2 || j < 2 || i >= nx - 2 || j >= nz - 2)) continue;
+        const col = c === KIND.water ? C.water : c === KIND.forest
           ? mixc(mixc(C.canopy, C.canopy2, n1 * 0.6 + n2 * 0.4), C.canopyGap, Math.max(0, 0.45 - n2) * 0.9)
           : mixc(C.scrub, C.scrubDark, Math.min(1, Math.max(0, (n2 - 0.35) * 2.5)) * 0.8);
-        for (let q = 0; q < 3; q++) data[k * 4 + q] = Math.min(255, col[q] * 0.94);
+        for (let q = 0; q < 3; q++) data[k * 4 + q] = Math.min(255, col[q] * (c === KIND.water ? 1 : 0.94));
         data[k * 4 + 3] = 255;
       }
     }
