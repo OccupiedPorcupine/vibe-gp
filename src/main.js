@@ -10,7 +10,7 @@ import { CameraRig } from './camera.js';
 import { LapTimer, StartLights, formatTime } from './race.js';
 import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
-import { skyNode, nightSkyNode, hazeNode, haze } from './materials.js';
+import { skyNode, nightSkyNode, hazeNode, haze, setLayerOffsets } from './materials.js';
 import { setFloodMask, nightU, FloodlightPool } from './night.js';
 import { setLandMaps } from './land.js';
 import { LoadingBar, nextFrame } from './loading.js';
@@ -127,6 +127,7 @@ async function start() {
   // (after init: the WebGL2 backend turns reversed depth off if it can't do it)
   const backend = `${renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 (fallback)'}, ${renderer.reversedDepthBuffer ? 'reversed-Z' : 'standard'} depth`;
   document.getElementById('backend').textContent = backend;
+  setLayerOffsets(!renderer.reversedDepthBuffer); // the flat ground layers' polygon offset (materials.js layered)
 
   const scene = new THREE.Scene();
   // Image-based lighting: the prefiltered sky dome is the main light for every surface
