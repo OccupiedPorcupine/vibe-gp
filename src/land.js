@@ -13,7 +13,7 @@
 //
 // Map coordinates: +x east, +y north; world.x = x, world.z = -y.
 import * as THREE from 'three/webgpu';
-import { texture, uniform, positionWorld, vec2 } from 'three/tsl';
+import { texture, uniform, positionWorld, vec2, float, min, clamp } from 'three/tsl';
 import { VERGE, SKIRT } from './terrain.js';
 import { PIT } from './trackPath.js';
 import { ANISOTROPY } from './quality.js';
@@ -24,6 +24,9 @@ export const KIND = Object.fromEntries(LAND_KINDS.map((k, i) => [k, i]));
 const NONE = 255;
 const CELL = 4; // m per raster cell
 const PAD = 900; // raster covers the circuit's bounds plus this much (m)
+// the far raster: woods and scrub only, out to FAR_PAD from the circuit's bounds on coarser cells.
+// It colours the ground past the near raster (blended in over BAND m at its edge).
+const FAR_CELL = 16, FAR_PAD = 2600, BAND = 80;
 
 // ---- shader side: one colour texture, swapped per track (1x1 transparent = no land) ----
 // The land's look is baked per cell on the CPU (bakeColours), so the ground shader only
@@ -33,14 +36,32 @@ clear.needsUpdate = true;
 const landOrigin = uniform(new THREE.Vector2(0, 0));
 const landSize = uniform(new THREE.Vector2(1, 1));
 const landTex = texture(clear, vec2(0.5));
+const farTex = texture(clear, vec2(0.5));
+const farOrigin = uniform(new THREE.Vector2(0, 0));
+const farSize = uniform(new THREE.Vector2(1, 1));
+const farOn = uniform(0); // 1 when the track has a far raster
+// metres inside a raster's edge (negative outside it) at the shaded point, from its uv
+const inside = (uv, size) => min(min(uv.x, uv.x.oneMinus()).mul(size.x), min(uv.y, uv.y.oneMinus()).mul(size.y));
+const nearUv = positionWorld.xz.sub(landOrigin).div(landSize);
+const farUv = positionWorld.xz.sub(farOrigin).div(farSize);
+// the near raster in full inside; over its outer BAND m it gives way to the far one. (Without
+// a far raster the near one's clamped edge texels carry on past it: the sea, mostly, but
+// also streaks of whatever lies at its edge. The far raster takes the water on itself.)
+const nearW = clamp(inside(nearUv, landSize).div(BAND), 0, 1).mul(farOn).add(farOn.oneMinus());
+const farW = nearW.oneMinus().mul(farOn);
 /** The baked land colour (rgb) and coverage (a) at the shaded point. */
-export const landSample = landTex.sample(positionWorld.xz.sub(landOrigin).div(landSize));
+export const landSample = landTex.sample(nearUv).mul(nearW).add(farTex.sample(farUv).mul(farW));
 
 /** Install (or clear, with null) a track's land texture. */
 export function setLandMaps(land) {
   landTex.value = land ? land.texture : clear;
   landOrigin.value.set(land ? land.x0 : 0, land ? land.z0 : 0);
   landSize.value.set(land ? land.nx * CELL : 1, land ? land.nz * CELL : 1);
+  const far = land?.far;
+  farTex.value = far ? far.texture : clear;
+  farOrigin.value.set(far ? far.x0 : 0, far ? far.z0 : 0);
+  farSize.value.set(far ? far.nx * FAR_CELL : 1, far ? far.nz * FAR_CELL : 1);
+  farOn.value = far ? 1 : 0;
 }
 
 // ---- CPU side ----
@@ -98,6 +119,9 @@ export class LandMap {
     for (const a of byKind(hand.filter((a) => a.over))) this.fillPoly(a.pts, KIND[a.kind]);
     this.waterBodies(field);
     this.texture = this.bakeColours(def.surfaces?.gravel, def.scenery?.landColors);
+    // the woods and scrub past it: the near file's own (forest and scrub areas stand in the far
+    // raster too, for those reaching out) and osm/<id>-far.js's (osm.far)
+    this.far = osm.far ? new FarMap(P, this, [...osmAreas, ...(osm.far.areas ?? []).map((a) => ({ kind: a[0], pts: ringsOf(a) }))], hand, def.scenery?.landColors) : null;
   }
 
   idx(x, z) {
@@ -111,6 +135,13 @@ export class LandMap {
     return k >= 0 && this.treeless[k] === 1;
   }
 
+  /** The kind for trees at a world point: kindAt, or past the near raster the far one's woods (or -1). */
+  treeKindAt(x, z) {
+    const k = this.idx(x, z);
+    if (k >= 0) return this.cls[k] === NONE ? -1 : this.cls[k];
+    return this.far ? this.far.kindAt(x, z) : -1;
+  }
+
   /** Land kind index at a world point, or -1 (unmapped / outside the raster / the track). */
   kindAt(x, z) {
     const k = this.idx(x, z);
@@ -122,28 +153,7 @@ export class LandMap {
    * ring [[x, y], ...], or several [[[x, y], ...], ...] (an outer ring and its holes).
    */
   fillPoly(pts, v, cls = this.cls) {
-    const rings = Array.isArray(pts[0]?.[0]) ? pts : [pts];
-    if (rings[0].length < 3) return;
-    const { nx, nz, x0, z0 } = this;
-    let zmin = Infinity, zmax = -Infinity;
-    for (const r of rings) for (const [, y] of r) { zmin = Math.min(zmin, -y); zmax = Math.max(zmax, -y); }
-    const j0 = Math.max(0, Math.floor((zmin - z0) / CELL)), j1 = Math.min(nz - 1, Math.ceil((zmax - z0) / CELL));
-    const xs = [];
-    for (let j = j0; j <= j1; j++) {
-      const z = z0 + (j + 0.5) * CELL;
-      xs.length = 0;
-      for (const r of rings) {
-        for (let k = 0, m = r.length - 1; k < r.length; m = k++) {
-          const za = -r[k][1], zb = -r[m][1];
-          if ((za > z) !== (zb > z)) xs.push(r[k][0] + ((z - za) / (zb - za)) * (r[m][0] - r[k][0]));
-        }
-      }
-      xs.sort((a, c) => a - c);
-      for (let k = 0; k + 1 < xs.length; k += 2) {
-        const i0 = Math.max(0, Math.round((xs[k] - x0) / CELL)), i1 = Math.min(nx - 1, Math.round((xs[k + 1] - x0) / CELL) - 1);
-        for (let i = i0; i <= i1; i++) cls[j * nx + i] = v;
-      }
-    }
+    fillRings(this, CELL, pts, v, cls);
   }
 
   /** Thick polyline (map coordinates), half-width r. */
@@ -376,6 +386,111 @@ export class LandMap {
     tex.colorSpace = THREE.SRGBColorSpace;
     // mipmapped and anisotropic: from the cockpit the land is seen at a grazing angle,
     // where an unfiltered 4 m raster shimmers (field edges, roads) as the car moves
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = ANISOTROPY;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  dispose() {
+    this.texture.dispose();
+    this.far?.dispose();
+  }
+}
+
+/**
+ * Even-odd scanline fill of a map-coordinate polygon into `arr`, a grid { nx, nz, x0, z0 } of
+ * `cell` m: one ring [[x, y], ...], or several [[[x, y], ...], ...] (an outer ring and its holes).
+ */
+function fillRings({ nx, nz, x0, z0 }, cell, pts, v, arr) {
+  const rings = Array.isArray(pts[0]?.[0]) ? pts : [pts];
+  if (rings[0].length < 3) return;
+  let zmin = Infinity, zmax = -Infinity;
+  for (const r of rings) for (const [, y] of r) { zmin = Math.min(zmin, -y); zmax = Math.max(zmax, -y); }
+  const j0 = Math.max(0, Math.floor((zmin - z0) / cell)), j1 = Math.min(nz - 1, Math.ceil((zmax - z0) / cell));
+  const xs = [];
+  for (let j = j0; j <= j1; j++) {
+    const z = z0 + (j + 0.5) * cell;
+    xs.length = 0;
+    for (const r of rings) {
+      for (let k = 0, m = r.length - 1; k < r.length; m = k++) {
+        const za = -r[k][1], zb = -r[m][1];
+        if ((za > z) !== (zb > z)) xs.push(r[k][0] + ((z - za) / (zb - za)) * (r[m][0] - r[k][0]));
+      }
+    }
+    xs.sort((a, c) => a - c);
+    for (let k = 0; k + 1 < xs.length; k += 2) {
+      const i0 = Math.max(0, Math.round((xs[k] - x0) / cell)), i1 = Math.min(nx - 1, Math.round((xs[k + 1] - x0) / cell) - 1);
+      for (let i = i0; i <= i1; i++) arr[j * nx + i] = v;
+    }
+  }
+}
+
+/**
+ * The woods and scrub far out (out to FAR_PAD m past the circuit's bounds) on a coarse raster:
+ * their canopy colour for the ground shader (the near raster takes over inside its own edge),
+ * and where the stand-in trees go (terrain.js buildStandIns). Everything else is plain ground.
+ */
+class FarMap {
+  constructor(P, near, areas, hand, overrides = {}) {
+    const b = P.bounds();
+    this.x0 = b.minX - FAR_PAD;
+    this.z0 = b.minZ - FAR_PAD;
+    this.nx = Math.ceil((b.maxX - b.minX + 2 * FAR_PAD) / FAR_CELL);
+    this.nz = Math.ceil((b.maxZ - b.minZ + 2 * FAR_PAD) / FAR_CELL);
+    this.cls = new Uint8Array(this.nx * this.nz).fill(NONE);
+    // the sea (or a lake) running off the edge of the near raster carries on: a far cell
+    // beyond that edge takes the water of the edge cell it lines up with (as the near raster's
+    // clamped texels did). Past this raster's own edge it is the clamped texel again.
+    for (let j = 0; j < this.nz; j++) {
+      const z = this.z0 + (j + 0.5) * FAR_CELL;
+      for (let i = 0; i < this.nx; i++) {
+        const x = this.x0 + (i + 0.5) * FAR_CELL;
+        const ni = Math.min(near.nx - 1, Math.max(0, Math.floor((x - near.x0) / CELL))), nj = Math.min(near.nz - 1, Math.max(0, Math.floor((z - near.z0) / CELL)));
+        if (near.cls[nj * near.nx + ni] === KIND.water) this.cls[j * this.nx + i] = KIND.water;
+      }
+    }
+    const woods = [...areas, ...hand.map((a) => ({ kind: a.kind, pts: a.pts }))].filter((a) => a.kind === 'forest' || a.kind === 'scrub');
+    // scrub first, so a wood over it wins
+    for (const kind of ['scrub', 'forest']) for (const a of woods) if (a.kind === kind) fillRings(this, FAR_CELL, a.pts, KIND[kind], this.cls);
+    this.texture = this.bake(overrides);
+  }
+
+  kindAt(x, z) {
+    const i = Math.floor((x - this.x0) / FAR_CELL), j = Math.floor((z - this.z0) / FAR_CELL);
+    if (i < 0 || j < 0 || i >= this.nx || j >= this.nz) return -1;
+    const c = this.cls[j * this.nx + i];
+    return c === NONE ? -1 : c;
+  }
+
+  /** Canopy colour per cell (as LandMap.bakeColours', a little darker for the distance). */
+  bake(overrides) {
+    const { nx, nz, cls, x0, z0 } = this;
+    const hex = (h) => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
+    const mixc = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+    const C = Object.fromEntries(Object.entries({ scrub: 0x5a693a, scrubDark: 0x34452a, canopy: 0x3d5e2c, canopy2: 0x4c6d33, canopyGap: 0x22331b, water: 0x22363a, ...overrides })
+      .filter(([k]) => ['scrub', 'scrubDark', 'canopy', 'canopy2', 'canopyGap', 'water'].includes(k)).map(([k, v]) => [k, hex(v)]));
+    const data = new Uint8Array(nx * nz * 4);
+    for (let j = 0; j < nz; j++) {
+      const z = z0 + (j + 0.5) * FAR_CELL;
+      for (let i = 0; i < nx; i++) {
+        const k = j * nx + i, c = cls[k];
+        if (c === NONE) continue;
+        const x = x0 + (i + 0.5) * FAR_CELL;
+        const n1 = vnoise(x / 120, z / 120), n2 = vnoise(x / 28 + 17, z / 28 - 3);
+        // (the outer rim keeps only the water: a wood there would be clamped out as stripes)
+        if (c !== KIND.water && (i < 2 || j < 2 || i >= nx - 2 || j >= nz - 2)) continue;
+        const col = c === KIND.water ? C.water : c === KIND.forest
+          ? mixc(mixc(C.canopy, C.canopy2, n1 * 0.6 + n2 * 0.4), C.canopyGap, Math.max(0, 0.45 - n2) * 0.9)
+          : mixc(C.scrub, C.scrubDark, Math.min(1, Math.max(0, (n2 - 0.35) * 2.5)) * 0.8);
+        for (let q = 0; q < 3; q++) data[k * 4 + q] = Math.min(255, col[q] * (c === KIND.water ? 1 : 0.94));
+        data[k * 4 + 3] = 255;
+      }
+    }
+    const tex = new THREE.DataTexture(data, nx, nz, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.colorSpace = THREE.SRGBColorSpace;
     tex.magFilter = THREE.LinearFilter;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.generateMipmaps = true;
