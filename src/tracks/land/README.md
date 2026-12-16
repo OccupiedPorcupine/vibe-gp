@@ -102,6 +102,14 @@ scrub out to 2.5 km: `node scripts/fetch-land-far.mjs <id>`; it is listed in `FA
 the ground out to the haze, and plants low-poly stand-in trees from 240 m to 1.5 km
 (`buildStandIns` in `src/terrain.js`; none on the Low / mobile profile).
 
+## Baked shadows
+
+The shadow map only covers 80 m round the car, so `LandMap.bakeShade` (`src/land.js`) bakes the
+sun's shadows of the trees, grandstands and buildings (OSM and city ones) into a texture on
+the near raster's 4 m cells, which the ground's colour is multiplied by (faded out within
+28-46 m of the viewed car, off at night). It runs after the trees are placed; there is
+nothing to import or set per circuit.
+
 ## `areas`: hand-traced polygons beyond the barriers
 
 OpenStreetMap land cover around each circuit (water, woods, fields, grass, car parks,
