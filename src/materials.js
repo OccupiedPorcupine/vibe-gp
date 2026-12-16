@@ -6,7 +6,7 @@ import {
   positionLocal, normalLocal, texture, attribute, cameraPosition, fwidth, bumpMap,
   positionGeometry, normalGeometry, uniform, mx_worley_noise_float, time, select, fog,
 } from 'three/tsl';
-import { landSample } from './land.js';
+import { landSample, landShade } from './land.js';
 import { ANISOTROPY } from './quality.js';
 
 /**
@@ -226,7 +226,8 @@ export function landBlend(base, baseRough) {
   // the texture is premultiplied (no-land texels are transparent black), so its filtered
   // and mipmapped colour is already weighted by coverage: add it, don't mix it in again
   // (which darkened every edge between land and plain ground)
-  return { color: base.mul(t.oneMinus()).add(landSample.rgb.mul(grain)), rough: mix(baseRough, float(0.9), t) };
+  // (and in the shade of the trees, stands and buildings baked into the land: land.js bakeShade)
+  return { color: base.mul(t.oneMinus()).add(landSample.rgb.mul(grain)).mul(landShade), rough: mix(baseRough, float(0.9), t) };
 }
 
 /**

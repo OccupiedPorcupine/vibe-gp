@@ -13,7 +13,7 @@
 //
 // Map coordinates: +x east, +y north; world.x = x, world.z = -y.
 import * as THREE from 'three/webgpu';
-import { texture, uniform, positionWorld, vec2, float, min, clamp } from 'three/tsl';
+import { texture, uniform, positionWorld, vec2, float, min, clamp, mix, smoothstep, length } from 'three/tsl';
 import { VERGE, SKIRT } from './terrain.js';
 import { PIT } from './trackPath.js';
 import { ANISOTROPY } from './quality.js';
@@ -27,6 +27,10 @@ const PAD = 900; // raster covers the circuit's bounds plus this much (m)
 // the far raster: woods and scrub only, out to FAR_PAD from the circuit's bounds on coarser cells.
 // It colours the ground past the near raster (blended in over BAND m at its edge).
 const FAR_CELL = 16, FAR_PAD = 2600, BAND = 80;
+/** The sun (main.js lights the day with it): the baked shadows fall away from it. */
+export const SUN_DIR = [0.45, 0.8, 0.35];
+// baked shadows: how lit (0-255) the ground is in a tree's shadow, in a building's, and at a tree's foot
+const LIT = { tree: 125, building: 105, foot: 175 };
 
 // ---- shader side: one colour texture, swapped per track (1x1 transparent = no land) ----
 // The land's look is baked per cell on the CPU (bakeColours), so the ground shader only
@@ -49,6 +53,22 @@ const farUv = positionWorld.xz.sub(farOrigin).div(farSize);
 // also streaks of whatever lies at its edge. The far raster takes the water on itself.)
 const nearW = clamp(inside(nearUv, landSize).div(BAND), 0, 1).mul(farOn).add(farOn.oneMinus());
 const farW = nearW.oneMinus().mul(farOn);
+// the static shadows of trees, stands and buildings baked into the near raster's cells (bakeShade):
+// the ground's colour is multiplied by them, in the day (shadeDay), beyond the shadow map's reach
+// of the viewed car (shadeAt, set by main.js): near it the shadow map does the job
+const white = new THREE.DataTexture(new Uint8Array([255]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+white.needsUpdate = true;
+const shadeTex = texture(white, vec2(0.5));
+const shadeAt = uniform(new THREE.Vector2(0, 0));
+export const shadeDay = uniform(1); // 1 by day, 0 at night
+const shadeAmt = smoothstep(float(28), float(46), length(positionWorld.xz.sub(shadeAt))).mul(shadeDay);
+/** The factor the ground's colour is multiplied by: 1 where lit (or the shadow map covers). */
+export const landShade = mix(float(1), shadeTex.sample(nearUv).r, shadeAmt);
+/** Where the shadow map is centred (the viewed car). */
+export function setShadeCentre(x, z) {
+  shadeAt.value.set(x, z);
+}
+
 /** The baked land colour (rgb) and coverage (a) at the shaded point. */
 export const landSample = landTex.sample(nearUv).mul(nearW).add(farTex.sample(farUv).mul(farW));
 
@@ -62,6 +82,7 @@ export function setLandMaps(land) {
   farOrigin.value.set(far ? far.x0 : 0, far ? far.z0 : 0);
   farSize.value.set(far ? far.nx * FAR_CELL : 1, far ? far.nz * FAR_CELL : 1);
   farOn.value = far ? 1 : 0;
+  shadeTex.value = land?.shade ?? white;
 }
 
 // ---- CPU side ----
@@ -394,8 +415,73 @@ export class LandMap {
     return tex;
   }
 
+  /**
+   * Bake the static shadows of the trees, stands and buildings into a texture on the near raster's
+   * cells (R: 255 lit .. darker in shadow), which the ground shader multiplies its colour by
+   * (landShade): the shadow map only reaches 40 m round the car, so out of it the trees
+   * and stands would stand in unshadowed sunlight. By the sun (SUN_DIR): a tree casts a
+   * cone or a crown-sized blob away from it, a building or stand its footprint swept along it.
+   * trees: { conifer, broadleaf, palm } lists of { x, z, height, width }; buildings:
+   * [{ pts: [[x, z]...], h }]; stands: [{ ox, oz, ax, az, dx, dz, L, depth }]. Coarse (4 m cells,
+   * filtered), but free at run time.
+   */
+  bakeShade({ trees = {}, buildings = [], stands = [] }) {
+    const { nx, nz, x0, z0 } = this;
+    const lit = new Uint8Array(nx * nz).fill(255);
+    const sx = -SUN_DIR[0] / SUN_DIR[1], sz = -SUN_DIR[2] / SUN_DIR[1]; // shadow offset per m of height (world x, z)
+    // a capsule from a to b (world), radius r0 to r1, at most `val` lit: soft over a cell
+    const capsule = (ax, az, bx, bz, r0, r1, val) => {
+      const r = Math.max(r0, r1) + CELL;
+      const i0 = Math.max(0, Math.floor((Math.min(ax, bx) - r - x0) / CELL)), i1 = Math.min(nx - 1, Math.floor((Math.max(ax, bx) + r - x0) / CELL));
+      const j0 = Math.max(0, Math.floor((Math.min(az, bz) - r - z0) / CELL)), j1 = Math.min(nz - 1, Math.floor((Math.max(az, bz) + r - z0) / CELL));
+      const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const x = x0 + (i + 0.5) * CELL, z = z0 + (j + 0.5) * CELL;
+          const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / l2));
+          const rad = r0 + (r1 - r0) * t;
+          const cov = Math.min(1, Math.max(0, (rad - Math.hypot(x - ax - dx * t, z - az - dz * t)) / CELL + 0.5));
+          if (cov > 0) lit[j * nx + i] = Math.min(lit[j * nx + i], Math.round(255 - cov * (255 - val)));
+        }
+      }
+    };
+    for (const kind of ['conifer', 'broadleaf', 'palm']) {
+      for (const t of trees[kind] ?? []) {
+        if (this.idx(t.x, t.z) < 0) continue;
+        capsule(t.x, t.z, t.x, t.z, t.width * 0.3, t.width * 0.3, LIT.foot);
+        const L = Math.min(t.height * 0.9, 40);
+        if (kind === 'conifer') capsule(t.x, t.z, t.x + sx * L, t.z + sz * L, t.width * 0.42, t.width * 0.05, LIT.tree);
+        else capsule(t.x + sx * L * 0.4, t.z + sz * L * 0.4, t.x + sx * L * 0.95, t.z + sz * L * 0.95, t.width * 0.45, t.width * 0.45, LIT.tree);
+      }
+    }
+    // a polygon (world [x, z] points) swept along the sun's shadow by h metres of height
+    const sweep = (pts, h) => {
+      const L = Math.min(h, 120), ox = sx * L, oy = -sz * L; // (map y = -z)
+      const map = pts.map(([x, z]) => [x, -z]);
+      fillRings(this, CELL, map, LIT.building, lit);
+      for (let k = 0; k < map.length; k++) {
+        const a = map[k], b = map[(k + 1) % map.length];
+        fillRings(this, CELL, [a, b, [b[0] + ox, b[1] + oy], [a[0] + ox, a[1] + oy]], LIT.building, lit);
+      }
+    };
+    for (const b of buildings) if (b.h > 2.5) sweep(b.pts, b.h);
+    for (const f of stands) {
+      const H = f.depth * 0.5 + 4.4, hl = f.L / 2;
+      sweep([[f.ox - f.ax * hl, f.oz - f.az * hl], [f.ox + f.ax * hl, f.oz + f.az * hl], [f.ox + f.ax * hl + f.dx * f.depth, f.oz + f.az * hl + f.dz * f.depth], [f.ox - f.ax * hl + f.dx * f.depth, f.oz - f.az * hl + f.dz * f.depth]], H);
+    }
+    const tex = new THREE.DataTexture(lit, nx, nz, THREE.RedFormat, THREE.UnsignedByteType);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.anisotropy = ANISOTROPY;
+    tex.needsUpdate = true;
+    this.shade?.dispose();
+    this.shade = tex;
+  }
+
   dispose() {
     this.texture.dispose();
+    this.shade?.dispose();
     this.far?.dispose();
   }
 }

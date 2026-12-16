@@ -334,6 +334,7 @@ function treeMaterial(tipLight, clumpScale) {
  * (more on wooded circuits), thinning out towards forest edges and away from the track,
  * never in a corridor, the pit area or on a grandstand (nor where `occupied(x, z)` says a
  * real building stands; without it, city circuits keep trees out of the procedural blocks).
+ * Returns the trees placed ({ conifer, broadleaf, palm }: lists of { x, z, height, width }).
  */
 export function buildTrees(P, field, stands, group, trackId, scenery, occupied = null, land = null) {
   const sc = { ...DEFAULT_SCENERY, ...SCENERY[trackId], ...scenery };
@@ -342,7 +343,7 @@ export function buildTrees(P, field, stands, group, trackId, scenery, occupied =
   const LAND_TREES = { forest: 1, scrub: 0.3, grass: 0.07, urban: 0.06, meadow: 0.04, farmland: 0.004 };
   // (scenery.landTrees overrides per kind, e.g. { scrub: 0.02 } for open dunes)
   const landTrees = land ? LAND_KINDS.map((k) => sc.landTrees?.[k] ?? LAND_TREES[k] ?? 0) : null;
-  if (sc.trees <= 0 && !land) return;
+  if (sc.trees <= 0 && !land) return null;
   const rand = rng(Math.round(P.length * 7) + 11);
   const b = P.bounds();
   const REACH = 380; // trees within this distance of the circuit
@@ -449,6 +450,7 @@ export function buildTrees(P, field, stands, group, trackId, scenery, occupied =
       group.add(mesh);
     }
   }
+  return items;
 }
 
 /**

@@ -181,8 +181,10 @@ export class Track {
     this.city = city;
     if (this.def.city) buildCityWalls(P, this.field, g, this.def);
     yield [0.78, 'Planting trees'];
-    buildTrees(P, this.field, this.stands, g, this.def.id, this.def.scenery, city?.occupied, this.land);
+    const trees = buildTrees(P, this.field, this.stands, g, this.def.id, this.def.scenery, city?.occupied, this.land);
     buildStandIns(P, this.field, g, this.def.id, this.def.scenery, this.land);
+    // the shadows of what stands out there, baked into the ground (the shadow map reaches 40 m)
+    this.land?.bakeShade({ trees: trees ?? {}, buildings: city?.built ?? [], stands: this.stands });
     // procedural blocks where the real buildings are sparse (a big city off the map's edge)
     if (this.def.scenery?.city && osmBuildings.length < 60 && !this.def.city) buildCity(P, this.field, this.stands, g, this.def.scenery);
     // footbridges, road bridges and gantries over the track (src/tracks/land/<id>.js `bridges`)
