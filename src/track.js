@@ -3,7 +3,7 @@
 // track's height profile (TrackPath.py); the road is level across its width.
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { boxGeometry, ribbonGeometry, planeXZ } from './geometry.js';
+import { boxGeometry, ribbonGeometry, drapedPlane, poseFrame, ribbonQuadHeight } from './geometry.js';
 import { mergeStatic, freezeStatic } from './staticScene.js';
 import {
   asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, layered, decal,
@@ -27,6 +27,11 @@ const ILLUMINATED = {
   spacing: 34, floor: 0.12, falloff: 240, strength: 900,
   led: [0x9b3cff, 0x3c64ff], glow: [0x8a2cff, 0x2f5bff],
 };
+
+// Heights of the flat layers: the asphalt over the road's own height (roadY), the pit lane
+// over the lane's, and the painted markings (start line, grid slots, pit boxes, speed-limit
+// lines) over whichever of those they're painted on, following its camber (#126)
+const ROAD_TOP = 0.02, LANE_TOP = 0.025, PAINT_LIFT = 0.01;
 
 /**
  * Pit lane surface. uv.x = metres along the lane, uv.y = metres across from the lane
@@ -130,7 +135,8 @@ export class Track {
     // (layered: polygon offset as well, where the depth buffer isn't reversed-Z).
     // (where a street circuit narrows between buildings, the asphalt stops under the barriers)
     const edgeL = (i) => Math.min(P.hwI[i], P.wallL[i]), edgeR = (i) => -Math.min(P.hwI[i], P.wallR[i]);
-    const road = this.strip(edgeR, edgeL, 0.02, (lat, i) => (lat + P.hwI[i]) / (P.hwI[i] * 2));
+    this.roadEdges = [edgeR, edgeL]; // for roadHeight()
+    const road = this.strip(edgeR, edgeL, ROAD_TOP, (lat, i) => (lat + P.hwI[i]) / (P.hwI[i] * 2));
     g.add(this.mesh(road, layered(asphaltMaterial(), 1)));
 
     // kerbs on each side of every corner run (none where the pit wall or pit lane takes their place)
@@ -155,13 +161,10 @@ export class Track {
 
     // start line, gantry, grid boxes
     const start = P.poseAt(0);
-    const line = new THREE.Mesh(
-      planeXZ(-P.hwAt(0), -0.6, P.hwAt(0), 0.6, 0.03),
-      decal(checkerMaterial(P.hwAt(0) * 2 / 0.6, 2), 3), // flat: see decal()
+    const line = this.mesh(
+      this.roadPaint(start, -P.hwAt(0), -0.6, P.hwAt(0), 0.6),
+      decal(checkerMaterial(P.hwAt(0) * 2 / 0.6, 2), 3),
     );
-    line.position.set(start.x, start.y, start.z);
-    line.rotation.set(-Math.atan(start.grade), start.yaw, 0, 'YXZ');
-    line.receiveShadow = true;
     g.add(line);
     g.add(this.gantry(start));
     g.add(this.gridSlots());
@@ -300,6 +303,56 @@ export class Track {
       }
     }
     return g;
+  }
+
+  /** Height of the asphalt as drawn at (x, z): the road strip's triangle there. */
+  roadHeight(x, z, hint) {
+    const P = this.path, [edgeR, edgeL] = this.roadEdges, q = P.query(x, z, hint);
+    const row = (i) => {
+      const a = edgeR(i), b = edgeL(i), lx = P.leftX(i), lz = P.leftZ(i);
+      return [
+        [P.px[i] + lx * a, P.roadY(i, a) + ROAD_TOP, P.pz[i] + lz * a],
+        [P.px[i] + lx * b, P.roadY(i, b) + ROAD_TOP, P.pz[i] + lz * b],
+      ];
+    };
+    for (const k of [q.i, q.i - 1, q.i + 1, q.i - 2]) {
+      const i = P.wrap(k), [a0, b0] = row(i), [a1, b1] = row(P.wrap(i + 1));
+      const y = ribbonQuadHeight(a0, b0, a1, b1, x, z);
+      if (y !== null) return y;
+    }
+    return P.heightAt(q.s, q.lateral) + ROAD_TOP; // on (or past) its very edge
+  }
+
+  /** The pit lane surface across sample j: [inner edge, outer edge] (flat across). */
+  laneRow(j) {
+    const pit = this.path.pit, inner = -PIT.hw, outer = pit.outerHw(j);
+    const lx = pit.leftX(j) * pit.outer, lz = pit.leftZ(j) * pit.outer, y = pit.py[j] + LANE_TOP;
+    return [[pit.px[j] + lx * inner, y, pit.pz[j] + lz * inner], [pit.px[j] + lx * outer, y, pit.pz[j] + lz * outer]];
+  }
+
+  /** Height of the pit lane as drawn at (x, z). */
+  laneHeight(x, z, hint) {
+    const pit = this.path.pit, q = pit.query(x, z, hint);
+    for (const j of [q.j, q.j - 1, q.j + 1, q.j - 2]) {
+      if (j < 0 || j + 1 >= pit.N) continue;
+      const [a0, b0] = this.laneRow(j), [a1, b1] = this.laneRow(j + 1);
+      const y = ribbonQuadHeight(a0, b0, a1, b1, x, z);
+      if (y !== null) return y;
+    }
+    return pit.poseAt(q.s).y + LANE_TOP; // on its very edge
+  }
+
+  /**
+   * A marking painted on the road: the rectangle minX..maxX (+X = left) by minZ..maxZ
+   * (+Z = ahead) about a pose, PAINT_LIFT over the asphalt wherever it is (camber included).
+   */
+  roadPaint(p, minX, minZ, maxX, maxZ) {
+    return drapedPlane(minX, minZ, maxX, maxZ, poseFrame(p), (x, z) => this.roadHeight(x, z, p.i), PAINT_LIFT);
+  }
+
+  /** The same on the pit lane (p a pit-lane pose). */
+  lanePaint(p, minX, minZ, maxX, maxZ) {
+    return drapedPlane(minX, minZ, maxX, maxZ, poseFrame(p), (x, z) => this.laneHeight(x, z, p.j), PAINT_LIFT);
   }
 
   mesh(geo, mat) {
@@ -571,14 +624,12 @@ export class Track {
 
     // lane surface: uv.x = metres along the lane, uv.y = metres across towards the garages
     const lane = ribbonGeometry(pit.N, (j) => {
-      const inner = -PIT.hw, outer = pit.outerHw(j);
-      const lx = pit.leftX(j) * o, lz = pit.leftZ(j) * o;
+      const [a, b] = this.laneRow(j);
       return {
-        a: [pit.px[j] + lx * inner, pit.py[j] + 0.025, pit.pz[j] + lz * inner],
-        b: [pit.px[j] + lx * outer, pit.py[j] + 0.025, pit.pz[j] + lz * outer],
+        a, b,
         na: slopeNormal(pit.grade[j], pit.tx[j], pit.tz[j]),
-        uva: [j * pit.ds, inner],
-        uvb: [j * pit.ds, outer],
+        uva: [j * pit.ds, -PIT.hw],
+        uvb: [j * pit.ds, pit.outerHw(j)],
       };
     });
     g.add(this.mesh(lane, pitLaneMaterial(pit.garageStart, pitch, gLen > 0 ? nGar : 0)));
@@ -586,11 +637,7 @@ export class Track {
     // speed-limit lines across the lane
     const paint = layered(simpleMaterial(0xf2f2f2, 0.6), 3);
     for (const s of [pit.limitStart, pit.limitEnd]) {
-      const p = pit.poseAt(s);
-      const m = new THREE.Mesh(planeXZ(-PIT.hw, -0.3, PIT.hw, 0.3, 0.03), paint);
-      m.position.set(p.x, p.y, p.z);
-      m.rotation.set(-Math.atan(p.grade), p.yaw, 0, 'YXZ');
-      g.add(m);
+      g.add(this.mesh(this.lanePaint(pit.poseAt(s), -PIT.hw, -0.3, PIT.hw, 0.3), paint));
     }
 
     if (gLen <= 0) return;
@@ -618,7 +665,7 @@ export class Track {
       g.add(m);
     }
     // each team's own garage (open, with its name board) and pit box; spare garages closed
-    this.textures = buildGarageFronts(pit, g, front);
+    this.textures = buildGarageFronts(pit, g, front, (pose, ...rect) => this.lanePaint(pose, ...rect));
   }
 
   /** Overhead start gantry with five start lights, spanning the track at s = 0. */
@@ -655,21 +702,12 @@ export class Track {
 
   gridSlots() {
     const g = new THREE.Group();
-    const paint = decal(simpleMaterial(0xf0f0f0, 0.6), 3); // flat slots: see decal()
+    const paint = decal(simpleMaterial(0xf0f0f0, 0.6), 3);
     for (let i = 0; i < 6; i++) {
       const p = this.path.gridPose(i);
-      const slot = new THREE.Group();
-      slot.position.set(p.x, p.y + 0.035, p.z);
-      slot.rotation.set(-Math.atan(p.grade), p.yaw, 0, 'YXZ');
-      const bar = new THREE.Mesh(boxGeometry(2.4, 0.01, 0.25), paint);
-      bar.position.set(0, 0, 3.2);
-      slot.add(bar);
-      for (const sx of [-1.2, 1.2]) {
-        const side = new THREE.Mesh(boxGeometry(0.2, 0.01, 1.4), paint);
-        side.position.set(sx, 0, 2.6);
-        slot.add(side);
-      }
-      g.add(slot);
+      // the bar across the front of the slot, and a line down each side
+      g.add(this.mesh(this.roadPaint(p, -1.2, 3.075, 1.2, 3.325), paint));
+      for (const sx of [-1.2, 1.2]) g.add(this.mesh(this.roadPaint(p, sx - 0.1, 1.9, sx + 0.1, 3.3), paint));
     }
     return g;
   }

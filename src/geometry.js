@@ -349,6 +349,60 @@ export function ribbonGeometry(count, fn) {
   return makeGeometry({ positions, normals, uvs, indices });
 }
 
+/** Height of triangle abc at (x, z), or null where (x, z) is outside it. */
+function triangleHeight(a, b, c, x, z) {
+  const d = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
+  if (Math.abs(d) < 1e-12) return null;
+  const l1 = ((b[2] - c[2]) * (x - c[0]) + (c[0] - b[0]) * (z - c[2])) / d;
+  const l2 = ((c[2] - a[2]) * (x - c[0]) + (a[0] - c[0]) * (z - c[2])) / d;
+  const l3 = 1 - l1 - l2, e = -1e-5;
+  return l1 >= e && l2 >= e && l3 >= e ? l1 * a[1] + l2 * b[1] + l3 * c[1] : null;
+}
+
+/**
+ * Height at (x, z) of one quad of a ribbonGeometry (rows a0-b0 and a1-b1), cut into
+ * triangles as ribbonGeometry cuts it, or null where (x, z) is outside the quad.
+ */
+export function ribbonQuadHeight(a0, b0, a1, b1, x, z) {
+  return triangleHeight(a0, a1, b0, x, z) ?? triangleHeight(b0, a1, b1, x, z);
+}
+
+/**
+ * A flat marking laid over a surface that isn't flat (paint on a cambered road): the
+ * rectangle minX..maxX by minZ..maxZ of a local frame, cut into cells of at most `cell` m,
+ * every vertex `lift` above the surface. place(x, z) gives the world [x, z] of a local point,
+ * heightAt(x, z) the surface height there. Built in world space; uvs as planeXZ.
+ */
+export function drapedPlane(minX, minZ, maxX, maxZ, place, heightAt, lift, cell = 0.5) {
+  const nx = Math.max(1, Math.ceil((maxX - minX) / cell)), nz = Math.max(1, Math.ceil((maxZ - minZ) / cell));
+  const positions = [], normals = [], uvs = [], indices = [];
+  for (let j = 0; j <= nz; j++) {
+    for (let i = 0; i <= nx; i++) {
+      const u = i / nx, v = j / nz;
+      const [x, z] = place(minX + (maxX - minX) * u, minZ + (maxZ - minZ) * v);
+      positions.push(x, heightAt(x, z) + lift, z);
+      normals.push(0, 1, 0);
+      uvs.push(u, v);
+    }
+  }
+  for (let j = 0; j < nz; j++) {
+    for (let i = 0; i < nx; i++) {
+      const a = j * (nx + 1) + i, b = a + 1, c = a + nx + 1, d = c + 1;
+      indices.push(a, d, b, a, c, d);
+    }
+  }
+  fixWinding(positions, normals, indices);
+  const geo = makeGeometry({ positions, normals, uvs, indices });
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** place() for drapedPlane: local +X to the left of a pose's heading, +Z along it. */
+export function poseFrame(p) {
+  const s = Math.sin(p.yaw), c = Math.cos(p.yaw);
+  return (x, z) => [p.x + x * c + z * s, p.z - x * s + z * c];
+}
+
 /** Flat rectangle in the XZ plane facing +Y. */
 export function planeXZ(minX, minZ, maxX, maxZ, y = 0) {
   return makeGeometry({
