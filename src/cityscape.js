@@ -456,7 +456,7 @@ export function buildCityscape(P, field, stands, group, def) {
     const under = b.minHeight > 0 ? gAvg + b.minHeight : null;
     if (under !== null) foot = under;
     if (top < foot + 2.5) continue;
-    built.push({ pts, bb: bbox(pts), top });
+    built.push({ pts, bb: bbox(pts), top, h: top - gAvg });
     const wallTop = top - foot;
     const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
     const tk = `${Math.floor(cx / TILE)},${Math.floor(cz / TILE)}`;
@@ -507,6 +507,7 @@ export function buildCityscape(P, field, stands, group, def) {
   }
   if (import.meta.env?.DEV) console.info(`cityscape ${def.id}:`, stats, `${tiles.size} tiles, ${verts} vertices`);
   return {
+    built, // { pts (world x, z), top, h (above the ground) } of each building raised
     occupied: (x, z) => {
       const gx = Math.floor(x / OCC), gz = Math.floor(z / OCC);
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (occ.has(okey(gx + dx, gz + dz))) return true;

@@ -12,7 +12,7 @@ import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
 import { skyNode, nightSkyNode, hazeNode, haze, setLayerOffsets } from './materials.js';
 import { setFloodMask, nightU, FloodlightPool } from './night.js';
-import { setLandMaps } from './land.js';
+import { setLandMaps, SUN_DIR } from './land.js';
 import { LoadingBar, nextFrame } from './loading.js';
 import { CARDS } from './tracks/cards.js';
 import { TEAMS, teamById, teamLogoCanvas, teamGarage } from './teams.js';
@@ -34,7 +34,6 @@ import { stepDebris } from './debris.js';
 import { PauseMenu } from './pause.js';
 import { createPerf } from './perf.js';
 
-const SUN_DIR = [0.45, 0.8, 0.35];
 // Night races: the key light is the floodlights, nearly overhead (short shadows under the
 // car, the way an evenly floodlit circuit looks), and a moon low in the sky.
 const FLOOD_DIR = [0.12, 1, 0.18];
