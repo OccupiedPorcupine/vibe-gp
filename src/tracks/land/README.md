@@ -94,6 +94,14 @@ puts stands only there (long ones split into stands of up to 150 m, each shorten
 where needed); without it, it picks spots itself. A stand that would stand on the track,
 the pit lane or water is left out.
 
+## Distant woods
+
+Past the 900 m the land file covers, forest circuits also get `osm/<id>-far.js` (woods and
+scrub out to 2.5 km: `node scripts/fetch-land-far.mjs <id>`; it is listed in `FAR` in
+`src/tracks/index.js`). From it the game bakes a coarse (16 m) canopy-colour texture for
+the ground out to the haze, and plants low-poly stand-in trees from 240 m to 1.5 km
+(`buildStandIns` in `src/terrain.js`; none on the Low / mobile profile).
+
 ## `areas`: hand-traced polygons beyond the barriers
 
 OpenStreetMap land cover around each circuit (water, woods, fields, grass, car parks,
