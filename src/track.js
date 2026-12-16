@@ -18,7 +18,7 @@ import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips, night
 import { buildCityscape, buildCityWalls, buildTunnels } from './cityscape.js';
 import { LandMap, buildWater } from './land.js';
 import { nextFrame } from './loading.js';
-import { TerrainField, terrainGeometry, buildTrees, buildCity, TERRAIN_DROP, VERGE, SKIRT } from './terrain.js';
+import { TerrainField, terrainGeometry, buildTrees, buildStandIns, buildCity, TERRAIN_DROP, VERGE, SKIRT } from './terrain.js';
 
 // Night look for scenery.illuminated circuits: towers every `spacing` m, the dark beyond
 // the floodlights only `floor` deep and reached over `falloff` m, stronger point lights,
@@ -182,6 +182,7 @@ export class Track {
     if (this.def.city) buildCityWalls(P, this.field, g, this.def);
     yield [0.78, 'Planting trees'];
     buildTrees(P, this.field, this.stands, g, this.def.id, this.def.scenery, city?.occupied, this.land);
+    buildStandIns(P, this.field, g, this.def.id, this.def.scenery, this.land);
     // procedural blocks where the real buildings are sparse (a big city off the map's edge)
     if (this.def.scenery?.city && osmBuildings.length < 60 && !this.def.city) buildCity(P, this.field, this.stands, g, this.def.scenery);
     // footbridges, road bridges and gantries over the track (src/tracks/land/<id>.js `bridges`)

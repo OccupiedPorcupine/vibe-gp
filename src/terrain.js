@@ -13,7 +13,7 @@ import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometr
 import { color, float, vec3, mix, step, fract, floor, abs, smoothstep as sstep, positionLocal, positionWorld, normalWorld, mx_noise_float, bumpMap, attribute } from 'three/tsl';
 import { PIT } from './trackPath.js';
 import { nightU } from './night.js';
-import { LAND_KINDS } from './land.js';
+import { LAND_KINDS, KIND } from './land.js';
 
 export const TERRAIN_DROP = 0.6; // ground sits this far below the verges around the track
 export const VERGE = 1.5; // flat grass beyond the wall (m)
@@ -449,6 +449,71 @@ export function buildTrees(P, field, stands, group, trackId, scenery, occupied =
       group.add(mesh);
     }
   }
+}
+
+/**
+ * Stand-in trees: the woods past buildTrees' 380 m, out to STAND_TO, as one low-poly shape per
+ * tree (a cone for conifer woods, a blob for the rest), instanced per 600 m tile: one draw per
+ * tile, no shadows, Lambert lighting. They come in over STAND_FROM..380 m, where the real
+ * trees are thinning out, and thin out themselves towards STAND_TO; past that the canopy colour
+ * baked into the far land texture (land.js) carries the woods to the haze. Only where the land
+ * map says forest (or some scrub); not on MOBILE.
+ */
+export const STAND_FROM = 240, STAND_TO = 1500;
+export function buildStandIns(P, field, group, trackId, scenery, land = null) {
+  if (MOBILE || !land?.far) return 0;
+  const sc = { ...DEFAULT_SCENERY, ...SCENERY[trackId], ...scenery };
+  const rand = rng(Math.round(P.length * 5) + 3);
+  const b = P.bounds();
+  const spacing = 17, TILE = 600;
+  const conifer = sc.conifer >= 0.5;
+  const tiles = new Map();
+  let n = 0;
+  for (let x = b.minX - STAND_TO; x < b.maxX + STAND_TO; x += spacing) {
+    for (let z = b.minZ - STAND_TO; z < b.maxZ + STAND_TO; z += spacing) {
+      const jx = x + (rand() - 0.5) * spacing * 0.9, jz = z + (rand() - 0.5) * spacing * 0.9;
+      const kind = land.treeKindAt(jx, jz);
+      const density = kind === KIND.forest ? 0.9 : kind === KIND.scrub ? 0.25 : 0;
+      if (rand() >= density || land.noTrees(jx, jz)) continue;
+      const s = field.sample(jx, jz);
+      const dist = s.clear === Infinity ? farDist(field, jx, jz) : s.clear;
+      if (rand() > smoothstep(STAND_FROM, 380, dist) * smoothstep(STAND_TO, STAND_TO * 0.8, dist)) continue;
+      const height = (conifer ? 17 : 13) + rand() * 9, width = height * (conifer ? 0.75 : 1.05) * (0.85 + rand() * 0.3);
+      const k = `${Math.floor(jx / TILE)},${Math.floor(jz / TILE)}`;
+      if (!tiles.has(k)) tiles.set(k, []);
+      tiles.get(k).push({ x: jx, y: s.y - 1.2, z: jz, height, width, yaw: rand() * Math.PI * 2, tint: rand() });
+      n++;
+    }
+  }
+  if (!n) return 0;
+  const geo = conifer ? new THREE.ConeGeometry(0.5, 1, 6, 1, true) : new THREE.OctahedronGeometry(0.5, 0);
+  geo.translate(0, conifer ? 0.5 : 0.55, 0);
+  const mat = new THREE.MeshLambertNodeMaterial();
+  mat.colorNode = mix(float(0.55), float(1.05), positionLocal.y.clamp(0, 1)).mul(attribute('tint', 'vec3'));
+  const palette = conifer ? [0x2c4a30, 0x365632, 0x284530] : [0x426a29, 0x527633, 0x4a6e31];
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+  const pos = new THREE.Vector3(), scl = new THREE.Vector3(), c = new THREE.Color();
+  for (const list of tiles.values()) {
+    const g = new THREE.BufferGeometry();
+    for (const [name, a] of Object.entries(geo.attributes)) g.setAttribute(name, a);
+    g.setIndex(geo.index);
+    const tint = new Float32Array(list.length * 3);
+    const mesh = new THREE.InstancedMesh(g, mat, list.length);
+    list.forEach((t, k) => {
+      q.setFromAxisAngle(up, t.yaw);
+      m.compose(pos.set(t.x, t.y, t.z), q, scl.set(t.width, t.height, t.width));
+      mesh.setMatrixAt(k, m);
+      c.setHex(palette[Math.floor(t.tint * palette.length) % palette.length]);
+      c.offsetHSL(0, 0, (t.tint * 7 % 1 - 0.5) * 0.05);
+      c.toArray(tint, k * 3);
+    });
+    g.setAttribute('tint', new THREE.InstancedBufferAttribute(tint, 3));
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+  }
+  return n;
 }
 
 function farDist(field, x, z) {
