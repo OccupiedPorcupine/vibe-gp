@@ -45,7 +45,15 @@ function groundFlags(ground) {
  * OpenStreetMap land around it (src/tracks/land/osm/<id>.js, megabytes on a big city
  * circuit) is only loaded when the circuit is: def.loadLandOsm(), see Track.create.
  */
-function withLand(def, land, loadLandOsm) {
+function withLand(def, land, loadOsm) {
+  // (the woods far out, osm/<id>-far.js: a second, smaller file, for circuits in forest)
+  const loadFar = FAR[def.id];
+  const loadLandOsm = loadFar
+    ? async () => {
+        const [osm, far] = await Promise.all([loadOsm(), loadFar()]);
+        return { default: { ...osm.default, far: far.default } };
+      }
+    : loadOsm;
   def = { ...def, loadLandOsm };
   if (!land || !Object.keys(land).length) return def;
   return {
@@ -56,6 +64,13 @@ function withLand(def, land, loadLandOsm) {
     land,
   };
 }
+
+const FAR = {
+  spa: () => import('./land/osm/spa-far.js'), montreal: () => import('./land/osm/montreal-far.js'),
+  suzuka: () => import('./land/osm/suzuka-far.js'), hungaroring: () => import('./land/osm/hungaroring-far.js'),
+  zandvoort: () => import('./land/osm/zandvoort-far.js'), nurburgring: () => import('./land/osm/nurburgring-far.js'),
+  nordschleife: () => import('./land/osm/nordschleife-far.js'), barcelona: () => import('./land/osm/barcelona-far.js'),
+};
 
 export const TRACKS = [
   oval, ...[
