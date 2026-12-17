@@ -8,13 +8,14 @@ Add `?perf=1` to the URL (dev server or the live site), for example `/?track=suz
 
 ```
 60 fps  frame p50 16.7 p90 17.5 max 17.7 ms
-render CPU 9.30 ms/frame (2 calls)
+render CPU 9.30 ms/frame (2 calls)  GPU 11.4 ms
 825 draws (516+135 + 155 shadow)  6.09 M tris
 pixel ratio 1  quality auto 1.00 of 1
 ```
 
 - **fps and frame times**: the 50th and 90th percentile and the longest frame in the last second. At 60 Hz the frame time is locked to vsync (16.7 ms), so a fast frame and a barely-fast-enough one look the same here. The CPU line shows the headroom.
 - **render CPU**: the time spent inside `renderer.render` per frame, summed over every call, and how many calls there were. A frame has one call for the main view, one for the mirrors (desktop, camera within 40 m of your car), and one for each incident or director monitor. This is the CPU cost of preparing and submitting the scene, not GPU time.
+- **GPU**: the GPU time per frame, over every render pass (shadow map, main view, mirrors, monitors, post-processing), from WebGPU timestamp queries. `?perf=1` asks the renderer for them (`trackTimestamp`). It's the median over the reads in the last second. It's left out where the browser has no timestamp queries (the WebGL2 backend usually doesn't). Unlike the frame time it isn't capped by vsync, so it shows what a change costs on the GPU even when frames already make the display rate.
 - **draws and tris**: draw calls and triangles per frame, over every render call. The brackets split the last frame's draw calls by render call, in the order they ran (the main view, then the mirrors), then the shadow map. three.js draws the shadow map in a render call of its own, nested inside the main view's, so its time is part of the main view's.
 - **pixel ratio** and **quality**: the current render resolution and the Graphics setting; with Auto or Low, also the display rate the quality governor judges against once its warm-up is over (e.g. "30 Hz" under a 30 fps cap; "60 Hz" for a device that reads 30 but reached 60 in the 2 s low-resolution probe) and its step (how many rungs it has taken, the last one, and "(lowest)" once every rung is on).
 

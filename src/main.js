@@ -99,6 +99,7 @@ async function start() {
     antialias: true,
     reversedDepthBuffer: urlRender.get('depth') !== 'classic',
     forceWebGL: urlRender.has('webgl'),
+    trackTimestamp: urlRender.get('perf') === '1', // GPU time in the ?perf=1 overlay (src/perf.js)
   });
   // Graphics (Settings): High draws at the screen's resolution (up to 2x); Auto does too but
   // steps quality down while frames stutter (the governor below); Low starts at 1x and its
