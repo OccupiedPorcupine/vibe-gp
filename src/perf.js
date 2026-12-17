@@ -49,12 +49,16 @@ class Perf {
     this.latest = null;
 
     // renderer.info counts draws and triangles from the start of the animation frame, across
-    // render calls, so each call's share is the change over it. A shadow map is drawn by a
-    // render call nested inside the call that needs it: its share is counted on its own and
-    // left out of that call's.
+    // render calls, so each call's share is the change over it. Calls nest:
+    //  - a shadow map (the scene from the light's orthographic camera) is drawn in a call
+    //    inside the call that needs it: counted on its own, left out of that call's share;
+    //  - with post-processing (src/post.js) the top-level call draws its full-screen quad,
+    //    and the main view's scene is drawn in a call inside it, as are the passes' quads.
+    // A view (a scene seen by a perspective camera: the main view, mirrors, monitors) gets
+    // its own entry in the split, wherever it ran; the quads count only in the totals.
     const render = renderer.render.bind(renderer);
     const info = renderer.info.render;
-    const open = []; // the draws of calls nested in each open call
+    const open = []; // the draws of shadow maps and views nested in each open call
     renderer.render = (scene, camera) => {
       const d0 = info.drawCalls, tri0 = info.triangles, t0 = performance.now();
       open.push(0);
@@ -62,15 +66,16 @@ class Perf {
       const ms = performance.now() - t0;
       const draws = info.drawCalls - d0, nested = open.pop();
       const c = this.cur;
+      const shadow = open.length > 0 && scene.isScene && camera.isOrthographicCamera;
+      if (shadow) c.shadow += draws;
+      else if (scene.isScene) c.split.push(draws - nested);
       if (open.length) {
-        open[open.length - 1] += draws;
-        c.shadow += draws;
+        if (shadow || scene.isScene) open[open.length - 1] += draws;
       } else {
         c.cpu += ms;
         c.calls++;
         c.draws += draws;
         c.tris += info.triangles - tri0;
-        c.split.push(draws - nested);
       }
       return out;
     };
