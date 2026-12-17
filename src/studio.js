@@ -58,7 +58,7 @@ async function main() {
   scene.background = new THREE.Color(0x8a9099);
   const pmrem = new THREE.PMREMGenerator(renderer);
   const envScene = new THREE.Scene();
-  envScene.backgroundNode = skyNode(SUN_DIR, { sunDisc: false });
+  envScene.backgroundNode = skyNode(SUN_DIR, { sunDisc: false, ridges: false });
   scene.environment = pmrem.fromScene(envScene, 0, 0.1, 100, { size: 256 }).texture;
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
   sun.position.set(...SUN_DIR.map((v) => v * 20));

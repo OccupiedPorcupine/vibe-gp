@@ -4,8 +4,9 @@ import {
   color, float, vec2, vec3, uv, mix, step, fract, floor, abs, smoothstep, sin,
   positionWorld, positionWorldDirection, mx_noise_float, mx_fractal_noise_float, length, max,
   positionLocal, normalLocal, texture, attribute, cameraPosition, fwidth, bumpMap,
-  positionGeometry, normalGeometry, uniform, mx_worley_noise_float, time, select, fog,
+  positionGeometry, normalGeometry, uniform, mx_worley_noise_float, time, select, fog, atan, exp,
 } from 'three/tsl';
+import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
 import { landSample, landShade } from './land.js';
 import { ANISOTROPY } from './quality.js';
 
@@ -518,17 +519,50 @@ export const cloudCover = uniform(0.42);
 const CLOUD_HEIGHT = 1800; // m: the cloud layer, a flat sheet this far above the eye
 
 /**
+ * Up to three layers of distant ridges (src/horizon.js), drawn over `sky` farthest first:
+ * a layer is the sky below the skyline's elevation angle at this bearing, tinted `ridge` and
+ * washed out towards `hazeCol` (the sky at the horizon, the colour the fogged terrain
+ * fades to) by the same haze model as the terrain (haze.density), more the further the
+ * layer. Each fades into the haze towards its foot, so it meets the fogged ground without a seam.
+ * The tables are for an eye at horizonBase; a camera higher or lower sees the ridges
+ * that much lower or higher, in proportion to 1 / distance.
+ */
+function ridgeLayers(sky, d, hazeCol, ridge) {
+  const flat = max(length(d.xz), 1e-4);
+  const te = d.y.div(flat); // tangent of the elevation angle
+  const bearing = atan(d.x, d.z.negate()); // 0 = north (-z), clockwise
+  const tab = texture(horizonTexture, vec2(bearing.div(2 * Math.PI).add(0.5 / 360), 0.5));
+  const rise = cameraPosition.y.sub(horizonBase);
+  const ratio = haze.density.div(0.00042);
+  const K = [1.0, 0.65, 0.3]; // haze optical depth of each layer (far, mid, near) at the base density
+  const tans = [tab.b, tab.g, tab.r], dists = [horizonDist.z, horizonDist.y, horizonDist.x];
+  const w = 0.0006; // edge softness, ~0.03 degrees
+  for (let i = 0; i < 3; i++) {
+    const t = tans[i].sub(rise.div(dists[i]));
+    const inside = smoothstep(t.add(w), t.sub(w), te);
+    const contrast = exp(ratio.mul(-K[i]));
+    let col = mix(hazeCol, ridge, contrast);
+    // lighter towards the foot of the ridge, where more haze sits in front of it
+    col = mix(col, hazeCol, smoothstep(0.0, 1.0, t.sub(te).div(max(t.add(0.012), 0.012))).mul(0.85));
+    sky = mix(sky, col, inside);
+  }
+  return sky;
+}
+
+/**
  * Day sky seen in direction `d` (a normalised direction node, d.y >= 0): the horizon to
  * zenith gradient and the sun's glow, optionally the sun disc and a layer of clouds.
  * Shared by the sky dome and the distance haze, so far land fades into the sky behind it.
  */
-function daySky(d, sunDir, { sunDisc = false, clouds = false } = {}) {
+function daySky(d, sunDir, { sunDisc = false, clouds = false, ridges = false } = {}) {
   const h = max(d.y, 0.0);
   const horizon = color(0xcfe3f2), zenith = color(0x3a76c4);
   let sky = mix(horizon, zenith, h.pow(0.55));
   const sun = max(d.dot(vec3(...sunDir).normalize()), 0.0);
   const glow = sun.pow(12.0).mul(0.25);
   sky = sky.add(color(0xfff1d0).mul(glow));
+  // distant ridgelines: under the clouds, over the sky; their haze is the horizon's colour here
+  if (ridges) sky = ridgeLayers(sky, d, daySky(vec3(d.x, 0.0, d.z).normalize(), sunDir), color(0x3d5866));
   let cover = float(0.0);
   if (clouds) {
     // where the view ray meets a flat cloud sheet overhead; fbm from the noise texture
@@ -553,9 +587,9 @@ function daySky(d, sunDir, { sunDisc = false, clouds = false } = {}) {
  * IBL environment. `sunDisc: false` drops the bright disc so a directional light can stand
  * in for it.
  */
-export function skyNode(sunDir, { sunDisc = true, clouds = true } = {}) {
+export function skyNode(sunDir, { sunDisc = true, clouds = true, ridges = true } = {}) {
   const d = positionWorldDirection;
-  const sky = daySky(d, sunDir, { sunDisc, clouds });
+  const sky = daySky(d, sunDir, { sunDisc, clouds, ridges });
   // below horizon fades to a hazy ground colour
   const below = smoothstep(0.0, -0.08, d.y);
   return mix(sky, color(0x8fa38a), below);
@@ -597,12 +631,14 @@ export function hazeNode(sunDir, nightU) {
  * low over the horizon from the city and the circuit's own floodlights, faint stars and
  * a moon. `stars: false` for the environment map, so the stars don't speckle reflections.
  */
-export function nightSkyNode(moonDir, { stars = true } = {}) {
+export function nightSkyNode(moonDir, { stars = true, ridges = true } = {}) {
   const d = positionWorldDirection;
   const h = max(d.y, 0.0);
   let sky = mix(color(0x141a2a), color(0x020409), h.pow(0.35));
   // light dome: orange sodium/LED haze, strongest at the horizon
   sky = sky.add(color(0x6a4026).mul(h.mul(-9.0).exp().mul(0.55)));
+  // ridges as dark silhouettes against the glow, hazed the same way
+  if (ridges) sky = ridgeLayers(sky, d, color(0x141a2a).add(color(0x6a4026).mul(0.55)), color(0x05070b));
   const moon = max(d.dot(vec3(...moonDir).normalize()), 0.0);
   sky = sky.add(color(0xdde6ff).mul(smoothstep(0.99985, 0.9999, moon).mul(1.5).add(moon.pow(60.0).mul(0.05))));
   if (stars) {
