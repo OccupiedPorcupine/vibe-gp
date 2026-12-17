@@ -205,17 +205,21 @@ function adMaterial() {
 /**
  * Crowd: per-instance shirt, trousers and skin colours (instanced attributes), and the
  * excitable ones bounce. Geometry carries `part`: 0 shirt, 0.5 trousers, 1 skin.
+ * The instance data are packed into three attributes (cTop: shirt + bounce phase, cLegs:
+ * trousers + cheering, cSkin) and the geometry has no uvs: with the instance matrices,
+ * and last frame's for the motion vectors of High's anti-aliasing (src/post.js), that's
+ * WebGPU's limit of 8 vertex buffers.
  */
 function crowdMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const part = attribute('part', 'float');
-  const shirt = attribute('cShirt', 'vec3'), pants = attribute('cPants', 'vec3'), skin = attribute('cSkin', 'vec3');
+  const top = attribute('cTop', 'vec4'), legs4 = attribute('cLegs', 'vec4'), skin = attribute('cSkin', 'vec3');
   const legs = step(0.25, part).mul(step(part, 0.75));
   const head = step(0.75, part);
-  m.colorNode = mix(mix(shirt, pants, legs), skin, head);
+  m.colorNode = mix(mix(top.xyz, legs4.xyz, legs), skin, head);
   m.roughnessNode = float(0.85);
-  const anim = attribute('cAnim', 'vec2'); // x: phase, y: 1 = cheering
-  const bounce = max(sin(time.mul(9).add(anim.x.mul(40))), 0).mul(0.12).mul(anim.y);
+  const phase = top.w, cheering = legs4.w; // cheering: 1 = bounces
+  const bounce = max(sin(time.mul(9).add(phase.mul(40))), 0).mul(0.12).mul(cheering);
   m.positionNode = positionLocal.add(vec3(0, bounce, 0));
   return m;
 }
@@ -249,6 +253,7 @@ function personGeometry() {
     geos.push(g);
   }
   const geo = mergeGeometries(geos);
+  geo.deleteAttribute('uv'); // unused (see crowdMaterial)
   geo.setAttribute('part', new THREE.Float32BufferAttribute(partArr, 1));
   return geo;
 }
@@ -418,21 +423,20 @@ export function buildGrandstands(P, group, land = null) {
 
   const geo = personGeometry();
   const count = people.length;
-  const shirt = new Float32Array(count * 3), pants = new Float32Array(count * 3), skin = new Float32Array(count * 3);
-  const anim = new Float32Array(count * 2);
+  const top = new Float32Array(count * 4), legs = new Float32Array(count * 4), skin = new Float32Array(count * 3);
   const c = new THREE.Color();
   const crowd = new THREE.InstancedMesh(geo, crowdMaterial(), count);
   people.forEach((p, k) => {
     crowd.setMatrixAt(k, p.m);
-    c.setHex(p.shirt).toArray(shirt, k * 3);
-    c.setHex(p.pants).toArray(pants, k * 3);
+    c.setHex(p.shirt).toArray(top, k * 4);
+    top[k * 4 + 3] = p.anim[0];
+    c.setHex(p.pants).toArray(legs, k * 4);
+    legs[k * 4 + 3] = p.anim[1];
     c.setHex(p.skin).toArray(skin, k * 3);
-    anim.set(p.anim, k * 2);
   });
-  geo.setAttribute('cShirt', new THREE.InstancedBufferAttribute(shirt, 3));
-  geo.setAttribute('cPants', new THREE.InstancedBufferAttribute(pants, 3));
+  geo.setAttribute('cTop', new THREE.InstancedBufferAttribute(top, 4));
+  geo.setAttribute('cLegs', new THREE.InstancedBufferAttribute(legs, 4));
   geo.setAttribute('cSkin', new THREE.InstancedBufferAttribute(skin, 3));
-  geo.setAttribute('cAnim', new THREE.InstancedBufferAttribute(anim, 2));
   crowd.computeBoundingSphere();
   crowd.receiveShadow = true;
   group.add(crowd);
