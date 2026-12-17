@@ -10,6 +10,7 @@ import { CameraRig } from './camera.js';
 import { LapTimer, StartLights, formatTime } from './race.js';
 import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
+import { setHorizon } from './horizon.js';
 import { skyNode, nightSkyNode, hazeNode, haze, setLayerOffsets } from './materials.js';
 import { setFloodMask, nightU, FloodlightPool } from './night.js';
 import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR } from './land.js';
@@ -144,7 +145,7 @@ async function start() {
   const ATMOSPHERE = {
     day: {
       sky: skyNode(SUN_DIR),
-      env: envOf(skyNode(SUN_DIR, { sunDisc: false })),
+      env: envOf(skyNode(SUN_DIR, { sunDisc: false, ridges: false })),
       envIntensity: 1.0,
       // aerial perspective (hazeNode): haze in the colour of the sky behind, thinning with
       // height; ~35% at 1 km, ~57% at 2 km, and all haze before the end of the terrain
@@ -154,7 +155,7 @@ async function start() {
     },
     night: {
       sky: nightSkyNode(MOON_DIR),
-      env: envOf(nightSkyNode(MOON_DIR, { stars: false })),
+      env: envOf(nightSkyNode(MOON_DIR, { stars: false, ridges: false })),
       envIntensity: 1.0,
       // dark haze: the unlit land beyond the floodlights melts into the night
       haze: 0.0006,
@@ -659,6 +660,7 @@ async function start() {
       crews.dispose();
       track = null;
     }
+    const skyline = await def.loadHorizon?.().then((m) => m.default, () => null);
     const built = await Track.create(def, (f, label) => loading.progress(f * 0.85, label));
     if (token !== loadToken) {
       built.dispose(); // another track was picked meanwhile
@@ -672,6 +674,7 @@ async function start() {
       document.getElementById('menu').classList.remove('showroom');
     }
     track = built;
+    setHorizon(skyline, def.id);
     crews = new PitCrews(track.path.pit);
     scene.add(track.group, crews.group);
     setAtmosphere(!!def.night);

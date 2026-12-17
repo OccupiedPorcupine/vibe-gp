@@ -54,7 +54,9 @@ function withLand(def, land, loadOsm) {
         return { default: { ...osm.default, far: far.default } };
       }
     : loadOsm;
-  def = { ...def, loadLandOsm };
+  // (the skyline, horizon/<id>.js: a missing file, for a circuit scripts/fetch-horizon.mjs hasn't run for, makes noise ridges)
+  const loadHorizon = () => import(`./horizon/${def.id}.js`);
+  def = { ...def, loadLandOsm, loadHorizon };
   if (!land || !Object.keys(land).length) return def;
   return {
     ...def,
