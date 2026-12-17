@@ -978,7 +978,7 @@ async function start() {
     hud.updateFlag(race, driving ? watching : watching ? null : race?.player);
     sound.update(viewed, { camera, mode: camMode, racing: !menu.visible && !paused });
     if (import.meta.env.DEV) {
-      window.__game = { quality, shapes, rig, freecam, monitor, race, physics, timer, startLights, track, pitStop, crews, loadTrack, TRACKS, menu, car, setTeam, TEAMS, scene, sun, floods, renderer, sound };
+      window.__game = { quality, shapes, rig, freecam, monitor, race, physics, timer, startLights, track, pitStop, crews, loadTrack, TRACKS, menu, car, setTeam, TEAMS, scene, sun, floods, renderer, sound, camera, post };
       // automated screenshots can pin the camera: window.__fixedCam = { x, y, z, tx, ty, tz }
       const fc = window.__fixedCam;
       if (fc) {
