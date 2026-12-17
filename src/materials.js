@@ -627,6 +627,13 @@ export function hazeNode(sunDir, nightU) {
 }
 
 /**
+ * How big the stars are (1: about a pixel), and brighter with it. High's TRAA (src/post.js)
+ * sets 1.5: it blends jittered frames, and a star smaller than a pixel is missed by most
+ * of them and fades out.
+ */
+export const starSize = uniform(1);
+
+/**
  * Night sky for the floodlit races: near-black zenith, a warm glow of light pollution
  * low over the horizon from the city and the circuit's own floodlights, faint stars and
  * a moon. `stars: false` for the environment map, so the stars don't speckle reflections.
@@ -643,9 +650,9 @@ export function nightSkyNode(moonDir, { stars = true, ridges = true } = {}) {
   sky = sky.add(color(0xdde6ff).mul(smoothstep(0.99985, 0.9999, moon).mul(1.5).add(moon.pow(60.0).mul(0.05))));
   if (stars) {
     // tiny sparse dots: peaks of a fine noise, fading out into the horizon haze
-    const n = mx_noise_float(d.mul(420.0));
+    const n = mx_noise_float(d.mul(float(420.0).div(starSize)));
     const tw = mx_noise_float(d.mul(37.0)).mul(0.5).add(0.5);
-    sky = sky.add(vec3(smoothstep(0.78, 0.95, n).mul(tw).mul(smoothstep(0.08, 0.35, h)).mul(0.9)));
+    sky = sky.add(vec3(smoothstep(0.78, 0.95, n).mul(tw).mul(smoothstep(0.08, 0.35, h)).mul(starSize.mul(0.9))));
   }
   const below = smoothstep(0.0, -0.08, d.y);
   return mix(sky, color(0x07080b), below);

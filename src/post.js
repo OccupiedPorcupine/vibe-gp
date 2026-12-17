@@ -25,6 +25,7 @@ import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { GRAPHICS, MOBILE } from './quality.js';
+import { starSize } from './materials.js';
 
 const params = new URLSearchParams(location.search);
 
@@ -60,6 +61,7 @@ class Post {
       this.scenePass.setMRT(mrt({ output, velocity }));
       const depth = this.scenePass.getTextureNode('depth');
       image = traa(color, depth, this.scenePass.getTextureNode('velocity'), camera);
+      starSize.value = 1.5; // stars under a pixel fade out of the blended frames (materials.js)
     }
     if (params.get('bloom') !== '0') {
       this.bloom = bloom(image, BLOOM.strength, BLOOM.radius, BLOOM.threshold);
