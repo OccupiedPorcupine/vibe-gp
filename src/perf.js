@@ -1,6 +1,8 @@
 // ?perf=1: a performance overlay and report (docs/performance.md).
 //  - The overlay (top left): fps, frame time p50 / p90 / max over the last second, CPU time
-//    spent inside renderer.render per frame (all calls: main view, mirrors, monitors), the
+//    spent inside renderer.render per frame (all calls: main view, mirrors, monitors), GPU
+//    time per frame (every render pass, from WebGPU timestamp queries where the browser
+//    has them: main.js asks for them with ?perf=1), the
 //    number of render calls, draw calls and triangles per frame (with each call's share, and
 //    the shadow-map passes three.js runs inside them), the pixel ratio and the
 //    quality governor's step.
@@ -47,12 +49,16 @@ class Perf {
     this.latest = null;
 
     // renderer.info counts draws and triangles from the start of the animation frame, across
-    // render calls, so each call's share is the change over it. A shadow map is drawn by a
-    // render call nested inside the call that needs it: its share is counted on its own and
-    // left out of that call's.
+    // render calls, so each call's share is the change over it. Calls nest:
+    //  - a shadow map (the scene from the light's orthographic camera) is drawn in a call
+    //    inside the call that needs it: counted on its own, left out of that call's share;
+    //  - with post-processing (src/post.js) the top-level call draws its full-screen quad,
+    //    and the main view's scene is drawn in a call inside it, as are the passes' quads.
+    // A view (a scene seen by a perspective camera: the main view, mirrors, monitors) gets
+    // its own entry in the split, wherever it ran; the quads count only in the totals.
     const render = renderer.render.bind(renderer);
     const info = renderer.info.render;
-    const open = []; // the draws of calls nested in each open call
+    const open = []; // the draws of shadow maps and views nested in each open call
     renderer.render = (scene, camera) => {
       const d0 = info.drawCalls, tri0 = info.triangles, t0 = performance.now();
       open.push(0);
@@ -60,18 +66,25 @@ class Perf {
       const ms = performance.now() - t0;
       const draws = info.drawCalls - d0, nested = open.pop();
       const c = this.cur;
+      const shadow = open.length > 0 && scene.isScene && camera.isOrthographicCamera;
+      if (shadow) c.shadow += draws;
+      else if (scene.isScene) c.split.push(draws - nested);
       if (open.length) {
-        open[open.length - 1] += draws;
-        c.shadow += draws;
+        if (shadow || scene.isScene) open[open.length - 1] += draws;
       } else {
         c.cpu += ms;
         c.calls++;
         c.draws += draws;
         c.tris += info.triangles - tri0;
-        c.split.push(draws - nested);
       }
       return out;
     };
+
+    // GPU time: the timestamp queries of every pass since the last read, over the frames
+    // they came from (a read takes a frame or two to come back)
+    this.gpuOn = !!renderer.backend.trackTimestamp;
+    this.gpuFrames = 0;
+    this.gpuPending = false;
 
     this.el = document.createElement('pre');
     this.el.id = 'perf';
@@ -94,6 +107,7 @@ class Perf {
     }
     this.lastFrame = now;
     this.cur = this.blank();
+    if (this.gpuOn) this.readGpu();
 
     if (now - this.winStart >= 1000) {
       const span = (now - this.winStart) / 1000;
@@ -116,8 +130,20 @@ class Perf {
     }
   }
 
+  /** Ask for the GPU time of the frames drawn since the last read; it lands on the window it comes back in. */
+  readGpu() {
+    this.gpuFrames++;
+    if (this.gpuPending) return;
+    const frames = this.gpuFrames;
+    this.gpuFrames = 0;
+    this.gpuPending = true;
+    this.renderer.resolveTimestampsAsync('render').then((ms) => {
+      if (ms > 0) this.cur.gpu.push(ms / frames);
+    }).catch(() => {}).finally(() => (this.gpuPending = false));
+  }
+
   blank() {
-    return { cpu: 0, calls: 0, draws: 0, tris: 0, shadow: 0, split: [] };
+    return { cpu: 0, calls: 0, draws: 0, tris: 0, shadow: 0, split: [], gpu: [] };
   }
 
   /** A track starts loading: nothing is reported until it's on screen. */
@@ -140,6 +166,7 @@ class Perf {
     const n = frames.length || 1;
     const ms = frames.map((f) => f.ms).sort((a, b) => a - b);
     const sum = (k) => frames.reduce((a, f) => a + f[k], 0);
+    const gpu = frames.flatMap((f) => f.gpu).sort((a, b) => a - b);
     const q = this.quality();
     return {
       fps: r1(frames.length / span),
@@ -148,6 +175,7 @@ class Perf {
       max: r1(ms[ms.length - 1] ?? 0),
       slow: frames.filter((f) => f.ms > SLOW_FRAME).length,
       cpu: r2(sum('cpu') / n), // ms inside renderer.render per frame
+      gpu: gpu.length ? r2(pct(gpu, 0.5)) : null, // ms of GPU work per frame (median of the reads)
       calls: r1(sum('calls') / n),
       draws: Math.round(sum('draws') / n),
       tris: Math.round(sum('tris') / n),
@@ -163,7 +191,7 @@ class Perf {
     const mtris = (s.tris / 1e6).toFixed(2);
     this.el.textContent =
       `${s.fps} fps  frame p50 ${s.p50} p90 ${s.p90} max ${s.max} ms${s.slow ? `  >50ms ×${s.slow}` : ''}\n` +
-      `render CPU ${s.cpu} ms/frame (${s.calls} calls)\n` +
+      `render CPU ${s.cpu} ms/frame (${s.calls} calls)${s.gpu != null ? `  GPU ${s.gpu} ms` : ''}\n` +
       `${s.draws} draws (${s.split} + ${s.shadow} shadow)  ${mtris} M tris\n` +
       `pixel ratio ${s.ratio}  quality ${s.quality}`;
   }

@@ -34,6 +34,7 @@ import { Director } from './director.js';
 import { stepDebris } from './debris.js';
 import { PauseMenu } from './pause.js';
 import { createPerf } from './perf.js';
+import { createPost } from './post.js';
 
 // Night races: the key light is the floodlights, nearly overhead (short shadows under the
 // car, the way an evenly floodlit circuit looks), and a moon low in the sky.
@@ -100,6 +101,7 @@ async function start() {
     antialias: true,
     reversedDepthBuffer: urlRender.get('depth') !== 'classic',
     forceWebGL: urlRender.has('webgl'),
+    trackTimestamp: urlRender.get('perf') === '1', // GPU time in the ?perf=1 overlay (src/perf.js)
   });
   // Graphics (Settings): High draws at the screen's resolution (up to 2x); Auto does too but
   // steps quality down while frames stutter (the governor below); Low starts at 1x and its
@@ -165,6 +167,8 @@ async function start() {
   scene.fogNode = hazeNode(SUN_DIR, nightU);
 
   const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 4000);
+  // Graphics: High draws the main view through post-processing (src/post.js); null elsewhere
+  const post = createPost(renderer, scene, camera);
   camera.layers.enable(MIRROR_LAYER); // mirror glass is only drawn by the main view
 
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
@@ -700,6 +704,7 @@ async function start() {
     await nextFrame();
     try {
       await renderer.compileAsync(scene, camera);
+      await post?.compile(); // the same materials, for the post-processing's scene target
     } catch (e) {
       console.warn('shader precompile failed', e);
     }
@@ -976,7 +981,7 @@ async function start() {
     hud.updateFlag(race, driving ? watching : watching ? null : race?.player);
     sound.update(viewed, { camera, mode: camMode, racing: !menu.visible && !paused });
     if (import.meta.env.DEV) {
-      window.__game = { quality, shapes, rig, freecam, monitor, race, physics, timer, startLights, track, pitStop, crews, loadTrack, TRACKS, menu, car, setTeam, TEAMS, scene, sun, floods, renderer, sound };
+      window.__game = { quality, shapes, rig, freecam, monitor, race, physics, timer, startLights, track, pitStop, crews, loadTrack, TRACKS, menu, car, setTeam, TEAMS, scene, sun, floods, renderer, sound, camera, post };
       // automated screenshots can pin the camera: window.__fixedCam = { x, y, z, tx, ty, tz }
       const fc = window.__fixedCam;
       if (fc) {
@@ -1003,7 +1008,8 @@ async function start() {
       director.fit();
     }
     quality?.update(frame, paused || menu.visible || document.hidden);
-    renderer.render(scene, camera);
+    if (post) post.render();
+    else renderer.render(scene, camera);
     // mirrors show up next frame; skip them when the view is too far away to see them.
     // The shadow map was just drawn for this frame, so reuse it instead of redrawing per mirror.
     if (!MOBILE && mirrorsOn && frameNo % mirrorEvery === 0 && camera.position.distanceTo(car.group.position) < 40) {
