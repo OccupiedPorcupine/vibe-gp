@@ -14,3 +14,12 @@ per race (every metric of `ai-check` with `JSON=1`).
 noise (|z| > 1.96) by chance. Those are marked "(possible)"; "CLEARLY UP / DOWN" is |z| > 3 (about 0.08 by chance in a
 whole table). A lone "possible" on a metric the change does not aim at is most likely noise: re-run with other seeds
 (`--seeds`) before believing it.
+
+## Scenarios (`scripts/ai-scenarios.mjs`)
+
+Two cars, the faster a few metres behind the slower, both on the racing line at its speed there, over a braking zone, a
+straight, a medium corner, or a whole lap (`lap`), across gaps (15, 40 m), pace deltas (+1%, +2.5%), the faster car's style and
+seeds. `scenarios-{normal,hard,expert}.json` hold the trials of the committed baseline (744 each at normal and hard; expert
+drops six spots where a car alone leaves the road). `node scripts/ai-scenarios.mjs --level hard` prints the outcome rates
+(clean pass / pass with contact / no pass / contact / off, with Wilson intervals); `--compare` runs the same trials on
+fork/main and on this tree and says which rates moved (two-proportion z, "CLEARLY" above 3). About 1 minute per level on 8 cores.

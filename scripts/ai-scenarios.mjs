@@ -62,8 +62,16 @@ async function main() {
     const def = TRACKS.find((t) => t.id === id);
     const P = new TrackPath(def);
     const spots = spotsOf(P);
-    for (const spot of spots) for (const gap of GAPS) for (const sty of STYLE_NAMES) for (const delta of DELTAS) for (let seed = 1; seed <= SEEDS; seed++) {
-      const pa = (LEVELS[level] ?? LEVELS.normal).top - 0.03, pb = pa + delta;
+    const lv = LEVELS[level] ?? LEVELS.normal;
+    const sound = spots.filter((spot) => {
+      // a spot where a car alone leaves the road (or hits a wall) after being put down on the line says nothing about overtaking
+      const pa = lv.top - 0.03, pb = pa + Math.max(...DELTAS);
+      const probe = trial({ P, def, spot, gap: spot.kind === 'lap' ? 600 : 1200, style: 'balanced', paceA: pa, paceB: pb, seed: 1 });
+      if (probe.out.outcome === 'off') { console.error(`dropped ${id} ${spot.kind} at s ${Math.round(spot.s0)}: ${probe.out.why}, even alone`); return false; }
+      return true;
+    });
+    for (const spot of sound) for (const gap of GAPS) for (const sty of STYLE_NAMES) for (const delta of DELTAS) for (let seed = 1; seed <= SEEDS; seed++) {
+      const pa = lv.top - 0.03, pb = pa + delta;
       const r = trial({ P, def, spot, gap, style: sty, paceA: pa, paceB: pb, seed });
       results.push({ track: id, kind: spot.kind, s0: Math.round(spot.s0), gap, style: sty, delta, seed, ...r.out });
       if (flag('json')) console.log('RESULT ' + JSON.stringify(results.at(-1)));
@@ -192,6 +200,7 @@ function collect(jobs) {
         const p = spawn('node', ['scripts/ai-scenarios.mjs', '--json', job.track, ...a], { cwd: job.dir });
         let out = '';
         p.stdout.on('data', (d) => (out += d));
+        p.stderr.on('data', (d) => { const t = String(d).split('\n').filter((l) => l.startsWith('dropped ')).join('\n'); if (t) process.stderr.write(`\n${t}\n`); });
         p.on('close', () => {
           running--;
           finished++;
