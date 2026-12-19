@@ -22,7 +22,9 @@ const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
-const { Race, AIDriver, teamPace, CONTACTS, LEVELS } = await import('../src/ai.js');
+const { Race, AIDriver, teamPace, CONTACTS, LEVELS, PACE_A0 } = await import('../src/ai.js');
+if (PACE_A0 && process.env.PACEA0) PACE_A0.on = process.env.PACEA0 !== '0';
+if (PACE_A0 && process.env.PACECAP) PACE_A0.cap = +process.env.PACECAP; // the pace-aware braking plan (#176)
 const { formatTime } = await import('../src/race.js');
 const { RaceMetrics } = await import('./race-metrics.mjs');
 const { createHash } = await import('node:crypto');
