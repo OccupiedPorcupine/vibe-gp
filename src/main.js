@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Track } from './track.js';
+import { drawBundlesFirst } from './staticScene.js';
 import { TRACKS } from './tracks/index.js';
 import { Car, MIRROR_LAYER, SHADOW_LAYER, PARKED, setLodScale } from './car.js';
 import { CarPhysics, FUEL } from './physics.js';
@@ -117,7 +118,8 @@ async function start() {
   document.getElementById('app').appendChild(renderer.domElement);
   await renderer.init();
   // render bundles for the static scenery (WebGPU only; ?bundles=0 for the plain draw path, to compare)
-  Track.bundleSupport = renderer.backend.beginBundle !== undefined && urlRender.get('bundles') === '1'; // opt-in until the main view is fixed (see issue #144)
+  Track.bundleSupport = renderer.backend.beginBundle !== undefined && urlRender.get('bundles') === '1'; // opt-in for now (issue #144)
+  if (Track.bundleSupport) drawBundlesFirst(renderer);
 
   // ?perf=1: frame / render-call / draw-call overlay and window.__perfReport (src/perf.js)
   // (the governor is declared below; this only runs once frames are drawn)
@@ -217,7 +219,8 @@ async function start() {
     // redrawn every other frame (30 Hz at 60 fps); this makes it every fourth (15 Hz): hard to see
     { name: 'each mirror at 15 Hz', available: () => !MOBILE, apply: () => (mirrorEvery = 2), undo: () => (mirrorEvery = 1) },
     resolution(0.85),
-    { name: 'shadow map 1024', available: () => SHADOW_SIZE > 1024, apply: () => sun.shadow.mapSize.setScalar(1024), undo: () => sun.shadow.mapSize.setScalar(SHADOW_SIZE) },
+    { name: 'shadow map 1024', available: () => SHADOW_SIZE > 1024, apply: () => { sun.shadow.mapSize.setScalar(1024); track?.bundles?.invalidate(); }, undo: () => { sun.shadow.mapSize.setScalar(SHADOW_SIZE); track?.bundles?.invalidate(); } },
+    // (the shadow texture is replaced: bundles that sample it are recorded again)
     resolution(0.7),
     { name: 'mirrors off', available: () => !MOBILE, apply: () => { mirrorsOn = false; car.clearMirrors(renderer); }, undo: () => (mirrorsOn = true) },
     { name: 'monitors at half rate', apply: () => (previewEvery = 2), undo: () => (previewEvery = 1) },
@@ -679,7 +682,7 @@ async function start() {
       document.getElementById('menu').classList.remove('showroom');
     }
     track = built;
-    scene.onBeforeRender = (r, s, cam) => track?.bundles?.cull(cam); // the tiles each view can see (staticScene.js)
+    scene.onBeforeRender = (r, s, cam) => track?.bundles?.cull(cam, r); // the tiles each view can see (staticScene.js)
     setHorizon(skyline, def.id);
     crews = new PitCrews(track.path.pit);
     scene.add(track.group, crews.group);

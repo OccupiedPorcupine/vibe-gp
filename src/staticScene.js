@@ -176,12 +176,60 @@ export function freezeStatic(root) {
  *
  * Meshes marked `userData.dynamic`, and anything that isn't a mesh, stay outside the bundles.
  */
+// static = true (BundleGroup's default) makes three skip the per-object uniform refresh on replay, so every
+// object's modelView matrix stays the one from the camera that recorded the bundle: a frozen view.
+function staticBundle() {
+  const g = new THREE.BundleGroup();
+  g.static = false;
+  return g;
+}
+
+// bundles are executed after everything else in the pass, so a blended (transparent) mesh in one would be
+// drawn out of order, before nothing it should sit behind: those stay in the plain draw path
+const isBlended = (o) => [].concat(o.material).some((m) => m.transparent || m.transmission > 0);
+
+/**
+ * three.js (r187) executes a pass's render bundles after all its other draws, so a bundle's opaque
+ * scenery would paint over the blended meshes (fence wire, glass) drawn before it. Run each
+ * bundle instead just after the background (the first thing in the opaque list) and before the
+ * rest: the pass then draws background, bundles, other opaque meshes, blended meshes, as it
+ * does without bundles. A bundle waits in the render context's data until the first draw that
+ * isn't the background (or the end of the pass) and executes then.
+ */
+export function drawBundlesFirst(renderer) {
+  const backend = renderer.backend;
+  const flush = (data) => {
+    const list = data.pendingBundles;
+    data.pendingBundles = null;
+    data.currentPass.executeBundles(list);
+    // a bundle leaves the pass with no pipeline or bindings set
+    data.currentSets = { attributes: {}, bindingGroups: [], pipeline: null, index: null };
+  };
+  backend.addBundle = function (renderContext, bundle) {
+    const data = this.get(renderContext);
+    (data.pendingBundles ??= []).push(this.get(bundle).bundleGPU);
+  };
+  const draw = backend.draw;
+  backend.draw = function (renderObject, info) {
+    const data = this.get(renderObject.context);
+    // (not while another bundle is being recorded: the draw then goes into that bundle)
+    if (data.pendingBundles && renderObject.object.name !== 'Background.mesh' && !(data.currentPass instanceof GPURenderBundleEncoder)) flush(data);
+    return draw.call(this, renderObject, info);
+  };
+  const finish = backend.finishRender;
+  backend.finishRender = function (renderContext) {
+    const data = this.get(renderContext);
+    if (data.pendingBundles) flush(data);
+    return finish.call(this, renderContext);
+  };
+}
+
 export function bundleStatic(root, { supported = true, tile = TILE } = {}) {
   const tiles = new Map();
   const box = new THREE.Box3(), centre = new THREE.Vector3(), inst = new THREE.Box3();
   const meshes = [];
   root.traverse((o) => {
-    if (o.isMesh && !o.userData.dynamic && !o.isSkinnedMesh && shown(o, root)) meshes.push(o);
+    if (o.isMesh && !o.userData.dynamic && !o.isSkinnedMesh && shown(o, root) && !isBlended(o)) meshes.push(o);
   });
   for (const o of meshes) {
     if (o.isInstancedMesh) {
@@ -194,7 +242,7 @@ export function bundleStatic(root, { supported = true, tile = TILE } = {}) {
     box.getCenter(centre);
     const key = `${Math.floor(centre.x / tile + 0.5)},${Math.floor(centre.z / tile + 0.5)}`;
     let t = tiles.get(key);
-    if (!t) tiles.set(key, (t = { group: supported ? new THREE.BundleGroup() : new THREE.Group(), box: new THREE.Box3(), list: [] }));
+    if (!t) tiles.set(key, (t = { group: supported ? staticBundle() : new THREE.Group(), box: new THREE.Box3(), list: [] }));
     t.list.push(o);
     t.box.union(box);
   }
@@ -222,10 +270,20 @@ export function bundleStatic(root, { supported = true, tile = TILE } = {}) {
     meshes: meshes.length,
     supported,
     /** Show the tiles `camera` can see (all of them for null). */
-    cull(camera) {
+    cull(camera, renderer) {
       if (!supported) return;
       if (camera) frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
-      for (const t of list) t.group.visible = !camera || frustum.intersectsBox(t.box);
+      const ctx = renderer?._currentRenderContext;
+      for (const t of list) {
+        const seen = t.group.visible = !camera || frustum.intersectsBox(t.box);
+        // The main view and the mirrors draw into targets of the same format, which three.js gives
+        // one render context, so they share render objects, and a replayed bundle updates each
+        // object's matrices for the camera the object last saw (a mirror's, usually). Point them at this view's.
+        if (seen && camera && ctx) {
+          const data = renderer.backend.get(renderer._bundles.get(t.group, camera, ctx));
+          if (data.renderObjects) for (const ro of data.renderObjects) ro.camera = camera;
+        }
+      }
     },
     /** Record every bundle again (what's in them is drawn differently now). */
     invalidate() {
