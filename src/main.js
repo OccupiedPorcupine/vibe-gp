@@ -478,6 +478,52 @@ async function start() {
     return aiCars.get(team.id);
   };
 
+  // Warm the AI cars' shaders before a track is picked (issue #149). Building a team's car and
+  // compiling its pipelines is the biggest part of a first load (~1.2 s on Spa), and it doesn't
+  // depend on the track, so it runs once, at the menu, in the background: the cars sit in the
+  // scene on a layer only the main camera is told to see for the synchronous start of
+  // compileAsync (which projects and layer-tests the objects then), so the pipelines are built
+  // for the real camera and render context and are reused when the race starts. Never drawn.
+  const WARM_LAYER = 7;
+  let warmPromise = null;
+  function warmCars() {
+    if (MOBILE || query.has('nowarm') || // ?nowarm=1: the old path, to compare
+       raceOptions().opponents === 0) return Promise.resolve();
+    return (warmPromise ??= (async () => {
+      const yieldTask = () => new Promise((r) => setTimeout(r, 0));
+      const saved = [];
+      const groups = [];
+      try {
+        for (const team of TEAMS) {
+          if (team.id === car.team.id) continue; // (the player drives that one)
+          const c = aiCar(team);
+          groups.push(c.group, c.debris);
+          await yieldTask(); // one car per task: a block of ~12 ms, not 120
+        }
+        for (const g of groups) g.traverse((o) => { saved.push([o, o.layers.mask]); o.layers.set(WARM_LAYER); });
+        scene.add(...groups);
+        // one compile at a time (the post-processing one shares the renderer's precompile state);
+        // each only needs the layer for its synchronous start
+        const see = (compile) => {
+          camera.layers.enable(WARM_LAYER);
+          try {
+            return compile();
+          } finally {
+            camera.layers.disable(WARM_LAYER);
+          }
+        };
+        await see(() => renderer.compileAsync(scene, camera));
+        if (post) await see(() => post.compile());
+      } catch (e) {
+        console.warn('car warm-up failed', e);
+      } finally {
+        camera.layers.disable(WARM_LAYER);
+        scene.remove(...groups);
+        for (const [o, mask] of saved) o.layers.mask = mask;
+      }
+    })());
+  }
+
   /** Build (or clear) the AI field for the current track, team and settings. */
   function buildRace() {
     monitor.reset();
@@ -670,10 +716,19 @@ async function start() {
       crews.dispose();
       track = null;
     }
+    // wait for the menu's warm-up if it has started (done by now, or nearly). One that hasn't
+    // is cancelled: started now, it competes with Track.create for the main thread and a
+    // direct ?track= link comes out slower than without it (3.2 s against 2.8 s on Spa)
+    const warm = (warmPromise ??= Promise.resolve());
     const skyline = await def.loadHorizon?.().then((m) => m.default, () => null);
     const built = await Track.create(def, (f, label) => loading.progress(f * 0.85, label));
     if (token !== loadToken) {
       built.dispose(); // another track was picked meanwhile
+      return;
+    }
+    await warm; // before buildRace puts the cars in the scene: they're compiled by then
+    if (token !== loadToken) {
+      built.dispose();
       return;
     }
     if (showroom) {
@@ -814,6 +869,10 @@ async function start() {
     loadTrack(urlTrack);
     menu.hide();
   } else {
+    // the AI cars' shaders are warmed once the menu has shown a few frames (see warmCars)
+    let n = 0;
+    const later = () => (++n < 20 ? requestAnimationFrame(later) : 'requestIdleCallback' in window ? requestIdleCallback(warmCars, { timeout: 2000 }) : setTimeout(warmCars, 500));
+    requestAnimationFrame(later);
     // no circuit is built until one is picked: the car alone on a plain ground under the day
     // sky, the ground wide enough for the haze to melt its edge into the horizon
     showroom = new THREE.Mesh(new THREE.CircleGeometry(3000, 64), new THREE.MeshStandardNodeMaterial({ color: 0x5c6066, roughness: 0.9 }));
