@@ -51,6 +51,7 @@ export const PIT = {
   hw: 3.5, // half width of the pit lane's fast lane (m)
   apron: 5, // working lane in front of the garages (m)
   speedLimit: 80 / 3.6, // m/s
+  drapeBlend: 0.75, // m beyond the track's asphalt over which the lane's surface blends from the track's back to its own flat profile
   wallGap: 1.6, // gap between track edge and pit lane edge needed for a pit wall (m)
   wallClear: 0.3, // outer wall face distance outside the lane edge (m)
   garages: 11, // one per team on the grid
@@ -1270,6 +1271,24 @@ export class PitPath {
   }
   leftZ(j) {
     return -this.tx[j];
+  }
+
+  /**
+   * Height of the lane's surface (before its layer offset) at lane sample j, `lat` metres from the
+   * lane centre towards the garages. The lane is flat across its width at the height of the track
+   * beside it (`py`), except where it overlaps the track's asphalt at the merges: there it takes
+   * the track's own surface, so the two never cross (a tilted road under a flat lane did, by up to
+   * 6 cm), and blends back to its own flat profile over PIT.drapeBlend m of lateral distance beyond
+   * the road's edge (#146).
+   */
+  surfaceY(j, lat) {
+    const main = this.main, x = this.px[j] + this.leftX(j) * this.outer * lat, z = this.pz[j] + this.leftZ(j) * this.outer * lat;
+    const q = main.query(x, z, this.mainI[j], 60);
+    const edge = Math.min(main.hwI[q.i], q.lateral > 0 ? main.wallL[q.i] : main.wallR[q.i]);
+    const over = Math.abs(q.lateral) - edge;
+    if (over >= PIT.drapeBlend) return this.py[j];
+    const t = Math.max(0, over) / PIT.drapeBlend, w = 1 - t * t * (3 - 2 * t);
+    return this.py[j] + (main.heightAt(q.s, q.lateral) - this.py[j]) * w;
   }
 
   /** Half width of the lane on its garage side (fast lane + working lane). */

@@ -325,11 +325,11 @@ export class Track {
     return P.heightAt(q.s, q.lateral) + ROAD_TOP; // on (or past) its very edge
   }
 
-  /** The pit lane surface across sample j: [inner edge, outer edge] (flat across). */
+  /** The pit lane surface across sample j: [inner edge, outer edge] (flat across, draped on the track where it overlaps it: PitPath.surfaceY). */
   laneRow(j) {
     const pit = this.path.pit, inner = -PIT.hw, outer = pit.outerHw(j);
-    const lx = pit.leftX(j) * pit.outer, lz = pit.leftZ(j) * pit.outer, y = pit.py[j] + LANE_TOP;
-    return [[pit.px[j] + lx * inner, y, pit.pz[j] + lz * inner], [pit.px[j] + lx * outer, y, pit.pz[j] + lz * outer]];
+    const lx = pit.leftX(j) * pit.outer, lz = pit.leftZ(j) * pit.outer;
+    return [[pit.px[j] + lx * inner, pit.surfaceY(j, inner) + LANE_TOP, pit.pz[j] + lz * inner], [pit.px[j] + lx * outer, pit.surfaceY(j, outer) + LANE_TOP, pit.pz[j] + lz * outer]];
   }
 
   /** Height of the pit lane as drawn at (x, z). */
