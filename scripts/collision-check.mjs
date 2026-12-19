@@ -405,7 +405,9 @@ console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
   {
     // A's left endplate lines up with B's right rear tyre: B is 1.75 m to A's left, A brakes
     // from 7 m/s faster, its endplate 0.2 m short of the tyre
-    const mkB = () => car(5.2, 1.75, 50);
+    // 5.13 m: the straight's real distance for the 5.2 samples-metres the scenario was tuned on
+    // (the old uneven sampling put cars 'at 5.2 m' 7 cm short of it); the clip is a few cm wide
+    const mkB = () => car(5.13, 1.75, 50);
     const A = car(0, 0, 57), B = mkB();
     const c = run(A, B, 60, { brake: 1 });
     const ref = alone(mkB, 60);

@@ -171,8 +171,8 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
   // narrower it is. Only a track with its own widths (P.widthKnots) has any.
   const NP = 0.45; // exponent: a road 0.6 times the default width takes corners 0.79 times as fast (measured: Nordschleife)
   const narrow = P.widthKnots ? Float64Array.from(P.hwI, (h) => Math.min(1, (h / (P.width / 2)) ** NP)) : null;
-  const K = Math.ceil(P.length / AI_SEG);
-  const segOf = (i) => Math.min(K - 1, Math.floor((i * P.ds) / AI_SEG));
+  const K = Math.ceil(P.legacyLength / AI_SEG); // the learned metres (TrackPath.learnS), not true ones
+  const segOf = (i) => Math.min(K - 1, Math.floor(P.learnS(i) / AI_SEG));
   const vlim = new Float64Array(N);
   /**
    * (Re)build the speed profile: corner speeds × scale[segment], then braking zones worked
