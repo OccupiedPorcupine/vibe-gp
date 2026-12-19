@@ -117,7 +117,7 @@ async function start() {
   document.getElementById('app').appendChild(renderer.domElement);
   await renderer.init();
   // render bundles for the static scenery (WebGPU only; ?bundles=0 for the plain draw path, to compare)
-  Track.bundleSupport = renderer.backend.beginBundle !== undefined && urlRender.get('bundles') === '1' // opt-in until the main view is fixed (see issue #144);
+  Track.bundleSupport = renderer.backend.beginBundle !== undefined && urlRender.get('bundles') === '1'; // opt-in until the main view is fixed (see issue #144)
 
   // ?perf=1: frame / render-call / draw-call overlay and window.__perfReport (src/perf.js)
   // (the governor is declared below; this only runs once frames are drawn)
