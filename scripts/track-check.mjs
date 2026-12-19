@@ -178,8 +178,9 @@ if (pit) {
   const clear = (x, z) => { const q = P.query(x, z), reach = q.lateral > 0 ? P.wallL[q.i] + P.tyreL[q.i] : P.wallR[q.i] + P.tyreR[q.i]; return { q, ok: Math.abs(q.lateral) > Math.max(P.hwI[q.i] + 1, reach + PIT.garageMargin) }; };
   const j0 = Math.ceil(pit.garageStart / pit.ds), j1 = Math.floor(pit.garageEnd / pit.ds);
   for (let j = j0; pit.garageStart >= 0 && j <= j1; j++) {
-    const f = pit.outerHw(j) + PIT.wallClear, depths = j === j0 || j === j1 ? 0.5 : 4;
-    for (let d = 0; d <= pit.garageDepthAt(j) + 1e-6; d += depths) {
+    const f = pit.outerHw(j) + PIT.wallClear, back = pit.garageDepthAt(j);
+    for (let d = 0; d <= back + 0.25; d += 0.5) { // the back wall itself last, at exactly its depth
+      d = Math.min(d, back);
       const lat = pit.outer * (f + d), c = clear(pit.px[j] + pit.leftX(j) * lat, pit.pz[j] + pit.leftZ(j) * lat);
       if (!c.ok) {
         garageOnTrack++; garageS = c.q.s;
