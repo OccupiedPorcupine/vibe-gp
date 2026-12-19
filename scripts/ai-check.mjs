@@ -140,7 +140,7 @@ if (CONTACTS.parts.size) console.log(`  by parts: ${[...CONTACTS.parts].sort((a,
 const rm = metrics.summary();
 {
   const c = rm.passes;
-  console.log(`passes: ${rm.real} real (clean ${c.clean}, with contact ${c.contact}); not counted as racing: ${c.gift} gifts, ${c.lapped} on lapped cars, ${c.start} in the first 15 s`);
+  console.log(`passes: ${rm.real} real (clean ${c.clean}, with contact ${c.contact}); not counted as racing: ${c.gift} gifts, ${c.lapped} on lapped cars, ${c.start} in the first 15 s; ${rm.swaps} swaps (a pass and a re-pass within 2 s: counted as neither)`);
   console.log(`  where (real passes): ${rm.where.brake} braking zones, ${rm.where.corner} corners, ${rm.where.straight} straights; most at ${rm.top.join(', ') || '--'}`);
   console.log(`failed attempts: ${rm.failed.clean + rm.failed.contact} (${rm.failed.contact} with contact); defend moves: ${rm.defends.moves} (${rm.defends.braking} in a braking zone); stuck behind a slower car: ${rm.stuckBehindPerCarLap.toFixed(1)} s per car-lap`);
   console.log(`stopped dead (under 5 km/h for over 1 s, on the track): ${rm.stopped.runs} times, ${rm.stopped.time.toFixed(1)} s (${rm.stopped.touching.toFixed(1)} s touching a wall)`);
@@ -170,7 +170,7 @@ for (const e of race.order) {
 
 {
   const entries = race.order.map((e) => { const st = stats.get(e); return [e.slot, e.position, Math.round(race.raceTime(e) * 1000), st.touch, st.wall, st.respawn].join(','); });
-  const digest = createHash('sha1').update(entries.join(';') + `|${CONTACTS.touches},${CONTACTS.hard},${CONTACTS.launches}|${JSON.stringify(rm.passes)},${rm.failed.clean},${rm.failed.contact},${rm.defends.moves}`).digest('hex').slice(0, 12);
+  const digest = createHash('sha1').update(entries.join(';') + `|${CONTACTS.touches},${CONTACTS.hard},${CONTACTS.launches}|${JSON.stringify(rm.passes)},${rm.swaps},${rm.failed.clean},${rm.failed.contact},${rm.defends.moves}`).digest('hex').slice(0, 12);
   console.log(`digest: ${digest}`);
   if (process.env.JSON) {
     const all = [...stats.values()], sum = (k) => all.reduce((a, x) => a + x[k], 0);
@@ -181,7 +181,7 @@ for (const e of race.order) {
       wallTouch: sum('touch'), wallHit: sum('wall'), pinned: sum('pinned'), pinnedTime: +sum('pinnedTime').toFixed(1), respawns: sum('respawn'), offTime: +(sum('off') * dt).toFixed(1),
       touches: CONTACTS.touches, hard: CONTACTS.hard, launches: CONTACTS.launches, punctures: tyreDamage.punctures, wheels: tyreDamage.wheels,
       stops: pits.stops, pitWall: pits.wall, best: best < Infinity ? +best.toFixed(3) : null, yellows: race.flags.stats.yellows, safetyCars: race.flags.stats.safetyCars,
-      passes: rm.passes, real: rm.real, where: rm.where, failed: rm.failed, defends: rm.defends, stuckBehind: +rm.stuckBehindPerCarLap.toFixed(2), stopped: rm.stopped,
+      passes: rm.passes, swaps: rm.swaps, real: rm.real, where: rm.where, failed: rm.failed, defends: rm.defends, stuckBehind: +rm.stuckBehindPerCarLap.toFixed(2), stopped: rm.stopped,
     }));
   }
 }

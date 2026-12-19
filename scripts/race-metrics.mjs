@@ -6,6 +6,8 @@
 // A PASS: two cars within NEAR m of each other on the road whose order flips. Not counted: a car in the
 // pit lane, retired, finished or lifted away; a respawn (a jump over 30 m); a place given back under
 // yellow (the flags' own debts); any pass inside a yellow or safety-car zone (Flags.restricted).
+// A pass counts once the new order has held HOLD_S s (or the pair has separated beyond NEAR); a flip back inside that
+// time cancels both and goes to `swap` (a pass and re-pass, or a side-by-side wobble). Classified at the first flip.
 // Each counted pass is one class:
 //   start    in the first START_S s after the green light (the grid scrum)
 //   lapped   on a car a lap or more down (the pair's progress differs by over half a lap)
@@ -27,7 +29,7 @@
 // STOPPED: a car on the track (not in the pit lane, on the grid, queued behind a stopped car or under the safety car) below 5 km/h for over 1 s,
 // touching a wall or not: "pinned" in ai-check only counts a car touching a wall below 2 m/s.
 
-const NEAR = 40, START_S = 15, GIFT_S = 3, CONTACT_S = 3;
+const NEAR = 40, HOLD_S = 2, START_S = 15, GIFT_S = 3, CONTACT_S = 3;
 const ALONG_LONG = 5, ALONG_LAT = 2.5, ALONG_MIN = 0.3;
 const DEFEND_LAT = 0.8, STOPPED_V = 5 / 3.6, STOPPED_S = 1;
 const STEP = 12; // frames of 1/120 s between looks
@@ -50,6 +52,8 @@ export class RaceMetrics {
     this.passes = { clean: 0, contact: 0, gift: 0, lapped: 0, start: 0 };
     this.where = { brake: 0, corner: 0, straight: 0 };
     this.spots = new Map(); // lap-s bucket (100 m) -> clean + contact passes
+    this.swaps = 0;
+    this.pending = new Map(); // pair key -> a flip waiting to hold
     this.failed = { clean: 0, contact: 0 };
     this.defends = { moves: 0, braking: 0 };
     this.stuckBehind = 0;
@@ -105,6 +109,7 @@ export class RaceMetrics {
       if (l !== undefined && Math.abs(this.ld(s, l)) > 30) {
         for (const k of [...this.order.keys()]) if (Math.floor(k / 100) === i || k % 100 === i) this.order.delete(k);
         for (const k of [...this.along.keys()]) if (Math.floor(k / 100) === i || k % 100 === i) this.along.delete(k);
+        for (const k of [...this.pending.keys()]) if (Math.floor(k / 100) === i || k % 100 === i) this.pending.delete(k);
       }
       this.lastS.set(e, s);
     });
@@ -113,7 +118,11 @@ export class RaceMetrics {
     for (let i = 0; i < E.length; i++) for (let j = i + 1; j < E.length; j++) {
       const a = E[i], b = E[j], pa = a.physics, pb = b.physics, k = i * 100 + j;
       const d = this.ld(pb.trackS, pa.trackS); // > 0: b ahead of a
-      if (this.out(a) || this.out(b) || flags.restricted(pa.trackS) || flags.restricted(pb.trackS) || Math.abs(d) > NEAR) {
+      const gone = this.out(a) || this.out(b) || flags.restricted(pa.trackS) || flags.restricted(pb.trackS);
+      if (gone || Math.abs(d) > NEAR) {
+        // a flip waiting to hold: counts if the pair simply drew apart, is dropped if a car left the racing
+        const pend = this.pending.get(k);
+        if (pend) { this.pending.delete(k); if (!gone) this.commit(pend); }
         this.order.delete(k);
         this.endAlong(k, false);
         continue;
@@ -145,8 +154,12 @@ export class RaceMetrics {
       if (!was || was === now) continue;
       // an order flip: a pass by `ahead` on `behind`
       if (ep) ep.flipped = true;
-      this.countPass(ahead, behind, touched);
+      const pend = this.pending.get(k);
+      if (pend) { this.pending.delete(k); this.swaps++; continue; } // flipped back inside HOLD_S: neither counts
+      this.pending.set(k, { ...this.classify(ahead, behind, touched), t: time });
     }
+    // flips that have held
+    for (const [k, pend] of this.pending) if (time - pend.t >= HOLD_S) { this.pending.delete(k); this.commit(pend); }
     // defend moves
     for (const e of E) {
       const st = this.defend.get(e);
@@ -180,7 +193,8 @@ export class RaceMetrics {
     this.failed[ep.contact ? 'contact' : 'clean']++;
   }
 
-  countPass(by, of, touched) {
+  /** The class of a pass by `by` on `of`, and where it happens, as it happens. */
+  classify(by, of, touched) {
     const { race, P } = this, flags = race.flags;
     const p = of.physics;
     let cls;
@@ -189,10 +203,14 @@ export class RaceMetrics {
     else if (Math.abs(p.lateral) > P.hwNear(p.trackIndex) + 0.5 || flags.trouble(of) || touched(of, GIFT_S)) cls = 'gift';
     else if (touched(by, CONTACT_S) || touched(of, CONTACT_S)) cls = 'contact';
     else cls = 'clean';
+    const s = by.physics.trackS, v = race.line.vAt(s);
+    const kind = race.line.vAt(s + 40) < v * 0.93 ? 'brake' : v < 0.75 * this.vMax ? 'corner' : 'straight';
+    return { cls, kind, s };
+  }
+
+  commit({ cls, kind, s }) {
     this.passes[cls]++;
     if (cls === 'clean' || cls === 'contact') {
-      const s = by.physics.trackS, v = race.line.vAt(s);
-      const kind = race.line.vAt(s + 40) < v * 0.93 ? 'brake' : v < 0.75 * this.vMax ? 'corner' : 'straight';
       this.where[kind]++;
       const b = Math.floor((((s % this.L) + this.L) % this.L) / 100);
       this.spots.set(b, (this.spots.get(b) ?? 0) + 1);
@@ -204,6 +222,7 @@ export class RaceMetrics {
     const laps = Math.max(1, this.race.laps ?? 1);
     return {
       passes: { ...this.passes },
+      swaps: this.swaps,
       real: this.passes.clean + this.passes.contact,
       where: { ...this.where },
       top,
