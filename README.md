@@ -897,3 +897,74 @@ Before = main d687e6a (`before/`), after = the draped lane (`after-pit/`).
 |---|---|
 | ![](before/barcelona/pit-exit-1-s620.jpg) | ![](after-pit/barcelona/pit-exit-1-s620.jpg) |
 
+
+# Folds and grass over the asphalt: before and after (#146 step 3)
+
+Before = main (`before/`), after = this step (`after-folds/`): the Spa pit entry (grass shards over the run-off and the track), and the tightest corners at Spa, Monaco (Loews), Singapore, Suzuka, Montreal.
+
+### spa pit-entry-1-s6548
+
+| before | after |
+|---|---|
+| ![](before/spa/pit-entry-1-s6548.jpg) | ![](after-folds/spa/pit-entry-1-s6548.jpg) |
+
+### spa tight-1-s196
+
+| before | after |
+|---|---|
+| ![](before/spa/tight-1-s196.jpg) | ![](after-folds/spa/tight-1-s196.jpg) |
+
+### spa tight-2-s6582
+
+| before | after |
+|---|---|
+| ![](before/spa/tight-2-s6582.jpg) | ![](after-folds/spa/tight-2-s6582.jpg) |
+
+### monaco tight-1-s1258
+
+| before | after |
+|---|---|
+| ![](before/monaco/tight-1-s1258.jpg) | ![](after-folds/monaco/tight-1-s1258.jpg) |
+
+### monaco tight-2-s2090
+
+| before | after |
+|---|---|
+| ![](before/monaco/tight-2-s2090.jpg) | ![](after-folds/monaco/tight-2-s2090.jpg) |
+
+### singapore tight-1-s3040
+
+| before | after |
+|---|---|
+| ![](before/singapore/tight-1-s3040.jpg) | ![](after-folds/singapore/tight-1-s3040.jpg) |
+
+### singapore tight-2-s3576
+
+| before | after |
+|---|---|
+| ![](before/singapore/tight-2-s3576.jpg) | ![](after-folds/singapore/tight-2-s3576.jpg) |
+
+### suzuka tight-1-s5216
+
+| before | after |
+|---|---|
+| ![](before/suzuka/tight-1-s5216.jpg) | ![](after-folds/suzuka/tight-1-s5216.jpg) |
+
+### suzuka tight-2-s2742
+
+| before | after |
+|---|---|
+| ![](before/suzuka/tight-2-s2742.jpg) | ![](after-folds/suzuka/tight-2-s2742.jpg) |
+
+### montreal tight-1-s2014
+
+| before | after |
+|---|---|
+| ![](before/montreal/tight-1-s2014.jpg) | ![](after-folds/montreal/tight-1-s2014.jpg) |
+
+### montreal tight-2-s3910
+
+| before | after |
+|---|---|
+| ![](before/montreal/tight-2-s3910.jpg) | ![](after-folds/montreal/tight-2-s3910.jpg) |
+
