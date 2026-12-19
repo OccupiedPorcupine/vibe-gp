@@ -40,7 +40,8 @@ try {
       }
       return out;
     });
-    // grass (verge ribbons) poking up through asphalt: its vertices and triangle centres over the drawn road, above it
+    // grass (verge ribbons and terrain) poking up through asphalt: its vertices and triangle centres over the drawn road, above it by 1 to 50 cm
+    // (higher is ground over a tunnel or under a bridge, on purpose)
     const poke = await page.evaluate(() => {
       const g = window.__game, P = g.track.path, T = g.track, out = [];
       g.scene.updateMatrixWorld(true);
@@ -74,7 +75,7 @@ try {
               }
             }
           }
-          if (worst > 0.01) out.push({ above: worst, s: at.s, lateral: at.lateral, mesh: pos.count, t, v: v.map((p) => p.map((x) => +x.toFixed(2))) });
+          if (worst > 0.01 && worst < 0.5) out.push({ above: worst, s: at.s, lateral: at.lateral, mesh: pos.count, t, v: v.map((p) => p.map((x) => +x.toFixed(2))) });
         }
       });
       return { tris, out };
