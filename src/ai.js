@@ -408,7 +408,7 @@ function laneGuide(pit) {
 
 /** Computer driver for one car. */
 export class AIDriver {
-  constructor(entry, line, { pace = 0.95, reaction = 0.25, seed = 1, style = STYLES.balanced, look = SHORT_LOOK } = {}) {
+  constructor(entry, line, { pace = 0.95, reaction = 0.25, seed = 1, style = STYLES.balanced, look = LONG_LOOK } = {}) {
     this.entry = entry;
     this.baseStyle = style; // the style as dealt; this.style: spread by the chaos setting
     this.style = style;

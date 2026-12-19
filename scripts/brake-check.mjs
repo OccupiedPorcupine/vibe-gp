@@ -25,7 +25,7 @@ globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo()
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
-const { racingLine, AIDriver, Entry } = await import('../src/ai.js');
+const { racingLine, AIDriver, Entry, SHORT_LOOK } = await import('../src/ai.js');
 const { AI_PACE } = await import('../src/tracks/aipace.js');
 const { PARAMS } = await import('../src/physics.js');
 const { TYRE } = await import('../src/tyres.js');
@@ -85,7 +85,7 @@ function lap(def) {
   car.damageOn = false;
   car.wearScale = Math.min(1, 10000 / L);
   const e = new Entry({ physics: car, gridS: -11 });
-  e.driver = new AIDriver(e, line, { pace: PACE, reaction: 0 });
+  e.driver = new AIDriver(e, line, { pace: PACE, reaction: 0, look: SHORT_LOOK });
   e.driver.rand = () => 0.5; // no pace wobble
   if (process.env.NOPACE) e.driver.pace = 1;
   const rec = [];
