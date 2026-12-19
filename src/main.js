@@ -716,7 +716,10 @@ async function start() {
       crews.dispose();
       track = null;
     }
-    const warm = warmCars(); // (already done if the menu had time; else it overlaps the build)
+    // wait for the menu's warm-up if it has started (done by now, or nearly). One that hasn't
+    // is cancelled: started now, it competes with Track.create for the main thread and a
+    // direct ?track= link comes out slower than without it (3.2 s against 2.8 s on Spa)
+    const warm = (warmPromise ??= Promise.resolve());
     const skyline = await def.loadHorizon?.().then((m) => m.default, () => null);
     const built = await Track.create(def, (f, label) => loading.progress(f * 0.85, label));
     if (token !== loadToken) {
