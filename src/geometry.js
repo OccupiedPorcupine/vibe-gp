@@ -283,7 +283,11 @@ export function sphereGeometry(radius, wSeg = 24, hSeg = 16, scale = [1, 1, 1]) 
  * Flips any triangle whose geometric normal disagrees with the supplied vertex
  * normals. Lets the builders above not worry about winding conventions.
  */
+/** Folded ribbons found while building (see ribbonGeometry); also on globalThis for the checks that read the built circuit. */
+export const ribbonFolds = (globalThis.__ribbonFolds ??= []);
+
 function fixWinding(positions, normals, indices) {
+  const flipped = [];
   const p = (i) => [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
   for (let t = 0; t < indices.length; t += 3) {
     const [ia, ib, ic] = [indices[t], indices[t + 1], indices[t + 2]];
@@ -295,8 +299,10 @@ function fixWinding(positions, normals, indices) {
     if (n[0] * vn[0] + n[1] * vn[1] + n[2] * vn[2] < 0) {
       indices[t + 1] = ic;
       indices[t + 2] = ib;
-    }
+      flipped.push(true);
+    } else flipped.push(false);
   }
+  return flipped; // per triangle
 }
 
 /** For closed convex-ish shapes (lofts/lathes): make triangles face away from the centroid. */
@@ -345,8 +351,19 @@ export function ribbonGeometry(count, fn) {
     const a = k * 2, b = a + 1, c = a + 2, d = a + 3;
     indices.push(a, c, b, b, c, d);
   }
-  fixWinding(positions, normals, indices);
-  return makeGeometry({ positions, normals, uvs, indices });
+  const flipped = fixWinding(positions, normals, indices);
+  const geo = makeGeometry({ positions, normals, uvs, indices });
+  // a ribbon's triangles all wind the same way; one that needed the opposite flip is folded back over
+  // its neighbours (the inside of a turn tighter than the ribbon's offset). Recorded for
+  // scripts/road-folds.mjs (#146): window.__ribbonFolds, one entry per ribbon with a fold
+  const flips = flipped.reduce((a, f) => a + (f ? 1 : 0), 0), majority = flips * 2 > flipped.length;
+  let quads = 0, first = -1;
+  for (let t = 0; t < flipped.length; t++) if (flipped[t] !== majority) { quads++; if (first < 0) first = t >> 1; }
+  if (quads && flipped.length >= 4 && ribbonFolds.length < 5000) {
+    const caller = (new Error().stack ?? '').split('\n').slice(2, 5).map((l) => /at (?:new )?([\w.<>]+)/.exec(l)?.[1] ?? '?').join(' < ');
+    ribbonFolds.push({ quads, rows: count, first, at: [positions[first * 6], positions[first * 6 + 1], positions[first * 6 + 2]], caller });
+  }
+  return geo;
 }
 
 /** Height of triangle abc at (x, z), or null where (x, z) is outside it. */
