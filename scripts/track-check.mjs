@@ -20,6 +20,7 @@ const { TEAMS, teamGarage } = await import('../src/teams.js');
 const { PitStop } = await import('../src/pitStop.js');
 const { SOURCES } = await import('./elevation-sources.mjs');
 const { profileStats, MAX_CURV, MAX_SLOPE_CHANGE } = await import('./elevation-profile.mjs');
+const road = await import('./road-measure.mjs');
 
 const id = process.argv[2];
 const outDir = process.argv[3] || 'track-check';
@@ -62,6 +63,13 @@ console.log(`tightest radius:  ${tight.radius.toFixed(1)} m at s=${tight.s.toFix
     if (pending) console.log('                  (old smoothing method: regenerate with scripts/fetch-elevation.mjs)');
     else if (st.maxCurv > MAX_CURV * 1.02) problems.push(`vertical curve of radius ${(1 / st.maxCurv).toFixed(0)} m at s=${st.curvAt.toFixed(0)} (target at least ${(1 / MAX_CURV).toFixed(0)} m): regenerate with scripts/fetch-elevation.mjs`);
     if (!pending && st.maxSlopeChange > MAX_SLOPE_CHANGE * 1.02) problems.push(`grade changes by ${(st.maxSlopeChange * 100).toFixed(1)}% within 100 m at s=${st.slopeAt.toFixed(0)} (target at most ${(MAX_SLOPE_CHANGE * 100).toFixed(1)}%)`);
+  }
+  // road geometry (issue #146): measured and reported, not judged yet: they become failures when the fixes land
+  {
+    const sp = road.spacing(P), fo = road.folds(P), po = road.pitOverlap(P);
+    console.log(`sample spacing:   ${sp.min.toFixed(2)} to ${sp.max.toFixed(2)} m (1st-99th percentile ${sp.p1.toFixed(2)}-${sp.p99.toFixed(2)}), nominal ${sp.nominal.toFixed(2)}; ${sp.outside} of ${sp.n} outside 1-3 m; grade error up to ${(sp.gradeErr * 100).toFixed(1)} points at s=${sp.gradeAt.toFixed(0)}`);
+    console.log(`folded edges:     ` + (fo.length ? fo.map((f) => `${f.layer} (${f.side}) ${f.count} samples from s=${f.first.toFixed(0)}, worst ${f.worst.toFixed(2)} m back at s=${f.worstAt.toFixed(0)}`).join('; ') : 'none'));
+    if (po) console.log(`pit lane vs track: ${po.points ? `where they overlap (${po.points} points) the lane sits ${(po.lo * 100).toFixed(1)} to ${(po.hi * 100).toFixed(1)} cm from the track surface, worst at s=${po.at.toFixed(0)}` : 'no overlap'}`);
   }
   // crests a car would go weightless over at the speed it takes them
   const vlim = speedProfile(P, true);
