@@ -189,7 +189,7 @@ async function start() {
   // steps down this ladder, cheapest visible change first, and never back up until the next
   // track is loaded. Every rung is a setting the shaders don't depend on: nothing recompiles.
   // (Turning shadows off would recompile every lit material, so it isn't a rung.)
-  let mirrorEvery = 1; // frames per mirror redraw (the two mirrors take turns)
+  let mirrorEvery = +(urlRender.get('mhz') || 1); // TEMP (#144): ?mhz=2 starts at the governor's 15 Hz rung; // frames per mirror redraw (the two mirrors take turns)
   let mirrorsOn = true;
   let previewEvery = 1; // frames per redraw of the incident monitor and director mode's tiles
   // a resolution rung: down to k of the screen's ratio (never under minRatio); passed over

@@ -873,13 +873,15 @@ export class Car {
         this.mirrors.push({ target: null, camera: null, glass, group: b, broken: false });
         continue;
       }
-      const target = new THREE.RenderTarget(M.res[0], M.res[1], { type: THREE.HalfFloatType, samples: 4 });
+      const mq = new URLSearchParams(location.search); // TEMP (#144): ?msamples=0|2|4, ?mfmt=8 (8-bit linear) | 8s (8-bit sRGB)
+      const mfmt = mq.get('mfmt');
+      const target = new THREE.RenderTarget(M.res[0], M.res[1], { type: mfmt ? THREE.UnsignedByteType : THREE.HalfFloatType, samples: mq.has('msamples') ? +mq.get('msamples') : 4 });
       // the same linear colour space as the main frame buffer. three.js shares render
       // objects between targets of the same format, so with the default (none) every mesh
       // seen in both the view and a mirror flipped colour space twice a frame and rebuilt
       // its GPU pipeline each time (~60 pipelines a frame). Sampling it is unchanged: linear
       // is the working colour space.
-      target.texture.colorSpace = THREE.LinearSRGBColorSpace;
+      target.texture.colorSpace = mfmt === '8s' ? THREE.SRGBColorSpace : THREE.LinearSRGBColorSpace;
       const glassMat = new THREE.MeshBasicNodeMaterial({ fog: false });
       // glass faces the driver (-Z): flip u so the image reads as a reflection.
       // three stores render targets top-row-first on every backend, hence the flipped v.
