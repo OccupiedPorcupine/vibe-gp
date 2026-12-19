@@ -282,6 +282,11 @@ export const STYLES = {
   rookie: { name: 'Rookie', corner: 1.005, brake: 1.06, gap: 0.85, room: 0, pass: 1, mistakes: 0.45, snap: 0.5, tyreCare: 0.5, wobble: 2.5, late: 0.95, tyres: [0.4, 0.5, 0.1], pitWear: 0.76, endWear: 0.9 },
 };
 const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the wear in full (see tyreGrip), by the cliff
+// How far ahead of the car (m) the speed target is read: base + perSpeed * v. The pedal's lag is
+// about 0.04 s (it goes from 0 to 95% in 0.07 s), so that is what the car looks ahead by: the target
+// ramp into a corner is followed where it is. It was 3 m + 0.08 s: 9.6 m ahead at 300 km/h, which
+// had the car braking 6-10 m early all through every zone (#135, scripts/brake-check.mjs).
+const LOOK = { base: 1.5, perSpeed: 0.04 };
 const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 3, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
@@ -525,8 +530,8 @@ export class AIDriver {
         if (c) return c;
       }
     }
-    // the target a little ahead: the brake pedal takes a moment to come on
-    const vLine = this.line.vAt(s + 3 + v * 0.08);
+    // the target a little ahead: the brake pedal takes a moment to come on (LOOK)
+    const vLine = this.line.vAt(s + LOOK.base + v * LOOK.perSpeed);
     let vt = vLine * (this.pace + this.wobble) * massSpeed(car.mass, vLine);
     // mistakes: now and then, heading into a braking zone, the driver gets the corner wrong.
     // 'wide': misses the braking point, carries too much speed in and misses the apex
@@ -554,7 +559,7 @@ export class AIDriver {
     // past the car's real limit (the profile is about it) whatever its pace: on Easy too
     const m = this.mistake;
     const into = m ? lapDelta(s, m.from, L) : 0;
-    if (m?.kind === 'wide' && into < m.apex) vt = Math.max(vt, this.line.vAt(s + 3 + v * 0.08) * m.boost);
+    if (m?.kind === 'wide' && into < m.apex) vt = Math.max(vt, this.line.vAt(s + LOOK.base + v * LOOK.perSpeed) * m.boost);
     // the car's own damage: no point charging at the limit with half a front wing
     vt *= 1 - 0.12 * Math.min(1, car.damage.wing[0] + car.damage.wing[1]);
     vt *= 1 - 0.2 * Math.max(0, ...car.damage.air.map((a) => 1 - a)); // nursing a flat tyre round to the pits
