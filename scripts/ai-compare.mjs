@@ -223,8 +223,10 @@ if (mode === 'power') {
     try { changed = execFileSync('git', ['diff', '--stat', base.meta.sha, '--', 'src'], { cwd: root, encoding: 'utf8' }).trim().split('\n').pop(); } catch {}
     console.log(`WARNING: the baseline (${base.meta.sha}, ${base.meta.date}) is from different src than this tree (${here} against ${base.meta.srcHash}${changed ? `: ${changed}` : ''}). Differences may come from changes other than yours; compare against a fresh main (without --baseline) to be sure.`);
   }
-  const same = JSON.stringify(base.meta.settings) === JSON.stringify(settings);
-  if (!same) console.log(`WARNING: the baseline's settings differ from this run's:\n  baseline ${JSON.stringify(base.meta.settings)}\n  this run ${JSON.stringify(settings)}`);
+  // a subset run (fewer tracks or seeds) is compared with the same part of the baseline
+  const { tracks: bt, seeds: bs, ...rest } = base.meta.settings, { tracks: tt, seeds: ts, ...mine } = settings;
+  if (JSON.stringify(rest) !== JSON.stringify(mine)) console.log(`WARNING: the baseline's settings differ from this run's:\n  baseline ${JSON.stringify(base.meta.settings)}\n  this run ${JSON.stringify(settings)}`);
+  base.rows = base.rows.filter((r) => tt.some((t) => t.split(':')[0] === r.track && (t.split(':')[1] ?? String(settings.laps)) === String(r.laps)) && r.seed <= ts);
   const rows = (await runSet([{ name: 'this', dir: root }])).this;
   printComparison(base.rows, rows, `base ${base.meta.sha}`.slice(0, 9), 'this');
 } else {
