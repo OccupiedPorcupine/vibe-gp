@@ -162,17 +162,22 @@ function compareMetric(a, b, rare) {
 function printComparison(A, B, nameA, nameB) {
   console.log(`\n${nameB} against ${nameA}: ${B.length} / ${A.length} races (${TRACKS.length} tracks × ${SEEDS} seeds, ${LAPS} laps, ${OPP} opponents, ${level}, chaos ${CHAOS})`);
   console.log(`${'metric'.padEnd(30)} ${nameA.padStart(9)} ${nameB.padStart(9)}   difference (95% interval)           verdict`);
-  let group = '';
+  let tested = 0, outside = 0, clearly = 0;
   for (const [name, get, good, head, rare] of METRICS) {
     if (head) console.log(`-- ${head}`);
     const a = A.map(get).filter((x) => x !== null && x !== undefined && !Number.isNaN(x)), b = B.map(get).filter((x) => x !== null && x !== undefined && !Number.isNaN(x));
     if (!a.length || !b.length) continue;
     const c = compareMetric(a, b, rare);
-    const out = Math.abs(c.z) > 1.96;
+    const out = Math.abs(c.z) > 1.96, sure = Math.abs(c.z) > 3;
+    tested++;
+    if (out) outside++;
+    if (sure) clearly++;
     const pct = Number.isFinite(c.rel) ? `${c.rel >= 0 ? '+' : ''}${(c.rel * 100).toFixed(0)}%` : '';
-    const verdict = !out ? 'within noise' : c.d > 0 ? (good < 0 ? 'UP (worse)' : good > 0 ? 'UP (better)' : 'UP') : (good > 0 ? 'DOWN (worse)' : good < 0 ? 'DOWN (better)' : 'DOWN');
+    const word = c.d > 0 ? 'UP' : 'DOWN', judged = good === 0 ? '' : (c.d > 0) === (good > 0) ? ' (better)' : ' (worse)';
+    const verdict = !out ? 'within noise' : sure ? `CLEARLY ${word}${judged}` : `${word.toLowerCase()}${judged} (possible)`;
     console.log(`${name.padEnd(30)} ${fmt(c.ma).padStart(9)} ${fmt(c.mb).padStart(9)}   ${(`${c.d >= 0 ? '+' : ''}${fmt(c.d)} (${fmt(c.lo)} .. ${fmt(c.hi)}) ${pct}`).padEnd(34)} ${verdict}${rare ? '  [total over all races]' : ''}`);
   }
+  console.log(`\n${tested} metrics tested: about ${(tested * 0.05).toFixed(1)} of them show as outside the noise (|z| > 1.96) by chance alone. "CLEARLY" is |z| > 3 (about ${(tested * 0.0027).toFixed(2)} by chance); treat a lone "possible" as noise unless it is the metric the change aims at or it shows at more than one level or seed set. ${outside} outside the noise here, ${clearly} clearly.`);
   // by track: real passes and touches
   console.log(`\nby track (mean per race, ${nameA} → ${nameB}): real passes | touches | hard contacts (total) | wall touch frames`);
   for (const t of TRACKS.map((x) => x.split(':')[0])) {
