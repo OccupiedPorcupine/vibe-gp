@@ -54,6 +54,15 @@ import { carBoxes, boxGone, GROUND } from './carShape.js';
 const G = 9.81;
 const RHO = 1.225; // air density, kg/m^3
 
+/**
+ * What the car decelerates at with the pedal fully on (ABS on, hot tyres and brakes, flat road,
+ * 50-320 km/h): a = a0 + a2 v^2 (m/s^2, v in m/s). The AI plans its braking zones with it (profile()
+ * in src/ai.js). The constants are the fit printed by `node scripts/brake-check.mjs` ("physics, full
+ * pedal: 2.36 g + 1.113e-3 g/(m/s)^2 * v^2"); brake-check fails if they drift more than 3% from what
+ * the physics does, so re-fit them there after a change to the tyres, brakes or downforce.
+ */
+export const BRAKE_FIT = { a0: 2.36 * 9.81, a2: 1.113e-3 * 9.81 };
+
 export const PARAMS = {
   mass: 850, // kg: the mass the handling is tuned at: dryMass + FUEL.ref (the car's own: CarPhysics.mass)
   dryMass: 800, // kg: the minimum, incl. driver

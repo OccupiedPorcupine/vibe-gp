@@ -25,9 +25,9 @@ globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo()
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
-const { racingLine, AIDriver, Entry, SHORT_LOOK } = await import('../src/ai.js');
+const { racingLine, AIDriver, Entry, SHORT_LOOK, LEGACY_SHARE } = await import('../src/ai.js');
 const { AI_PACE } = await import('../src/tracks/aipace.js');
-const { PARAMS } = await import('../src/physics.js');
+const { PARAMS, BRAKE_FIT } = await import('../src/physics.js');
 const { TYRE } = await import('../src/tyres.js');
 
 const G = 9.81, dt = 1 / 120, KMH = 3.6;
@@ -181,9 +181,16 @@ function modelTable() {
     for (const [kmh, d] of samples) if (kmh >= 50 && kmh <= 320) { const x = (kmh / KMH) ** 2; n++; sx += x; sy += d; sxx += x * x; sxy += x * d; }
     const a2 = (n * sxy - sx * sy) / (n * sxx - sx * sx), a0 = (sy - a2 * sx) / n;
     console.log(`physics, full pedal: ${fmt(a0, 2)} g + ${(a2 * 1e3).toFixed(3)}e-3 g/(m/s)^2 * v^2 (fit to ${n} samples)`);
+    // BRAKE_FIT (src/physics.js) is what the AI plans with: it must stay within 3% of the physics, at 100 and 300 km/h
+    for (const kmh of [100, 300]) {
+      const x = (kmh / KMH) ** 2, fit = (a0 + a2 * x) * G, used = BRAKE_FIT.a0 + BRAKE_FIT.a2 * x;
+      const drift = used / fit - 1;
+      console.log(`BRAKE_FIT at ${kmh} km/h: ${fmt(used / G, 2)} g against the fit's ${fmt(fit / G, 2)} g (${(drift * 100).toFixed(1)}%)`);
+      if (Math.abs(drift) > 0.03) { console.log('  FAIL: BRAKE_FIT has drifted from the physics: re-fit it from the line above'); process.exitCode = 1; }
+    }
   }
-  const model = (k, v) => (k * (PARAMS.brakeDecel + TYRE.muLongScale * PARAMS.downforceGrip * v * v)) / G;
-  console.log('full pedal on the strip (g) against the planned braking: brakeUse * (brakeDecel + muLong * downforceGrip * v^2)');
+  const model = (k, v) => (k * LEGACY_SHARE * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v)) / G;
+  console.log(`full pedal on the strip (g) against the planned braking: brakeUse * ${LEGACY_SHARE} * BRAKE_FIT`);
   console.log('km/h   |  physics | plan @0.86 | ' + ids.map((id) => `${id} (${AI_PACE[id]?.brake ?? '--'})`).join(' | '));
   for (const kmh of [290, 250, 200, 150, 100, 50]) {
     const v = kmh / KMH;
