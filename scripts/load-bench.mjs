@@ -3,6 +3,7 @@
 //   pnpm dev                                   (or `pnpm build && pnpm preview` and URL=http://localhost:4173/)
 //   node scripts/load-bench.mjs [track ...]
 //   TRACKS=spa,nordschleife PORT=5173 REPS=3 WARM=1 node scripts/load-bench.mjs
+//   pnpm build && pnpm preview, then URL=http://localhost:4173/ THROTTLE=1600,150 node scripts/load-bench.mjs   (production build, slow 4G)
 //
 // For each track, REPS times, it launches a headed Chrome with WebGPU and a fresh profile (so nothing
 // is cached: a cold load, as a first visit), loads ?track=X&ai=10, then reloads the same page WARM
@@ -32,14 +33,15 @@ const short = (l) => l.replace(/^(Laying out the|Preparing the|Mapping the land 
 async function load(page, track) {
   const t0 = Date.now();
   await page.goto(`${base}?track=${track}&ai=10${process.env.EXTRA ?? ''}`);
-  await page.waitForFunction(() => window.__game?.track?.def && window.__loadDone, null, { timeout: 300000 });
+  await page.waitForFunction(() => window.__loadDone, null, { timeout: 300000 });
   const total = (Date.now() - t0) / 1000;
   await page.waitForTimeout(500);
   const r = await page.evaluate(() => {
     const st = window.__steps, steps = {};
     for (let k = 0; k + 1 < st.length; k++) steps[st[k][0]] = Math.round(st[k + 1][1] - st[k][1]);
     const lt = window.__long;
-    return { timings: window.__game.track.timings, steps, startup: Math.round(st[0][1]), labels: st.slice(0, -1).map(([l], k) => `${l} ${Math.round(st[k + 1][1] - st[k][1])}`), long: { n: lt.length, max: Math.round(Math.max(0, ...lt)), sum: Math.round(lt.reduce((a, b) => a + b, 0)), over100: lt.filter((d) => d >= 100).length } };
+    return { timings: window.__game?.track.timings ?? [], // (a production build has no window.__game: build steps are then not listed)
+      steps, startup: Math.round(st[0][1]), labels: st.slice(0, -1).map(([l], k) => `${l} ${Math.round(st[k + 1][1] - st[k][1])}`), long: { n: lt.length, max: Math.round(Math.max(0, ...lt)), sum: Math.round(lt.reduce((a, b) => a + b, 0)), over100: lt.filter((d) => d >= 100).length } };
   });
   return { total, ...r };
 }
@@ -69,6 +71,11 @@ for (const track of tracks) for (let rep = 1; rep <= REPS; rep++) {
     });
     const page = browser.pages()[0] ?? (await browser.newPage());
     await page.bringToFront();
+    if (process.env.THROTTLE) { // THROTTLE=<down kbit/s>,<round trip ms>, e.g. 1600,150 (slow 4G as Lighthouse sets it)
+      const [kbps, rtt] = process.env.THROTTLE.split(',').map(Number);
+      const cdp = await browser.newCDPSession(page);
+      await cdp.send('Network.emulateNetworkConditions', { offline: false, latency: rtt, downloadThroughput: (kbps * 1000) / 8, uploadThroughput: (kbps * 1000) / 8 });
+    }
     for (let run = 0; run <= WARM; run++) {
       const r = await load(page, track);
       const tm = r.timings.map(([l, ms]) => `${short(l)} ${ms}`).join(', ');
