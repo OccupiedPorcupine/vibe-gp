@@ -23,7 +23,12 @@ export class TerrainJobs {
     this.waiting = new Map(); // job id -> { resolve, reject }
     this.nextId = 1;
     // two workers: the ground and the trees run side by side
-    for (let k = 0; k < 2; k++) this.workers.push(this.spawn());
+    try {
+      for (let k = 0; k < 2; k++) this.workers.push(this.spawn());
+    } catch (e) {
+      for (const w of this.workers) w.terminate(); // (none left running if the second can't start)
+      throw e;
+    }
   }
 
   spawn() {
