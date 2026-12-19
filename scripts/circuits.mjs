@@ -244,6 +244,10 @@ export const CIRCUITS = {
     kerb: [RED, WHITE],
     night: 'the original F1 night race (2008)', // floodlit night race
     scenery: { trees: 0.18, conifer: 0, palms: true, city: true },
+    corners: [
+      ['Turn 1', 1.29433, 103.86377], ['Esplanade', 1.29312, 103.85587], ['Anderson Bridge', 1.28812, 103.85238],
+      ['Bay', 1.28666, 103.8537], ['Sheares', 1.28944, 103.86124],
+    ],
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 250, tol: 1.5, range: 5.3 },
   },
   cota: {

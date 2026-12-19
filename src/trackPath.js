@@ -996,10 +996,38 @@ export class TrackPath {
 
   /** Starting grid slot i (0 = pole), staggered left/right behind the line. */
   gridPose(slot) {
-    const dist = 11 + slot * 8;
-    const hw = this.hwAt(-dist);
+    // 11 m behind the line for pole, then 8 m a slot: real metres along the centreline. The
+    // samples aren't evenly spaced in the world (denser through corners), so lap metres (s)
+    // would bunch the back of the grid up wherever the last corner runs into the line (#133)
+    const s = this.gridS(slot);
+    const hw = this.hwAt(s);
     const lateral = slot % 2 === 0 ? hw * 0.45 : -hw * 0.45;
-    return this.poseAt(-dist, lateral);
+    return this.poseAt(s, lateral);
+  }
+
+  /**
+   * Where grid slot `slot` sits along the lap, signed: negative lap metres behind the start line
+   * (what a car's race progress starts at, and its trackS minus the lap length). Race.reset and
+   * gridPose both use it, so the cars' progress and their places can't drift apart.
+   */
+  gridS(slot) {
+    return this.lapMetresBehind(11 + slot * 8) - this.length;
+  }
+
+  /** The lap metre (s) `dist` real metres behind the start line, walking the samples back from it. */
+  lapMetresBehind(dist) {
+    let i = 0, left = dist;
+    for (let n = 0; n < this.N; n++) {
+      const p = this.wrap(i - 1);
+      const seg = Math.hypot(this.px[i] - this.px[p], this.pz[i] - this.pz[p]);
+      if (seg >= left) {
+        const f = (i - (seg > 0 ? left / seg : 0) + this.N) % this.N; // fractional sample index
+        return f * this.ds;
+      }
+      left -= seg;
+      i = p;
+    }
+    return ((-dist % this.length) + this.length) % this.length;
   }
 
   bounds() {
