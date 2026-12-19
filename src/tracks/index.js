@@ -1,6 +1,6 @@
 // All selectable tracks, in menu order: the test oval, then the 2026 Formula 1 calendar in
-// round order (Bahrain and Jeddah were cancelled in March 2026 but keep their slots), then Imola,
-// the Nürburgring and its 24h layout with the Nordschleife.
+// round order (Bahrain and Jeddah were cancelled in March 2026 but keep their slots), then the
+// circuits that are not on it: Imola, Sepang, the Nürburgring and its 24h layout with the Nordschleife.
 import oval from './oval.js';
 import suzuka from './suzuka.js';
 import jeddah from './jeddah.js';
@@ -14,6 +14,7 @@ import interlagos from './interlagos.js';
 import lasvegas from './lasvegas.js';
 import yasmarina from './yasmarina.js';
 import imola from './imola.js';
+import sepang from './sepang.js';
 import nurburgring from './nurburgring.js';
 import nordschleife from './nordschleife.js';
 
@@ -29,6 +30,7 @@ import interlagosLand from './land/interlagos.js';
 import lasvegasLand from './land/lasvegas.js';
 import yasmarinaLand from './land/yasmarina.js';
 import imolaLand from './land/imola.js';
+import sepangLand from './land/sepang.js';
 import nurburgringLand from './land/nurburgring.js';
 import nordschleifeLand from './land/nordschleife.js';
 
@@ -79,6 +81,7 @@ export const TRACKS = [
     [suzuka, suzukaLand, () => import('./land/osm/suzuka.js')], [jeddah, jeddahLand, () => import('./land/osm/jeddah.js')], [montreal, montrealLand, () => import('./land/osm/montreal.js')], [monaco, monacoLand, () => import('./land/osm/monaco.js')],
     [barcelona, barcelonaLand, () => import('./land/osm/barcelona.js')], [spa, spaLand, () => import('./land/osm/spa.js')], [hungaroring, hungaroringLand, () => import('./land/osm/hungaroring.js')], [zandvoort, zandvoortLand, () => import('./land/osm/zandvoort.js')],
     [interlagos, interlagosLand, () => import('./land/osm/interlagos.js')], [lasvegas, lasvegasLand, () => import('./land/osm/lasvegas.js')], [yasmarina, yasmarinaLand, () => import('./land/osm/yasmarina.js')], [imola, imolaLand, () => import('./land/osm/imola.js')],
+    [sepang, sepangLand, () => import('./land/osm/sepang.js')],
     [nurburgring, nurburgringLand, () => import('./land/osm/nurburgring.js')], [nordschleife, nordschleifeLand, () => import('./land/osm/nordschleife.js')],
   ].map(([def, land, loadOsm]) => withLand(def, land, loadOsm)),
 ];
