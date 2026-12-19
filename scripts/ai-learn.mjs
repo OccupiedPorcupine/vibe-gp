@@ -22,7 +22,7 @@ globalThis.Path2D ??= class { constructor() {} };
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
-const { racingLine, AIDriver, Entry } = await import('../src/ai.js');
+const { racingLine, AIDriver, Entry, LONG_LOOK } = await import('../src/ai.js');
 const { formatTime } = await import('../src/race.js');
 const { AI_PACE } = await import('../src/tracks/aipace.js');
 
@@ -49,7 +49,7 @@ function lap(P, line, scale, brake) {
   // (laps up to 10 km are unchanged)
   car.wearScale = Math.min(1, 10000 / L);
   const e = new Entry({ physics: car, gridS: -11 });
-  e.driver = new AIDriver(e, line, { pace: LEARN_PACE, reaction: 0 });
+  e.driver = new AIDriver(e, line, { pace: LEARN_PACE, reaction: 0, look: LONG_LOOK }); // the look the profiles were learned with (#135)
   e.driver.rand = () => 0.5; // no pace wobble
   const trouble = new Uint8Array(K), headroom = new Uint8Array(K).fill(1), reached = new Uint8Array(K);
   let t = 0, tStart = null, wall = false;
