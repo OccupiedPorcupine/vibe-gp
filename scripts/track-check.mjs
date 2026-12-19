@@ -96,6 +96,19 @@ console.log(`tightest radius:  ${tight.radius.toFixed(1)} m at s=${tight.s.toFix
   console.log(`run-off:          gravel ${m(P.gravelOutL, P.gravelOutR)} m of track side, sausage kerbs ${m(P.sausageL, P.sausageR)} m`);
   for (const w of P.runoffWarnings) problems.push(`run-off (src/tracks/runoff.js): ${w}`);
 }
+// the starting grid: 11 slots, no two closer than a car length (7 m, centre to centre; nominally
+// 8 m apart in a staggered line, 16 m within a column). gridPose steps back in real metres:
+// in lap metres a corner just before the line bunched Singapore's back slots up (#133)
+{
+  const g = Array.from({ length: 11 }, (_, k) => P.gridPose(k));
+  let min = Infinity, at = '';
+  for (let a = 0; a < g.length; a++) for (let b = a + 1; b < g.length; b++) {
+    const d = Math.hypot(g[a].x - g[b].x, g[a].z - g[b].z);
+    if (d < min) { min = d; at = `${a + 1} and ${b + 1}`; }
+  }
+  console.log(`grid:             11 slots, closest ${min.toFixed(1)} m apart (slots ${at})`);
+  if (min < 7) problems.push(`grid slots ${at} are ${min.toFixed(1)} m apart (less than 7 m: the cars overlap on the grid)`);
+}
 if (def.realLength && Math.abs(P.length - def.realLength) / def.realLength > 0.03) problems.push('lap length is more than 3% off the real length');
 if (tight.radius < (def.minRadius ?? 12)) problems.push(`a corner is tighter than ${def.minRadius ?? 12} m radius (s=${tight.s.toFixed(0)}) — likely a kink or a control point out of order`);
 
