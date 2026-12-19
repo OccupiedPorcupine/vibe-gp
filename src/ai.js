@@ -283,10 +283,15 @@ export const STYLES = {
 };
 const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the wear in full (see tyreGrip), by the cliff
 // How far ahead of the car (m) the speed target is read: base + perSpeed * v. The pedal's lag is
-// about 0.04 s (it goes from 0 to 95% in 0.07 s), so that is what the car looks ahead by: the target
-// ramp into a corner is followed where it is. It was 3 m + 0.08 s: 9.6 m ahead at 300 km/h, which
-// had the car braking 6-10 m early all through every zone (#135, scripts/brake-check.mjs).
-const LOOK = { base: 1.5, perSpeed: 0.04 };
+// about 0.04 s (it goes from 0 to 95% in 0.07 s), so SHORT_LOOK has the car look ahead by that: the
+// target ramp into a corner is followed where it is. LONG_LOOK (3 m + 0.08 s: 9.6 m ahead at 300 km/h)
+// had the car braking 6-10 m early all through every zone (#135, scripts/brake-check.mjs). It stays
+// for Hard and Expert (LEVELS.look): there the plan's ramp asks for more than the car can brake (the
+// plan is 13-26% above the physics, and the ramp's deceleration goes as pace squared), so the early
+// read is the margin that keeps them off the walls: with SHORT_LOOK their lone cars arrive 20-50
+// km/h over a corner's speed.
+export const SHORT_LOOK = { base: 1.5, perSpeed: 0.04 };
+export const LONG_LOOK = { base: 3, perSpeed: 0.08 };
 const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 3, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
@@ -401,13 +406,14 @@ function laneGuide(pit) {
 
 /** Computer driver for one car. */
 export class AIDriver {
-  constructor(entry, line, { pace = 0.95, reaction = 0.25, seed = 1, style = STYLES.balanced } = {}) {
+  constructor(entry, line, { pace = 0.95, reaction = 0.25, seed = 1, style = STYLES.balanced, look = SHORT_LOOK } = {}) {
     this.entry = entry;
     this.baseStyle = style; // the style as dealt; this.style: spread by the chaos setting
     this.style = style;
     this.base = line; // the race's line; this.line: its speed profile for this driver and tyres
     this.line = line.variant ? line.variant(style.corner, style.brake) : line;
     this.mistake = null; // { from, len, boost }: a braking point missed (see drive)
+    this.look = look; // where the speed target is read: { base, perSpeed } (LEVELS)
     this.pace = pace; // share of the line's profile speed this driver carries
     this.reaction = reaction; // s from green to the throttle
     this.offset = 0; // extra lateral offset for traffic (m, + = left)
@@ -530,8 +536,8 @@ export class AIDriver {
         if (c) return c;
       }
     }
-    // the target a little ahead: the brake pedal takes a moment to come on (LOOK)
-    const vLine = this.line.vAt(s + LOOK.base + v * LOOK.perSpeed);
+    // the target a little ahead: the brake pedal takes a moment to come on
+    const vLine = this.line.vAt(s + this.look.base + v * this.look.perSpeed);
     let vt = vLine * (this.pace + this.wobble) * massSpeed(car.mass, vLine);
     // mistakes: now and then, heading into a braking zone, the driver gets the corner wrong.
     // 'wide': misses the braking point, carries too much speed in and misses the apex
@@ -559,7 +565,7 @@ export class AIDriver {
     // past the car's real limit (the profile is about it) whatever its pace: on Easy too
     const m = this.mistake;
     const into = m ? lapDelta(s, m.from, L) : 0;
-    if (m?.kind === 'wide' && into < m.apex) vt = Math.max(vt, this.line.vAt(s + LOOK.base + v * LOOK.perSpeed) * m.boost);
+    if (m?.kind === 'wide' && into < m.apex) vt = Math.max(vt, this.line.vAt(s + this.look.base + v * this.look.perSpeed) * m.boost);
     // the car's own damage: no point charging at the limit with half a front wing
     vt *= 1 - 0.12 * Math.min(1, car.damage.wing[0] + car.damage.wing[1]);
     vt *= 1 - 0.2 * Math.max(0, ...car.damage.air.map((a) => 1 - a)); // nursing a flat tyre round to the pits
@@ -1644,10 +1650,10 @@ export function raceLaps(laps, lapLength) {
  * 1.02 of it, so even Expert keeps a little margin in traffic).
  */
 export const LEVELS = {
-  easy: { top: 0.86, spread: 0.005, reaction: [0.3, 0.6] },
-  normal: { top: 0.885, spread: 0.005, reaction: [0.2, 0.45] },
-  hard: { top: 0.95, spread: 0.004, reaction: [0.15, 0.35] },
-  expert: { top: 0.98, spread: 0.0025, reaction: [0.1, 0.22] },
+  easy: { top: 0.86, spread: 0.005, reaction: [0.3, 0.6], look: SHORT_LOOK },
+  normal: { top: 0.885, spread: 0.005, reaction: [0.2, 0.45], look: SHORT_LOOK },
+  hard: { top: 0.95, spread: 0.004, reaction: [0.15, 0.35], look: LONG_LOOK },
+  expert: { top: 0.98, spread: 0.0025, reaction: [0.1, 0.22], look: LONG_LOOK },
 };
 
 /**
@@ -1756,6 +1762,7 @@ export class Race {
       e.physics.compound = pickTyre(e.style.tyres); // kept through resets and respawns
       e.driver = new AIDriver(e, this.line, {
         pace: teamPace(this.teams.indexOf(e.team), this.level),
+        look: (LEVELS[this.level] ?? LEVELS.normal).look,
         reaction: r0 + (r1 - r0) * react(),
         seed: e.slot * 7919 + 13 + seed,
         style: e.style,
