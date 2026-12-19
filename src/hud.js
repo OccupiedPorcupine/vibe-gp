@@ -1,4 +1,5 @@
 // DOM-based heads-up display.
+import { formatSector } from './sectors.js';
 import { formatTime } from './race.js';
 import { COMPOUND_LIST, TYRE } from './tyres.js';
 import { DAMAGE } from './damage.js';
@@ -60,6 +61,10 @@ export class Hud {
       current: document.getElementById('current'),
       last: document.getElementById('last'),
       best: document.getElementById('best'),
+      timing: document.querySelector('.panel.timing'),
+      secs: [1, 2, 3].map((k) => document.getElementById(`sec${k}`)),
+      delta: document.getElementById('delta'),
+      ideal: document.getElementById('ideal'),
       flash: document.getElementById('flash'),
       cam: document.getElementById('cam'),
       surface: document.getElementById('surface'),
@@ -77,6 +82,9 @@ export class Hud {
       damageMap: document.querySelector('.damage-map'),
       damageState: document.getElementById('damage-state'),
     };
+    // the race standings sit under the timing panel, wherever its height ends (it grows with the sector rows, and is scaled on phones)
+    const root = document.documentElement;
+    new ResizeObserver(() => root.style.setProperty('--stand-top', `${Math.ceil(this.el.timing.getBoundingClientRect().bottom + 8)}px`)).observe(this.el.timing);
     this.damageParts = buildDamageCar(document.getElementById('damage-car'));
     this.onCompound = null; // set by main: (compound) => void
     this.onPick = null; // set by main: (race entry) => void, a car clicked in the timing tower
@@ -348,6 +356,24 @@ export class Hud {
     el.speed.classList.toggle('over', limited && p.speed > cap + YELLOW.tolerance);
   }
 
+  /** S1-S3 of this lap as they finish (the last lap's, faded, until then), the running delta and the ideal lap. */
+  updateSectors(timer) {
+    const e = this.el, sec = timer.sec;
+    e.secs.forEach((box, k) => {
+      const live = sec?.cur[k] != null;
+      const t = live ? sec.cur[k] : sec?.last[k];
+      const col = (live ? sec.curCol[k] : sec?.lastCol[k]) ?? '';
+      const cls = `sec ${col === 'invalid' ? '' : col}${live ? '' : ' old'}`;
+      changed(box, 'class', cls) && (box.className = cls);
+      setText(box.lastElementChild, formatSector(t));
+    });
+    const d = timer.delta;
+    setText(e.delta, d === null ? '' : `${d > 0 ? '+' : '-'}${Math.abs(d).toFixed(3)}`);
+    const dc = d === null ? '' : d > 0 ? 'slow' : 'fast';
+    changed(e.delta, 'class', dc) && (e.delta.className = dc);
+    setText(e.ideal, formatTime(sec?.ideal ?? null));
+  }
+
   update(car, timer, camMode, pitStop = null, dt = 0) {
     const e = this.el;
     if (this.mapCar && this.mapMode === 'full') {
@@ -363,6 +389,7 @@ export class Hud {
     setText(e.current, formatTime(timer.current));
     setText(e.last, formatTime(timer.last));
     setText(e.best, formatTime(timer.best));
+    this.updateSectors(timer);
     setText(e.cam, camMode.toUpperCase());
     const dirt = car.wheels.reduce((a, w) => a + w.dirt, 0) / 4;
     const dmg = car.damage;
