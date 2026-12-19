@@ -5,6 +5,7 @@
 //   PACE=0.885 node scripts/brake-check.mjs spa          the AI's pace (default 0.885, the quickest team)
 //   ZONES=4 node scripts/brake-check.mjs                 braking zones per track (default 3, the biggest speed drops)
 //   BRAKEUSE=0.95 node scripts/brake-check.mjs           override the learned `brake` (what profile() plans with)
+//   TRACE=1 node scripts/brake-check.mjs lasvegas       every 0.1 s of each zone: speed, target, pedal
 //   NOPACE=1 node scripts/brake-check.mjs                the target speed without the pace scale in the braking zones
 //
 // A lone AI car (the learned profile, pace wobble off, no traffic) drives a standing start and a
@@ -49,13 +50,14 @@ const angleDiff = (a, b) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 const holdLine = (car, S) => (car.trackIndex < 0 ? 0 : Math.max(-0.2, Math.min(0.2, -0.02 * car.lateral - 0.5 * angleDiff(car.yaw, S.heading[car.trackIndex]))));
 
 /** Full pedal from vIn to vOut (m/s) on the strip: { dist, time, mean, peak } (g), brakes at `temps`. */
-function idealStop(vIn, vOut, temps) {
+function idealStop(vIn, vOut, temps, tyreT) {
   const S = STRIP;
   const car = new CarPhysics(S, S.poseAt(300, 0));
   car.damageOn = false;
   let t = 0;
   while (car.speed < vIn && t < 80) { car.step({ throttle: 1, brake: 0, steer: holdLine(car, S) }, dt); t += dt; }
   if (temps && car.brakeTemp) for (let k = 0; k < temps.length; k++) car.brakeTemp[k] = temps[k];
+  if (tyreT) car.wheels.forEach((w, k) => { w.temp = tyreT[k]; }); // the tyres as hot as the AI's were
   const v0 = car.speed;
   let x = car.position.x, z = car.position.z, dist = 0, tb = 0, peak = 0;
   const win = [];
@@ -87,7 +89,7 @@ function lap(def) {
   e.driver.rand = () => 0.5; // no pace wobble
   if (process.env.NOPACE) e.driver.pace = 1;
   const rec = [];
-  let t = 0, started = false;
+  let t = 0, started = false, wallFrames = 0, off = 0;
   while (t < Math.max(600, (2 * L) / 15)) {
     const ctl = e.driver.drive([e], 10, dt);
     car.step(ctl, dt);
@@ -96,10 +98,12 @@ function lap(def) {
     if (e.progress >= 2 * L) break;
     if (e.progress >= L) {
       if (!started) started = true;
-      rec.push({ s: e.progress - L, v: car.speed, brake: ctl.brake ?? 0, pedal: car.brake, thr: ctl.throttle ?? 0, t, temps: car.brakeTemp ? [...car.brakeTemp] : null, vt: line.vAt(car.trackS) * e.driver.pace });
+      if (car.wallHit > 0.05) wallFrames++;
+      if (['grass', 'gravel', 'runoff'].includes(car.surface)) off += dt;
+      rec.push({ s: e.progress - L, v: car.speed, brake: ctl.brake ?? 0, pedal: car.brake, thr: ctl.throttle ?? 0, t, temps: car.brakeTemp ? [...car.brakeTemp] : null, tyreT: car.wheels.map((w) => w.temp), vt: line.vAt(car.trackS) * e.driver.pace });
     }
   }
-  return { P, rec, lapTime: rec.length ? rec.at(-1).t - rec[0].t : null, wall: car.wallHit };
+  return { P, rec, lapTime: rec.length ? rec.at(-1).t - rec[0].t : null, wallFrames, off };
 }
 
 /** The braking zones on a lap: brake over 5% (gaps under 0.3 s joined), biggest speed drops first. */
@@ -112,10 +116,13 @@ function zonesOf(rec) {
     let a = i, last = i;
     for (let j = i; j < n && j - last < 36; j++) if (rec[j].brake > 0.05) last = j; // 0.3 s
     i = last + 1;
-    // the slowest speed from the first brake to 1 s after the last
+    // the slowest speed from the first brake to 1 s after the last (end: see below)
     let m = a;
     for (let j = a; j < Math.min(n, last + 120); j++) if (rec[j].v < rec[m].v) m = j;
-    zs.push({ a, last, m, drop: rec[a].v - rec[m].v });
+    // the zone ends where the car first gets within 1 m/s of that slowest speed (it creeps down onto it)
+    let e = a;
+    while (e < m && rec[e].v > rec[m].v + 1) e++;
+    zs.push({ a, last, m: e, drop: rec[a].v - rec[e].v });
   }
   return zs.sort((p, q) => q.drop - p.drop).slice(0, ZONES);
 }
@@ -137,7 +144,7 @@ function measure(rec, z) {
     sum += rec[k].pedal;
   }
   const cnt = z.m - z.a + 1;
-  return { s: A.s, vIn: A.v, vMin: M.v, dist, time, mean, peak, lift, t95, share: share / cnt, pedal: sum / cnt, temps: A.temps, vtAtStart: A.vt, vtMin: M.vt };
+  return { s: A.s, vIn: A.v, vMin: M.v, dist, time, mean, peak, lift, t95, share: share / cnt, pedal: sum / cnt, temps: A.temps, tyreT: A.tyreT, vtAtStart: A.vt, vtMin: M.vt };
 }
 
 
@@ -151,8 +158,9 @@ function modelTable() {
   const car = new CarPhysics(S, S.poseAt(300, 0));
   car.damageOn = false;
   let t = 0;
-  while (car.speed < 84 && t < 90) { car.step({ throttle: 1, brake: 0, steer: holdLine(car, S) }, dt); t += dt; }
+  while (car.speed < 82 && t < 90) { car.step({ throttle: 1, brake: 0, steer: holdLine(car, S) }, dt); t += dt; }
   if (car.brakeTemp) car.brakeTemp.fill(500);
+  for (const w of car.wheels) w.temp = car.compound.tOpt; // tyres in their window, as in a race
   // decel at each speed, averaged over samples within +-10 km/h of it, once the pedal is fully on
   const samples = [];
   let tb = 0;
@@ -160,11 +168,11 @@ function modelTable() {
     const v = car.speed;
     car.step({ throttle: 0, brake: 1, steer: holdLine(car, S) }, dt);
     tb += dt;
-    if (tb > 0.25) samples.push([v * KMH, (v - car.speed) / dt / G]);
+    if (tb > 0.1) samples.push([v * KMH, (v - car.speed) / dt / G]);
   }
   const got = new Map();
-  for (const kmh of [300, 250, 200, 150, 100, 50]) {
-    const near = samples.filter(([v]) => Math.abs(v - kmh) <= 10);
+  for (const kmh of [290, 250, 200, 150, 100, 50]) {
+    const near = samples.filter(([v]) => Math.abs(v - kmh) <= 15);
     got.set(kmh, near.reduce((a, [, d]) => a + d, 0) / Math.max(1, near.length));
   }
   // least-squares fit of g = a0 + a2 * v^2 (v in m/s) over 50..320 km/h
@@ -177,28 +185,57 @@ function modelTable() {
   const model = (k, v) => (k * (PARAMS.brakeDecel + TYRE.muLongScale * PARAMS.downforceGrip * v * v)) / G;
   console.log('full pedal on the strip (g) against the planned braking: brakeUse * (brakeDecel + muLong * downforceGrip * v^2)');
   console.log('km/h   |  physics | plan @0.86 | ' + ids.map((id) => `${id} (${AI_PACE[id]?.brake ?? '--'})`).join(' | '));
-  for (const kmh of [300, 250, 200, 150, 100, 50]) {
+  for (const kmh of [290, 250, 200, 150, 100, 50]) {
     const v = kmh / KMH;
     console.log(`${String(kmh).padStart(5)}  | ${fmt(got.get(kmh), 2).padStart(7)}  | ${fmt(model(0.86, v), 2).padStart(8)}   | ` + ids.map((id) => fmt(model(AI_PACE[id]?.brake ?? 0.86, v), 2)).join(' | '));
   }
   console.log(`(brakeDecel ${fmt(PARAMS.brakeDecel / G, 2)} g, downforceGrip ${PARAMS.downforceGrip.toExponential(3)}, muLongScale ${TYRE.muLongScale})\n`);
 }
 
+/** The player's full brake (pedal at 100%) on the strip, ABS on and off: 300 to 50 km/h and 200 to 50 km/h. */
+function absTable() {
+  const S = STRIP;
+  const run = (abs, from, to) => {
+    const car = new CarPhysics(S, S.poseAt(300, 0));
+    car.damageOn = false;
+    car.abs = abs;
+    let t = 0;
+    while (car.speed * KMH < from && t < 90) { car.step({ throttle: 1, brake: 0, steer: holdLine(car, S) }, dt); t += dt; }
+    if (car.brakeTemp) car.brakeTemp.fill(500);
+    for (const w of car.wheels) w.temp = car.compound.tOpt;
+    const v0 = car.speed;
+    let tb = 0, x = car.position.x, z = car.position.z, d = 0;
+    while (car.speed * KMH > to && tb < 20) {
+      car.step({ throttle: 0, brake: 1, steer: holdLine(car, S) }, dt);
+      tb += dt;
+      d += Math.hypot(car.position.x - x, car.position.z - z);
+      x = car.position.x; z = car.position.z;
+    }
+    return { g: (v0 - car.speed) / tb / G, d };
+  };
+  for (const [from, to] of [[290, 50], [200, 50]]) {
+    const on = run(true, from, to), off = run(false, from, to);
+    console.log(`player full brake ${from} -> ${to} km/h: ABS on ${fmt(on.g, 2)} g over ${fmt(on.d, 0)} m, ABS off ${fmt(off.g, 2)} g over ${fmt(off.d, 0)} m`);
+  }
+}
+
 const fmt = (x, d = 1) => (x === null || x === undefined || !Number.isFinite(x) ? '--' : x.toFixed(d));
 const t0 = performance.now();
 modelTable();
+absTable();
 const all = [];
 for (const id of ids) {
   const def = TRACKS.find((t) => t.id === id);
   if (!def) { console.error(`unknown track ${id}`); continue; }
-  const { P, rec, lapTime } = lap(def);
+  const { P, rec, lapTime, wallFrames, off } = lap(def);
   if (!rec.length) { console.log(`${id}: no flying lap`); continue; }
   const brakeLearned = AI_PACE[id]?.brake;
-  console.log(`\n== ${def.name} (${id}): lone AI, pace ${PACE}${process.env.NOPACE ? ' (target without the pace scale)' : ''}, learned brake ${brakeLearned ?? '--'}${BRAKEUSE ? `, overridden ${BRAKEUSE}` : ''}; flying lap ${fmt(lapTime, 2)} s`);
+  console.log(`\n== ${def.name} (${id}): lone AI, pace ${PACE}${process.env.NOPACE ? ' (target without the pace scale)' : ''}, learned brake ${brakeLearned ?? '--'}${BRAKEUSE ? `, overridden ${BRAKEUSE}` : ''}; flying lap ${fmt(lapTime, 2)} s (wall frames ${wallFrames}, off track ${fmt(off, 1)} s)`);
   console.log('zone @ s | in -> corner km/h | lift->brake m | AI braked m (ideal, early) | mean g (ideal) | peak g (ideal) | pedal: 95% after s, at 95%+ share, mean');
   for (const z of zonesOf(rec)) {
     const a = measure(rec, z);
-    const ideal = idealStop(a.vIn, a.vMin, a.temps);
+    const ideal = idealStop(a.vIn, a.vMin, a.temps, a.tyreT);
+    if (process.env.TRACE) for (let k = Math.max(0, z.a - 36); k <= z.m; k += 12) console.log(`   t ${(rec[k].t - rec[z.a].t).toFixed(2).padStart(5)} s  v ${(rec[k].v * KMH).toFixed(0).padStart(3)} km/h  target ${(rec[k].vt * KMH).toFixed(0).padStart(3)}  over ${(rec[k].v - rec[k].vt).toFixed(1).padStart(5)} m/s  throttle ${rec[k].thr.toFixed(1)}  pedal cmd ${rec[k].brake.toFixed(2)}  actual ${rec[k].pedal.toFixed(2)}`);
     const row = { id, ...a, ideal, early: a.dist - ideal.dist, gLost: ideal.mean - a.mean };
     all.push(row);
     console.log(
