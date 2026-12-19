@@ -1,6 +1,10 @@
 // Learn each circuit's AI speed profile and write src/tracks/aipace.js.
 //
 //   node scripts/ai-learn.mjs [trackId ...]     (default: every track)
+//   LEGACY=1 SEEDED=1 node scripts/ai-learn.mjs ...    seed from an aipace.js still in the old units (brake as a
+//   factor of the old braking model, seg per 20 m of the old uneven sampling's lap metres): converted
+//   (brake x 0.7, seg resampled through TrackPath.legacyAt). Used once, for #143 (b).
+//   CONVERT_ONLY=1 LEGACY=1 node scripts/ai-learn.mjs ...    only the conversion, no learning
 //   SEEDED=1 node scripts/ai-learn.mjs <trackId> ...   start from the profile already in
 //   aipace.js (a little eased) instead of from 0.94 everywhere: the segments trim only where
 //   the current physics gives trouble, and climb from where they were. A cold start stops
@@ -22,7 +26,7 @@ globalThis.Path2D ??= class { constructor() {} };
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
-const { racingLine, AIDriver, Entry, LONG_LOOK } = await import('../src/ai.js');
+const { racingLine, AIDriver, Entry, LONG_LOOK, AI_SEG } = await import('../src/ai.js');
 const { formatTime } = await import('../src/race.js');
 const { AI_PACE } = await import('../src/tracks/aipace.js');
 
@@ -78,16 +82,39 @@ function lap(P, line, scale, brake) {
   return { trouble, headroom, reached, time: clean ? t - tStart : null, done, wall };
 }
 
+/** An aipace.js entry in the old units as the new ones for P: brake as a share of the physics' braking, seg per 20 true metres. */
+function fromLegacy(P, old) {
+  const oldK = old.seg.length;
+  const K = Math.ceil(P.length / AI_SEG);
+  const seg = Array.from({ length: K }, (_, k) => old.seg[Math.min(oldK - 1, Math.floor(P.legacyAt((k + 0.5) * AI_SEG) / AI_SEG))]);
+  return { brake: +(old.brake * 0.7).toFixed(3), seg };
+}
+
+/** An aipace.js entry with `edges` (non-uniform segments, in true metres) as uniform AI_SEG ones: the segment at each one's centre. */
+function fromEdges(P, e) {
+  const K = Math.ceil(P.length / AI_SEG);
+  const seg = Array.from({ length: K }, (_, k) => {
+    const s = (k + 0.5) * AI_SEG;
+    let j = 0;
+    while (j + 1 < e.edges.length && e.edges[j + 1] <= s) j++;
+    return e.seg[j];
+  });
+  return { brake: e.brake, seg };
+}
+
 function learn(def) {
-  const seeded = process.env.SEEDED && AI_PACE[def.id]?.seg;
   const P = new TrackPath(def);
+  let seed = process.env.SEEDED ? AI_PACE[def.id] : null;
+  if (seed?.seg && process.env.LEGACY) seed = fromLegacy(P, seed);
+  else if (seed?.edges) seed = fromEdges(P, seed); // converted entries have non-uniform segments: resample to uniform ones
+  const seeded = seed?.seg ? seed : null;
   const line = racingLine(P, { learned: null });
   const K = line.segments;
   const ones = new Float64Array(K).fill(1);
   // 1. braking: bisect the most it can use and stay clean, with the corners eased off a
   // little so that any trouble is down to the braking
   const easy = new Float64Array(K).fill(0.92);
-  let lo = 0.5, hi = seeded ? Math.min(1.7, AI_PACE[def.id].brake / 0.97) : 1.7; // above this the targets assume braking the car can't do, and it overshoots in traffic
+  let lo = 0.35, hi = seeded ? Math.min(1.2, seeded.brake / 0.97) : 1.2; // above this the targets assume braking the car can't do, and it overshoots in traffic
   for (let it = 0; it < 8; it++) {
     const mid = (lo + hi) / 2;
     if (lap(P, line, easy, mid).time !== null) lo = mid; else hi = mid;
@@ -95,7 +122,7 @@ function learn(def) {
   const brake = +(lo * 0.97).toFixed(3);
   // 2. corner speed per segment: from a clean start, each segment climbs until it causes
   // trouble; it then drops back and never again goes past just under where that happened
-  const scale = seeded ? Float64Array.from(AI_PACE[def.id].seg, (x) => x * 0.97) : new Float64Array(K).fill(0.94);
+  const scale = seeded ? Float64Array.from(seeded.seg, (x) => x * 0.97) : new Float64Array(K).fill(0.94);
   const ceiling = new Float64Array(K).fill(1.8);
   const cut = (k, f) => {
     k = (k + K) % K;
@@ -135,10 +162,23 @@ const defs = ids.length ? TRACKS.filter((t) => ids.includes(t.id)) : TRACKS;
 const out = { ...AI_PACE };
 for (const def of defs) {
   const t0 = performance.now();
+  if (process.env.CONVERT_ONLY) { // the old profile in the new units, no learning (LEGACY=1)
+    const P = new TrackPath(def), old = AI_PACE[def.id];
+    // each old 20 m segment keeps the samples it had: its start in true metres is the first sample whose old lap metre reaches it
+    const edges = [];
+    for (let k = 0, i = 0; k < old.seg.length; k++) {
+      while (i < P.N && P.legacyS[i] < k * AI_SEG - 1e-9) i++;
+      edges.push(+(i * P.ds).toFixed(2));
+    }
+    out[def.id] = { brake: old.brake * 0.7, seg: old.seg, edges }; // full precision: the plan is bit-for-bit main's brake * 0.7
+    console.log(`${def.id.padEnd(12)} converted: brake ${out[def.id].brake}, ${edges.length} segments`);
+    continue;
+  }
   const r = learn(def);
-  if (r.seg) out[def.id] = { brake: r.brake, seg: r.seg };
+  if (r.seg) out[def.id] = { brake: r.brake, seg: r.seg }; // (uniform 20 m segments: no `edges`)
   console.log(`${def.id.padEnd(12)} brake ${r.brake}  plain ${r.base ? formatTime(r.base) : 'not clean'} -> learned ${r.time ? formatTime(r.time) : 'FAILED (kept old)'}  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
 }
-const body = Object.keys(out).sort().map((id) => `  ${id}: { brake: ${out[id].brake}, seg: [${out[id].seg.join(', ')}] },`).join('\n');
+// (a converted brake is printed as the JS number it is: old x 0.7 unrounded)
+const body = Object.keys(out).sort().map((id) => `  ${id}: { brake: ${out[id].brake}, seg: [${out[id].seg.join(', ')}]${out[id].edges ? `, edges: [${out[id].edges.join(', ')}]` : ''} },`).join('\n');
 const header = readFileSync(new URL('../src/tracks/aipace.js', import.meta.url), 'utf8').split('export const AI_PACE')[0];
 writeFileSync(new URL('../src/tracks/aipace.js', import.meta.url), `${header}export const AI_PACE = {\n${body}\n};\n`);

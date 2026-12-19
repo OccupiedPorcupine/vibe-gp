@@ -104,15 +104,11 @@ function extentOn(P, i, op, out = {}) {
 }
 
 /** Minimum-curvature racing line and its speed profile for a TrackPath. */
-// The learned `brake` (src/tracks/aipace.js) was made against the model brakeDecel + muLong * downforceGrip * v^2, which is
-// about 0.7 of the physics' full pedal (the braking distance of that model at factor 1 is 1.42x the physics'
-// over 150-300 km/h): the share of BRAKE_FIT it stands for. Goes when aipace is re-learned in shares (#143 b).
-export const LEGACY_SHARE = 0.7;
 export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs) scales corner speeds per segment of this length
 
 /**
- * `learned`: { brake, seg: [scale per AI_SEG m] } from src/tracks/aipace.js (made by
- * scripts/ai-learn.mjs); by default the track's own entry, or the plain estimate.
+ * `learned`: { brake, seg: [scale per AI_SEG m], edges?: [where each segment starts, true m] } from src/tracks/aipace.js (made by
+ * scripts/ai-learn.mjs; brake = the share of the physics' full-pedal deceleration the plan uses; seg per AI_SEG true metres, or per `edges` segment); by default the track's own entry, or the plain estimate.
  */
 export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } = {}) {
   const N = P.N;
@@ -175,21 +171,29 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
   // narrower it is. Only a track with its own widths (P.widthKnots) has any.
   const NP = 0.45; // exponent: a road 0.6 times the default width takes corners 0.79 times as fast (measured: Nordschleife)
   const narrow = P.widthKnots ? Float64Array.from(P.hwI, (h) => Math.min(1, (h / (P.width / 2)) ** NP)) : null;
-  const K = Math.ceil(P.legacyLength / AI_SEG); // the learned metres (TrackPath.learnS), not true ones
-  const segOf = (i) => Math.min(K - 1, Math.floor(P.learnS(i) / AI_SEG));
+  // The learned segments: AI_SEG true metres each, or where the entry has `edges` (true metres from the line
+  // where each segment starts, in order: the profile of a track converted from the old uneven sampling's
+  // lap metres, whose 20 m segments are not 20 true metres long) those.
+  const edges = learned?.edges ?? null;
+  const K = edges ? edges.length : Math.ceil(P.length / AI_SEG);
+  const segIdx = new Int32Array(N);
+  for (let i = 0, k = 0; i < N; i++) {
+    if (edges) { while (k + 1 < K && edges[k + 1] <= i * P.ds + 0.01) k++; segIdx[i] = k; } else segIdx[i] = Math.min(K - 1, Math.floor((i * P.ds) / AI_SEG));
+  }
+  const segOf = (i) => segIdx[i];
   const vlim = new Float64Array(N);
   /**
    * (Re)build the speed profile: corner speeds × scale[segment], then braking zones worked
    * backwards. The braking uses the grip there is at each speed (downforce: about three
-   * times as much at 300 km/h as at walking pace), times `brakeUse`.
+   * times as much at 300 km/h as at walking pace), planned at the share `brake` of what the physics' full pedal does (BRAKE_FIT).
    */
   const variants = new Map(); // per-style / per-grip copies of the profile (see variant)
   let current = null; // the scales and braking the profile was last built with
-  function profile(scale = null, brakeUse = 0.86, out = null, corner = 1) {
+  function profile(scale = null, brake = 0.6, out = null, corner = 1) {
     if (!out) {
       // the copies follow a rebuilt profile (scripts/ai-learn.mjs tries out new scales)
       variants.clear();
-      current = { scale, brake: brakeUse };
+      current = { scale, brake };
     }
     const v = out ?? vlim;
     for (let i = 0; i < N; i++) v[i] = Math.min(vcap[i], vc[i] * corner * (out && narrow ? narrow[i] : 1) * (scale ? scale[segOf(i)] : 1));
@@ -202,9 +206,7 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
       for (let k = -w; k <= w; k++) m = Math.min(m, src[P.wrap(i + k)]);
       v[i] = m;
     }
-    // the plan's deceleration: `share` of what the physics does at full pedal (BRAKE_FIT)
-    const share = brakeUse * LEGACY_SHARE;
-    const decel = (v) => share * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v);
+    const decel = (v) => brake * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v);
     for (let pass = 0; pass < 2; pass++) {
       for (let i = N - 1; i >= 0; i--) {
         const j = P.wrap(i + 1);
@@ -212,7 +214,7 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
       }
     }
   }
-  profile(learned?.seg, learned?.brake ?? 0.86);
+  profile(learned?.seg, learned?.brake ?? 0.6);
   const at = (arr, s) => {
     const f = (((s % P.length) + P.length) % P.length) / P.ds;
     const i = Math.floor(f) % N;
