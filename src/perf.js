@@ -149,7 +149,7 @@ class Perf {
     if (this.gpuPending && performance.now() - this.gpuAsked < 3000) return;
     this.gpuAsked = performance.now();
     const pool = this.renderer.backend.timestampQueryPool?.render;
-    if (pool && !pool.__stamps) {
+    if (pool?.resultBuffer?.getMappedRange && !('__stamps' in pool)) { // (WebGPU's pool; the WebGL2 one has no result buffer: no GPU figure there)
       // keep a copy of the raw stamps each time the pool maps them (it reads them in _resolveQueries)
       const buf = pool.resultBuffer, map = buf.getMappedRange.bind(buf);
       pool.__stamps = null;
