@@ -21,6 +21,13 @@ const { TEAMS } = await import('../src/teams.js');
 const { Race, AIDriver, teamPace, CONTACTS, LEVELS } = await import('../src/ai.js');
 const { formatTime } = await import('../src/race.js');
 
+// experiments on the level's braking margin and lookahead (#143 c): MARGIN=0.9 LOOK=short|long
+{
+  const { SHORT_LOOK, LONG_LOOK } = await import('../src/ai.js');
+  const L = LEVELS[process.argv[5] ?? 'normal'];
+  if (process.env.MARGIN) L.brake = +process.env.MARGIN;
+  if (process.env.LOOK) L.look = process.env.LOOK === 'short' ? SHORT_LOOK : LONG_LOOK;
+}
 const id = process.argv[2] || 'suzuka';
 const laps = +(process.argv[3] || 3);
 const opponents = +(process.argv[4] ?? 10);
@@ -33,7 +40,7 @@ const t0 = performance.now();
 const race = new Race(P, playerTeam, player, TEAMS, { opponents, laps, level, seed: +(process.env.SEED ?? 1), chaos: +(process.env.CHAOS ?? 0.4) });
 console.log(`racing line built in ${(performance.now() - t0).toFixed(0)} ms; ${race.entries.length} cars, ${laps} laps of ${def.name} (${P.length.toFixed(0)} m)`);
 player.reset(race.playerGrid());
-race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1, level), seed: 99, look: (LEVELS[level] ?? LEVELS.normal).look });
+race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1, level), seed: 99, look: (LEVELS[level] ?? LEVELS.normal).look, margin: (LEVELS[level] ?? LEVELS.normal).brake });
 race.player.driver.race = race; // so it keeps to the flags (src/flags.js) as the others do
 // each safety car's phases (race time, s): deployed, called in, pulled off, green
 const scPeriods = [];
