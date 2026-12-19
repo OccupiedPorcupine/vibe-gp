@@ -1785,7 +1785,7 @@ export class Race {
         e.physics.reset(pose);
       }
       // grid slot sits behind the line: progress starts negative
-      e.progress = -(11 + e.slot * 8);
+      e.progress = this.path.gridS(e.slot); // lap metres, as the car sits (gridPose)
       e.prevS = null;
       e.stamps = [];
       e.lap = 0;
