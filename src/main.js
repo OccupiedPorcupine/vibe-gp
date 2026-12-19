@@ -478,6 +478,24 @@ async function start() {
     return aiCars.get(team.id);
   };
 
+  // three's compileAsync works 8 ms and then waits for the next frame, so a compile behind the
+  // loading screen gets about half the main thread. While one is running here (a track's, or
+  // the menu's warm-up) it works for 24 ms at a time: ~0.6 s shorter, and the loading bar
+  // still moves (longest frame gap 33-47 ms). Never while racing: a compile triggered then
+  // would cost frames (vite.config.js, plugin compile-yield-budget; issue #149).
+  // Every compileAsync call site: warmCars (below), loadTrack, and post.compile() from both.
+  if (!globalThis.__vgpCompileYieldPatched) console.warn('compile-yield-budget (vite.config.js) is not active: the shader compile will be ~0.6 s slower');
+  let compileBudgetHolds = 0;
+  async function withLoadingCompileBudget(fn) {
+    globalThis.__vgpCompileYieldMs = +(query.get('compileyield') ?? 24); // (?compileyield=8: three's own, to compare)
+    compileBudgetHolds++;
+    try {
+      return await fn();
+    } finally {
+      if (--compileBudgetHolds === 0) delete globalThis.__vgpCompileYieldMs; // (three's 8 ms again)
+    }
+  }
+
   // Warm the AI cars' shaders before a track is picked (issue #149). Building a team's car and
   // compiling its pipelines is the biggest part of a first load (~1.2 s on Spa), and it doesn't
   // depend on the track, so it runs once, at the menu, in the background: the cars sit in the
@@ -512,8 +530,10 @@ async function start() {
             camera.layers.disable(WARM_LAYER);
           }
         };
-        await see(() => renderer.compileAsync(scene, camera));
-        if (post) await see(() => post.compile());
+        await withLoadingCompileBudget(async () => {
+          await see(() => renderer.compileAsync(scene, camera));
+          if (post) await see(() => post.compile());
+        });
       } catch (e) {
         console.warn('car warm-up failed', e);
       } finally {
@@ -769,8 +789,10 @@ async function start() {
     loading.progress(0.86, 'Compiling shaders');
     await nextFrame();
     try {
-      await renderer.compileAsync(scene, camera);
-      await post?.compile(); // the same materials, for the post-processing's scene target
+      await withLoadingCompileBudget(async () => {
+        await renderer.compileAsync(scene, camera);
+        await post?.compile(); // the same materials, for the post-processing's scene target
+      });
     } catch (e) {
       console.warn('shader precompile failed', e);
     }
