@@ -325,21 +325,27 @@ export class Track {
     return P.heightAt(q.s, q.lateral) + ROAD_TOP; // on (or past) its very edge
   }
 
-  /** The pit lane surface across sample j: [inner edge, outer edge] (flat across, draped on the track where it overlaps it: PitPath.surfaceY). */
+  /** The pit lane surface across sample j: a point per vertex from the track side to the garages (PitPath.row: draped on the track where they overlap, flat once clear). */
   laneRow(j) {
-    const pit = this.path.pit, inner = -PIT.hw, outer = pit.outerHw(j);
+    const pit = this.path.pit, r = pit.row(j);
     const lx = pit.leftX(j) * pit.outer, lz = pit.leftZ(j) * pit.outer;
-    return [[pit.px[j] + lx * inner, pit.surfaceY(j, inner) + LANE_TOP, pit.pz[j] + lz * inner], [pit.px[j] + lx * outer, pit.surfaceY(j, outer) + LANE_TOP, pit.pz[j] + lz * outer]];
+    return Array.from(r.lat, (lat, m) => [pit.px[j] + lx * lat, r.y[m] + LANE_TOP, pit.pz[j] + lz * lat]);
   }
 
   /** Height of the pit lane as drawn at (x, z). */
   laneHeight(x, z, hint) {
     const pit = this.path.pit, q = pit.query(x, z, hint);
+    const r = pit.row(Math.min(pit.N - 1, Math.max(0, q.j))), n = r.lat.length - 1;
+    const lat = q.lateral * pit.outer; // along the row's own sign
+    const m0 = Math.min(n - 1, Math.max(0, Math.floor(((lat - r.lat[0]) / (r.lat[n] - r.lat[0])) * n)));
     for (const j of [q.j, q.j - 1, q.j + 1, q.j - 2]) {
       if (j < 0 || j + 1 >= pit.N) continue;
-      const [a0, b0] = this.laneRow(j), [a1, b1] = this.laneRow(j + 1);
-      const y = ribbonQuadHeight(a0, b0, a1, b1, x, z);
-      if (y !== null) return y;
+      const r0 = this.laneRow(j), r1 = this.laneRow(j + 1);
+      for (const m of [m0, m0 - 1, m0 + 1]) {
+        if (m < 0 || m >= n) continue;
+        const y = ribbonQuadHeight(r0[m], r0[m + 1], r1[m], r1[m + 1], x, z);
+        if (y !== null) return y;
+      }
     }
     return pit.poseAt(q.s).y + LANE_TOP; // on its very edge
   }
@@ -625,15 +631,16 @@ export class Track {
     const pitch = gLen > 0 ? gLen / nGar : PIT.garagePitch;
 
     // lane surface: uv.x = metres along the lane, uv.y = metres across towards the garages
-    const lane = ribbonGeometry(pit.N, (j) => {
-      const [a, b] = this.laneRow(j);
-      return {
-        a, b,
-        na: slopeNormal(pit.grade[j], pit.tx[j], pit.tz[j]),
-        uva: [j * pit.ds, -PIT.hw],
-        uvb: [j * pit.ds, pit.outerHw(j)],
-      };
-    });
+    // (a strip per PIT.rowStep across: its height follows the track's under it, which is not flat across)
+    const rows = Array.from({ length: pit.N }, (_, j) => this.laneRow(j));
+    const strips = Array.from({ length: pit.rowCols }, (_, m) => ribbonGeometry(pit.N, (j) => ({
+      a: rows[j][m], b: rows[j][m + 1],
+      na: slopeNormal(pit.grade[j], pit.tx[j], pit.tz[j]),
+      uva: [j * pit.ds, pit.row(j).lat[m]],
+      uvb: [j * pit.ds, pit.row(j).lat[m + 1]],
+    })));
+    const lane = mergeGeometries(strips);
+    for (const geo of strips) geo.dispose();
     g.add(this.mesh(lane, pitLaneMaterial(pit.garageStart, pitch, gLen > 0 ? nGar : 0)));
 
     // speed-limit lines across the lane

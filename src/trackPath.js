@@ -51,6 +51,7 @@ export const PIT = {
   hw: 3.5, // half width of the pit lane's fast lane (m)
   apron: 5, // working lane in front of the garages (m)
   speedLimit: 80 / 3.6, // m/s
+  rowStep: 0.5, // m between the vertices across the lane's surface (the surface follows the track's, which isn't flat across)
   drapeBlend: 0.75, // m beyond the track's asphalt over which the lane's surface blends from the track's back to its own flat profile
   wallGap: 1.6, // gap between track edge and pit lane edge needed for a pit wall (m)
   wallClear: 0.3, // outer wall face distance outside the lane edge (m)
@@ -221,6 +222,22 @@ export class TrackPath {
   /** Rise of the road per metre to the left at s, at lateral offset lat (0 on the level run-off). */
   bankAt(s, lat = 0) {
     return Math.abs(lat) < this.lerpAt(this.bankEdgeI, s) ? this.lerpAt(this.bank, s) : 0;
+  }
+  /**
+   * Height of the drawn asphalt (before its layer offset) at lap distance s, `lat` metres left of the
+   * centreline: the road ribbon has two vertices across, at its edges (min(half width, wall)), so the
+   * surface is linear between them, and along between samples; roadY is only the vertices' height. This
+   * is what a car's eye sees, which heightAt (flat beyond the banking's edge) is not (#146).
+   */
+  roadMeshY(s, lat) {
+    const f = (((s % this.length) + this.length) % this.length) / this.ds, i = Math.floor(f) % this.N, t = f - Math.floor(f);
+    const across = (k) => {
+      const eL = Math.min(this.hwI[k], this.wallL[k]), eR = Math.min(this.hwI[k], this.wallR[k]);
+      const yL = this.roadY(k, eL), yR = this.roadY(k, -eR), u = (Math.min(eL, Math.max(-eR, lat)) + eR) / (eL + eR);
+      return yR + (yL - yR) * u;
+    };
+    const a = across(i), b = across(this.wrap(i + 1));
+    return a + (b - a) * t;
   }
   /** Ground height at sample i, `lat` metres left of the centreline. */
   roadY(i, lat) {
@@ -1273,11 +1290,47 @@ export class PitPath {
     return -this.tx[j];
   }
 
+  /** Vertices across the lane's surface: the same count at every sample, at most PIT.rowStep apart. */
+  get rowCols() {
+    if (this._rowCols === undefined) {
+      let wide = 0;
+      for (let j = 0; j < this.N; j++) wide = Math.max(wide, PIT.hw + this.outerHw(j));
+      this._rowCols = Math.max(1, Math.ceil(wide / PIT.rowStep));
+    }
+    return this._rowCols;
+  }
+
+  /**
+   * The lane's surface across sample j, as built: { lat, y } per vertex, from the track side (-PIT.hw)
+   * to the garage side (outerHw), heights before the layer offset. The ribbon (Track.buildPitLane),
+   * laneHeight and the road-report check all use this row and interpolate it linearly between vertices.
+   */
+  row(j) {
+    this._rows ??= new Array(this.N);
+    let r = this._rows[j];
+    if (!r) {
+      const n = this.rowCols, a = -PIT.hw, b = this.outerHw(j);
+      r = this._rows[j] = { lat: new Float64Array(n + 1), y: new Float64Array(n + 1) };
+      for (let m = 0; m <= n; m++) {
+        r.lat[m] = a + ((b - a) * m) / n;
+        r.y[m] = this.surfaceY(j, r.lat[m]);
+      }
+    }
+    return r;
+  }
+
+  /** The row's height at lateral `lat` (towards the garages), linear between its vertices like the mesh. */
+  rowY(j, lat) {
+    const r = this.row(j), n = r.lat.length - 1;
+    const f = Math.min(n, Math.max(0, ((lat - r.lat[0]) / (r.lat[n] - r.lat[0])) * n)), m = Math.min(n - 1, Math.floor(f));
+    return r.y[m] + (r.y[m + 1] - r.y[m]) * (f - m);
+  }
+
   /**
    * Height of the lane's surface (before its layer offset) at lane sample j, `lat` metres from the
    * lane centre towards the garages. The lane is flat across its width at the height of the track
    * beside it (`py`), except where it overlaps the track's asphalt at the merges: there it takes
-   * the track's own surface, so the two never cross (a tilted road under a flat lane did, by up to
+   * the track's own drawn surface (roadMeshY), so the two never cross (a tilted road under a flat lane did, by up to
    * 6 cm), and blends back to its own flat profile over PIT.drapeBlend m of lateral distance beyond
    * the road's edge (#146).
    */
@@ -1288,7 +1341,7 @@ export class PitPath {
     const over = Math.abs(q.lateral) - edge;
     if (over >= PIT.drapeBlend) return this.py[j];
     const t = Math.max(0, over) / PIT.drapeBlend, w = 1 - t * t * (3 - 2 * t);
-    return this.py[j] + (main.heightAt(q.s, q.lateral) - this.py[j]) * w;
+    return this.py[j] + (main.roadMeshY(q.s, q.lateral) - this.py[j]) * w;
   }
 
   /** Half width of the lane on its garage side (fast lane + working lane). */
