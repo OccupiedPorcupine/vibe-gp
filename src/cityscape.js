@@ -20,6 +20,7 @@ import {
 } from 'three/tsl';
 import { nightU } from './night.js';
 import { VERGE } from './terrain.js';
+import { OCC, makeOccupied } from './terrainCore.js';
 import { PIT } from './trackPath.js';
 import { simpleMaterial } from './materials.js';
 
@@ -410,7 +411,7 @@ export function buildCityscape(P, field, stands, group, def) {
   const tiles = new Map();
   const rand = rng(Math.round(P.length * 31) + 7);
   // occupancy grid (4 m cells) so trees keep out of buildings
-  const OCC = 4, occ = new Set();
+  const occ = new Set(); // (cells of OCC metres, key okey)
   const okey = (cx, cz) => cx * 100003 + cz;
   const built = []; // { pts, bb, top } of each building raised
   for (const b of list) {
@@ -508,11 +509,8 @@ export function buildCityscape(P, field, stands, group, def) {
   if (import.meta.env?.DEV) console.info(`cityscape ${def.id}:`, stats, `${tiles.size} tiles, ${verts} vertices`);
   return {
     built, // { pts (world x, z), top, h (above the ground) } of each building raised
-    occupied: (x, z) => {
-      const gx = Math.floor(x / OCC), gz = Math.floor(z / OCC);
-      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) if (occ.has(okey(gx + dx, gz + dz))) return true;
-      return false;
-    },
+    occupied: makeOccupied(occ),
+    occCells: occ, // the same cells, to send to a worker (src/terrainJobs.js)
     roofAt: (x, z, pad = 0) => {
       let roof = null;
       for (const { pts, bb, top } of built) {

@@ -15,14 +15,14 @@
 import * as THREE from 'three/webgpu';
 import { texture, uniform, positionWorld, vec2, float, min, clamp, mix, smoothstep, length } from 'three/tsl';
 import { VERGE, SKIRT } from './terrain.js';
+import { LandLookup, LAND_KINDS, KIND, LAND_NONE, LAND_CELL } from './terrainCore.js';
 import { PIT } from './trackPath.js';
 import { ANISOTROPY } from './quality.js';
 
 /** Land kinds, lowest priority first (a later kind is drawn over an earlier one). */
-export const LAND_KINDS = ['urban', 'farmland', 'meadow', 'grass', 'scrub', 'forest', 'sand', 'gravel', 'concrete', 'asphalt', 'water'];
-export const KIND = Object.fromEntries(LAND_KINDS.map((k, i) => [k, i]));
-const NONE = 255;
-const CELL = 4; // m per raster cell
+export { LAND_KINDS, KIND };
+const NONE = LAND_NONE;
+const CELL = LAND_CELL; // m per raster cell
 const PAD = 900; // raster covers the circuit's bounds plus this much (m)
 // the far raster: woods and scrub only, out to FAR_PAD from the circuit's bounds on coarser cells.
 // It colours the ground past the near raster (blended in over BAND m at its edge).
@@ -103,12 +103,13 @@ const ringsOf = (a) => {
   return rings.filter((r) => r.length >= 3);
 };
 
-export class LandMap {
+export class LandMap extends LandLookup {
   /**
    * P: TrackPath; def: the track definition; field: TerrainField (for shore heights; its
    * own water dip is switched on once the levels are known).
    */
   constructor(P, def, field) {
+    super();
     const osm = def.landOsm ?? {};
     const b = P.bounds();
     this.x0 = b.minX - PAD;
@@ -145,28 +146,11 @@ export class LandMap {
     this.far = osm.far ? new FarMap(P, this, [...osmAreas, ...(osm.far.areas ?? []).map((a) => ({ kind: a[0], pts: ringsOf(a) }))], hand, def.scenery?.landColors) : null;
   }
 
-  idx(x, z) {
-    const i = Math.floor((x - this.x0) / CELL), j = Math.floor((z - this.z0) / CELL);
-    return i < 0 || j < 0 || i >= this.nx || j >= this.nz ? -1 : j * this.nx + i;
-  }
-
-  /** True where a hand area says no trees grow. */
-  noTrees(x, z) {
-    const k = this.idx(x, z);
-    return k >= 0 && this.treeless[k] === 1;
-  }
-
   /** The kind for trees at a world point: kindAt, or past the near raster the far one's woods (or -1). */
   treeKindAt(x, z) {
     const k = this.idx(x, z);
     if (k >= 0) return this.cls[k] === NONE ? -1 : this.cls[k];
     return this.far ? this.far.kindAt(x, z) : -1;
-  }
-
-  /** Land kind index at a world point, or -1 (unmapped / outside the raster / the track). */
-  kindAt(x, z) {
-    const k = this.idx(x, z);
-    return k < 0 || this.cls[k] === NONE ? -1 : this.cls[k];
   }
 
   /**
@@ -331,23 +315,6 @@ export class LandMap {
     const pit = P.pit;
     if (pit) for (let j = 0; j < pit.N; j += 2) near(pit.px[j], pit.pz[j], pit.outerHw(j) + PIT.wallClear + 22 + CELL * 2, pit.py[j]);
     this.levels = this.levels.map((l, b) => Math.min(l, cap[b] - QUAY));
-  }
-
-  /** Water at a world point: { w (0..1, bilinear), level } or null. */
-  waterAt(x, z) {
-    const fx = (x - this.x0) / CELL - 0.5, fz = (z - this.z0) / CELL - 0.5;
-    const i = Math.floor(fx), j = Math.floor(fz), tx = fx - i, tz = fz - j;
-    let w = 0, level = null;
-    for (const [di, dj, f] of [[0, 0, (1 - tx) * (1 - tz)], [1, 0, tx * (1 - tz)], [0, 1, (1 - tx) * tz], [1, 1, tx * tz]]) {
-      const ii = i + di, jj = j + dj;
-      if (ii < 0 || jj < 0 || ii >= this.nx || jj >= this.nz) continue;
-      const b = this.body[jj * this.nx + ii];
-      if (b >= 0) {
-        w += f;
-        level = level === null ? this.levels[b] : Math.min(level, this.levels[b]);
-      }
-    }
-    return w > 0 ? { w, level } : null;
   }
 
   /**
