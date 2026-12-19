@@ -15,7 +15,7 @@ pixel ratio 1  quality auto 1.00 of 1
 
 - **fps and frame times**: the 50th and 90th percentile and the longest frame in the last second. At 60 Hz the frame time is locked to vsync (16.7 ms), so a fast frame and a barely-fast-enough one look the same here. The CPU line shows the headroom.
 - **render CPU**: the time spent inside `renderer.render` per frame, summed over every call, and how many calls there were. A frame has one call for the main view, one for the mirrors (desktop, camera within 40 m of your car), and one for each incident or director monitor. This is the CPU cost of preparing and submitting the scene, not GPU time.
-- **GPU**: the GPU time per frame, over every render pass (shadow map, main view, mirrors, monitors, post-processing), from WebGPU timestamp queries. `?perf=1` asks the renderer for them (`trackTimestamp`). It's the median over the reads in the last second. It's left out where the browser has no timestamp queries (the WebGL2 backend usually doesn't). Unlike the frame time it isn't capped by vsync, so it shows what a change costs on the GPU even when frames already make the display rate.
+- **GPU**: the GPU's busy time per frame, from WebGPU timestamp queries on every render pass (shadow map, main view, mirrors, monitors, post-processing). `?perf=1` asks the renderer for them (`trackTimestamp`). Each pass's start and end stamps go into a union of intervals, so passes that overlap on a tile-based GPU (one pass's vertex work under the one before's fragment work) aren't counted twice; summing the passes' own times reads several times too high (36 ms a frame on High at 160 fps), and three.js's own `resolveTimestampsAsync()` only covers the last top-level render call. It's the median over the reads in the last second, and it doesn't depend on the frame cap (the same at 60 fps capped and 200 fps uncapped, within the scene's own variation). It's left out where the browser has no timestamp queries (the WebGL2 backend usually doesn't).
 - **draws and tris**: draw calls and triangles per frame, over every render call. The brackets split the last frame's draw calls by render call, in the order they ran (the main view, then the mirrors), then the shadow map. three.js draws the shadow map in a render call of its own, nested inside the main view's, so its time is part of the main view's.
 - **pixel ratio** and **quality**: the current render resolution and the Graphics setting; with Auto or Low, also the display rate the quality governor judges against once its warm-up is over (e.g. "30 Hz" under a 30 fps cap; "60 Hz" for a device that reads 30 but reached 60 in the 2 s low-resolution probe) and its step (how many rungs it has taken, the last one, and "(lowest)" once every rung is on).
 
@@ -28,8 +28,25 @@ __perfReport.table()   // print it as a table
 __perfReport.clear()   // start it again
 ```
 
+## The benchmark: `scripts/perf-bench.mjs`
+
+A repeatable run of the whole game, for before and after numbers (issue #144):
+
+```
+pnpm dev                                   # or any URL with URL=...
+node scripts/perf-bench.mjs                # Spa, Monaco, Las Vegas, Nordschleife, on Auto and High
+TRACKS=spa QUALITY=high DUR=10 PORT=5173 node scripts/perf-bench.mjs
+```
+
+For each track and graphics setting it launches a headed Chrome with WebGPU and the frame cap off (`--disable-gpu-vsync --disable-frame-rate-limit`), at a 1440x900 viewport with deviceScaleFactor 2 (2880x1800 pixels), loads `?track=X&ai=10&perf=1` (High adds `&quality=full`), lets the field settle for 10 s, pins the camera at the player's grid slot (driver's eye, mirrors on) so every run draws the same scene, brings the window to the front and records for 20 s. It prints fps and the frame time p50 / p90 / p99 (from `requestAnimationFrame` timestamps), the main-thread JS per animation frame (the time inside the page's rAF callbacks, which wrap the game's whole frame of work), and render CPU, GPU, draw calls (with the shadow share) and triangles from the `?perf=1` report.
+
+- Run it at normal priority with the window in front: a Chrome at background priority is throttled to about 9 fps. One run at a time, and not alongside a build or a check.
+- `CAPPED=1` leaves the frame cap on (the GPU figure should barely change); `JSON=1` also prints the rows as JSON.
+- Runs on a laptop vary by a few percent (thermals, other apps): repeat a number before trusting a 5% change.
+
 ## Comparing before and after
 
+- The benchmark above does this for the whole game; for one scene by hand:
 - Use the same URL, window size and pixel ratio for both runs. Draw calls and triangles don't depend on the resolution. CPU time does a little, and the GPU time a lot.
 - With `?ai=10` the field holds on the grid for about 5 s and then drives off. If you don't touch the controls, your car stays on the grid, so from about 10 s on the numbers settle to the scenery around the grid as seen by the main view and the mirrors.
 - In dev, `window.__fixedCam = { x, y, z, tx, ty, tz }` pins the camera, for screenshots or numbers from the same spot.
