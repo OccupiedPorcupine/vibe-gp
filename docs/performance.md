@@ -76,3 +76,25 @@ New scenery stays cheap if it follows these rules:
 - **Work in world space or on uvs**, never in `positionLocal` or `normalLocal`. After merging, local space is the track's.
 - **Mark anything that moves later** with `mesh.userData.dynamic = true` so it isn't merged, then call `updateMatrix()` on it and `freezeStatic(track.group)` again after moving it. Changing a material (the start lamps) or animating in the shader (the crowd) is fine.
 - **Bound animated instances yourself**. Three.js can't compute a sphere for instances that move every frame. The pit crews share one sphere round the garages, so they're culled away from the pit lane.
+
+### Render bundles (tried, no gain)
+
+Issue #144, step 1. three.js r187's `BundleGroup` (WebGPU render bundles) records the draws of a group once per view and replays them. The scenery was put in one group per 1 km tile (`bundleStatic()`), and the main view, mirrors and shadow map were made to replay them correctly. It doesn't lower the render CPU, so it wasn't merged. The code is in the closed PR #164, branch `perf-bundles` (head 56b2a2a), with screenshots on `perf-bundles-shots`.
+
+Render CPU (ms per frame, from `scripts/perf-bench.mjs`, Auto / High, machine otherwise idle):
+
+| track | plain | bundles |
+|---|---|---|
+| Spa | 3.41 / 4.55 | 3.44 / 5.00 |
+| Monaco | 3.22 / 4.81 | 3.75 / 4.80 |
+| Las Vegas | 3.91 / 5.16 | 4.08 / 5.22 |
+| Nordschleife | 5.13 / 6.62 | 5.27 / 6.74 |
+
+Draw calls and triangles in `?perf=1` fall by a third to a half (Spa 501 to 348 draws), only because bundled draws aren't counted: the CPU and GPU times stay the same. With `static = true` (which skips the per-object refresh on replay, and so freezes the view) it was no better (Spa Auto 3.83 ms, Nordschleife Auto 5.69 ms). **The frame's CPU isn't the encoding of the static draws.**
+
+If bundles are tried again, what it took to make them correct:
+
+- The main view and the mirrors draw into targets of the same format, so three.js gives them one render context and the same render objects. A replay uses whichever camera drew last: point `renderObject.camera` at the current camera before each render.
+- `BundleGroup.static` is `true` by default, which skips the per-object matrix refresh on replay and freezes the view. Set it to `false`.
+- three.js runs a pass's bundles after all its other draws, so opaque scenery paints over blended meshes (the fence wire). The bundles have to run after the background instead (that took patching the backend's `addBundle`, `draw` and `finishRender`). Keep blended meshes out of them.
+- A bundle references its textures: anything that replaces one (the shadow map's size, on the governor's step) must record the bundles again.

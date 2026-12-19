@@ -31,6 +31,13 @@ const maskTex = texture(white, vec2(0.5));
 export const floodLit = maskTex.sample(positionWorld.xz.sub(maskOrigin).div(maskSize)).r;
 /** 1 at night, 0 by day: drives emissive city windows etc. */
 export const nightU = uniform(0);
+/** Glow-strength scale (Settings > Display > Glow): 1 = default calibrated glow, 0 = off. */
+export const glowU = uniform(1);
+
+/** Set the night glow-strength scale (0..2, 1 = default). */
+export function setGlow(k) {
+  glowU.value = Math.max(0, Number.isFinite(k) ? k : 1);
+}
 
 /** Install (or clear, with null) the floodlight mask that `floodLit` samples. */
 export function setFloodMask(mask) {
@@ -181,9 +188,9 @@ export function buildFloodlights(P, field, stands, group, spacing = SPACING) {
 
   const steel = new THREE.MeshStandardNodeMaterial({ color: 0x8c9096, roughness: 0.55, metalness: 0.6 });
   const housing = new THREE.MeshStandardNodeMaterial({ color: 0x2a2c30, roughness: 0.5, metalness: 0.4 });
-  // lamp faces: far brighter than white so they stay white through the tone mapping
+  // lamp faces: brighter than white so they stay crisp white through tone mapping and bloom lightly
   const lamp = new THREE.MeshBasicNodeMaterial();
-  lamp.colorNode = color(0xfff4e2).mul(8.0);
+  lamp.colorNode = color(0xfff4e2).mul(3.5);
   lamp.userData.noFlood = true;
   lamp.fog = false;
 
@@ -210,15 +217,16 @@ export function buildFloodlights(P, field, stands, group, spacing = SPACING) {
   for (const im of [mast, arm, bank]) im.castShadow = true;
   group.add(mast, arm, bank, face);
 
-  // halos: camera-facing glow sprites, one per lamp bank, drawn additively
+  // halos: tight camera-facing glow sprites around each lamp bank, drawn additively.
+  // Peak stays under the bloom threshold so they don't double-bloom on top of the lamp face.
   const pos = new Float32Array(heads.length * 3);
   heads.forEach((h, k) => h.toArray(pos, k * 3));
   const halo = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
   halo.positionNode = instancedBufferAttribute(new THREE.InstancedBufferAttribute(pos, 3));
   const r = length(uv().sub(0.5)).mul(2.0);
-  const glow = smoothstep(1.0, 0.0, r).pow(4.0).mul(0.6).add(smoothstep(0.3, 0.0, r).mul(1.2));
-  halo.colorNode = vec4(vec3(1.0, 0.93, 0.8).mul(glow), float(1));
-  halo.scaleNode = float(6);
+  const glow = smoothstep(1.0, 0.0, r).pow(5.0).mul(0.28).add(smoothstep(0.28, 0.0, r).mul(0.45));
+  halo.colorNode = vec4(vec3(1.0, 0.93, 0.8).mul(glow).mul(glowU), float(1));
+  halo.scaleNode = float(4.2);
   halo.userData.noFlood = true;
   const sprites = new THREE.Sprite(halo);
   sprites.count = heads.length;
@@ -240,8 +248,9 @@ export function buildLedStrips(P, group, [ca, cb]) {
   const s = uv().x.div(90.0);
   const wave = sin(s).mul(0.5).add(0.5);
   // a soft brighter pulse travelling along each strip every ~25 m
-  const pulse = smoothstep(0.75, 1.0, sin(s.mul(3.6)).mul(0.5).add(0.5)).mul(0.6).add(1.0);
-  mat.colorNode = mix(color(ca), color(cb), wave).mul(pulse).mul(1.7);
+  const pulse = smoothstep(0.75, 1.0, sin(s.mul(3.6)).mul(0.5).add(0.5)).mul(0.35).add(1.0);
+  // keep the strip clearly lit even when Glow is 0%, and only softly bloom at default
+  mat.colorNode = mix(color(ca), color(cb), wave).mul(pulse).mul(float(1.05).add(glowU.mul(0.4)));
   mat.userData.noFlood = true;
   const LO = WALL_HEIGHT - 0.17, HI = WALL_HEIGHT - 0.04;
   for (const line of P.walls) {

@@ -237,11 +237,8 @@ export function landBlend(base, baseRough) {
  *  - runoff = 1 (the verges, kerb out to the wall): painted asphalt run-off in diagonal
  *    two-tone bands (uv = metres along, lateral offset), worn by tyre streaks.
  *  - elsewhere: asphalt and concrete hardstanding, plazas and car parks.
- * glow (night only, via nightU): coloured light washing over plazas and fan zones out
- * around the circuit (within the floodlit venue, from `floodLit`), emissive so the
- * floodlight mask doesn't darken it.
  */
-export function pavedMaterial({ paint = [0x4a4c50, 0x4a4c50], glow = null } = {}, nightU = null, floodLit = null) {
+export function pavedMaterial({ paint = [0x4a4c50, 0x4a4c50] } = {}) {
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld.xz;
   const g = attribute('grass', 'vec4');
@@ -271,16 +268,6 @@ export function pavedMaterial({ paint = [0x4a4c50, 0x4a4c50], glow = null } = {}
   m.roughnessNode = land.rough;
   m.metalnessNode = float(0.0);
   m.normalNode = bumpMap(grain.mul(near), 0.15);
-
-  if (glow && nightU && floodLit) {
-    // pools of purple and blue light in the plazas and fan zones around the circuit (not on
-    // the run-off, and fading out with the floodlights so the land beyond stays dark)
-    const venue = smoothstep(0.3, 0.75, floodLit);
-    const pool = smoothstep(0.5, 0.7, mx_fractal_noise_float(p.mul(0.012).add(37.0), 2).mul(0.5).add(0.5)).mul(venue);
-    const hue = smoothstep(0.35, 0.65, mx_noise_float(p.mul(0.003).add(11.0)).mul(0.5).add(0.5));
-    const tint = mix(color(glow[0]), color(glow[1]), hue);
-    m.emissiveNode = tint.mul(pool.mul(runoff.oneMinus()).mul(nightU).mul(0.45));
-  }
   return m;
 }
 
