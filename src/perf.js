@@ -130,14 +130,50 @@ class Perf {
     }
   }
 
-  /** Ask for the GPU time of the frames drawn since the last read; it lands on the window it comes back in. */
+  /**
+   * Ask for the GPU time of the frames drawn since the last read; it lands on the window it comes back in.
+   *
+   * three.js's resolveTimestampsAsync() returns only the last top-level render call's passes (the
+   * mirrors', say: tiny), and its per-pass times can't simply be added up either: a pass's
+   * timestamps run from when the GPU began it to when it ended, so on a tile-based GPU that
+   * overlaps one pass's vertex work with the previous pass's fragment work, or has a pass wait
+   * for the one it reads, the sum comes out several times the real busy time (36 ms a frame on
+   * High at 160 fps). So this takes the raw start and end stamps of every pass in the read
+   * (copied as the pool maps its result buffer) and measures how long the GPU had at least one
+   * pass running: the union of the intervals, over the animation frames since the last read.
+   * That is the GPU's busy time per frame, whatever the passes' overlap and the frame cap.
+   */
   readGpu() {
     this.gpuFrames++;
-    if (this.gpuPending) return;
+    // (a read that never comes back, e.g. the page was hidden under it, must not stop the next)
+    if (this.gpuPending && performance.now() - this.gpuAsked < 3000) return;
+    this.gpuAsked = performance.now();
+    const pool = this.renderer.backend.timestampQueryPool?.render;
+    if (pool && !pool.__stamps) {
+      // keep a copy of the raw stamps each time the pool maps them (it reads them in _resolveQueries)
+      const buf = pool.resultBuffer, map = buf.getMappedRange.bind(buf);
+      pool.__stamps = null;
+      buf.getMappedRange = (offset, size) => {
+        const range = map(offset, size);
+        pool.__stamps = new BigUint64Array(range.slice(0));
+        return range;
+      };
+    }
     const frames = this.gpuFrames;
     this.gpuFrames = 0;
     this.gpuPending = true;
-    this.renderer.resolveTimestampsAsync('render').then((ms) => {
+    this.renderer.resolveTimestampsAsync('render').then(() => {
+      const t = pool?.__stamps;
+      pool && (pool.__stamps = null); // (a read with nothing new to resolve has no new stamps)
+      if (!t || frames < 1) return;
+      const iv = [];
+      for (let i = 0; i + 1 < t.length; i += 2) if (t[i] > 0n && t[i + 1] > t[i]) iv.push([t[i], t[i + 1]]);
+      iv.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+      let busy = 0n, end = 0n;
+      for (const [a, b] of iv) {
+        if (a > end) { busy += b - a; end = b; } else if (b > end) { busy += b - end; end = b; }
+      }
+      const ms = Number(busy) / 1e6;
       if (ms > 0) this.cur.gpu.push(ms / frames);
     }).catch(() => {}).finally(() => (this.gpuPending = false));
   }
