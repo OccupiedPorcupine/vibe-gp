@@ -174,17 +174,21 @@ if (pit) {
   // the garage block (facade to back wall) must stand clear of every bit of track, not
   // just the stretch the lane runs beside (Monaco's lane has the Swimming Pool behind it)
   let garageOnTrack = 0, garageS = 0;
-  for (let j = Math.ceil(pit.garageStart / pit.ds); pit.garageStart >= 0 && j <= pit.garageEnd / pit.ds; j++) {
-    for (let d = pit.outerHw(j) + PIT.wallClear; d <= pit.outerHw(j) + PIT.wallClear + PIT.garageDepth; d += 1) {
-      const q = P.query(pit.px[j] + pit.leftX(j) * pit.outer * d, pit.pz[j] + pit.leftZ(j) * pit.outer * d);
-      if (Math.abs(q.lateral) < P.hwI[q.i] + 1) {
-        garageOnTrack++;
-        garageS = q.s;
+  // every 0.5 m of the block's footprint (facade, back wall, both ends), against the barrier (wall + tyres) of every section
+  const clear = (x, z) => { const q = P.query(x, z), reach = q.lateral > 0 ? P.wallL[q.i] + P.tyreL[q.i] : P.wallR[q.i] + P.tyreR[q.i]; return { q, ok: Math.abs(q.lateral) > Math.max(P.hwI[q.i] + 1, reach + PIT.garageMargin) }; };
+  const j0 = Math.ceil(pit.garageStart / pit.ds), j1 = Math.floor(pit.garageEnd / pit.ds);
+  for (let j = j0; pit.garageStart >= 0 && j <= j1; j++) {
+    const f = pit.outerHw(j) + PIT.wallClear, back = pit.garageDepthAt(j);
+    for (let d = 0; d <= back + 0.25; d += 0.5) { // the back wall itself last, at exactly its depth
+      d = Math.min(d, back);
+      const lat = pit.outer * (f + d), c = clear(pit.px[j] + pit.leftX(j) * lat, pit.pz[j] + pit.leftZ(j) * lat);
+      if (!c.ok) {
+        garageOnTrack++; garageS = c.q.s;
         break;
       }
     }
   }
-  if (garageOnTrack) problems.push(`the garage block stands on the track at ${garageOnTrack} lane samples (lap s ${garageS.toFixed(0)})`);
+  if (garageOnTrack) problems.push(`the garage block stands within a barrier of the track at ${garageOnTrack} lane samples (lap s ${garageS.toFixed(0)})`);
   if (P.pitConflicts.length) problems.push(`the pit lane's outer wall comes within a wall of the track at ${P.pitConflicts.length} samples`);
   const closes = P.walls.filter((w) => w.kind === 'close').length;
   if (closes < 2) problems.push(`expected run-off closing walls at the pit entry and exit, found ${closes}`);

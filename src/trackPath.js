@@ -58,6 +58,7 @@ export const PIT = {
   garages: 11, // one per team on the grid
   garagePitch: 24, // m of frontage per garage
   garageDepth: 16, // m from the facade to the back of the garage block
+  garageMargin: 1.5, // m the block's back stays outside any other section's barrier (the grass keeps the same)
   // pit box painted on the working lane in front of each team's garage; the car's
   // origin stops on its centre with the front axle on the stop line
   box: { length: 7.2, width: 3.4, stopLine: 1.75 },
@@ -1405,6 +1406,53 @@ export class PitPath {
     const s = this.garageStart + (k + 0.5) * this.garagePitch;
     const lat = this.outer * (PIT.hw + PIT.apron / 2);
     return { k, s, lat, ...this.poseAt(s, lat) };
+  }
+
+  /**
+   * Is the point (x, z) behind the garage block clear of the rest of the circuit: beyond the barrier
+   * (wall + tyres) of any other section, and the margin past it that the lane's grass also keeps (#141)?
+   */
+  clearOfTrack(x, z) {
+    const main = this.main, q = main.query(x, z);
+    const reach = q.lateral > 0 ? main.wallL[q.i] + main.tyreL[q.i] : main.wallR[q.i] + main.tyreR[q.i];
+    return Math.abs(q.lateral) > Math.max(main.hwI[q.i] + 1, reach + PIT.garageMargin);
+  }
+
+  /**
+   * How deep the garage block is at sample j (m from its facade): PIT.garageDepth, less where another
+   * bit of track runs behind it, so the back wall stays outside that section's barrier (#141: Zandvoort's
+   * runs 25 m behind the pit straight at s 800-825, with its barrier 11 m from the centre). Where it is
+   * trimmed the wall is a straight line at the shallowest depth needed, easing back to full depth at 1 m
+   * per 4 m along (that ramp is as long as the trim is deep), not a sawtooth.
+   */
+  garageDepthAt(j) {
+    if (!this._garageDepth) {
+      const full = PIT.garageDepth, N = this.N, d = new Float64Array(N).fill(full);
+      const raw = new Float64Array(N).fill(full);
+      for (let i = Math.ceil(this.garageStart / this.ds); this.garageStart >= 0 && i <= this.garageEnd / this.ds; i++) {
+        const f = this.outerHw(i) + PIT.wallClear;
+        let r = full;
+        for (; r > 1; r -= 0.5) {
+          const lat = this.outer * (f + r);
+          if (this.clearOfTrack(this.px[i] + this.leftX(i) * lat, this.pz[i] + this.leftZ(i) * lat)) break;
+        }
+        raw[i] = r;
+      }
+      let lo = -1, min = full;
+      for (let i = 0; i <= N; i++) {
+        if (i < N && raw[i] < full) { if (lo < 0) lo = i; min = Math.min(min, raw[i]); continue; }
+        if (lo >= 0) {
+          const ramp = Math.ceil(((full - min) * 4) / this.ds);
+          for (let k = Math.max(0, lo - ramp); k < Math.min(N, i + ramp); k++) {
+            const away = k < lo ? lo - k : k >= i ? k - i + 1 : 0;
+            d[k] = Math.min(d[k], Math.min(full, min + (away * this.ds) / 4));
+          }
+          lo = -1; min = full;
+        }
+      }
+      this._garageDepth = d;
+    }
+    return this._garageDepth[j];
   }
 
   inGarage(j) {

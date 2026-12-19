@@ -640,9 +640,13 @@ export class Track {
         const p = (lat, dy) => {
           const x = pit.px[j] + lx * lat, z = pit.pz[j] + lz * lat;
           let y = h + dy;
-          const q = P.query(x, z, pit.mainI[j], 30);
-          const reach = q.lateral > 0 ? P.wallL[q.i] + P.tyreL[q.i] : P.wallR[q.i] + P.tyreR[q.i];
-          if (Math.abs(q.lateral) <= reach + VERGE) y = Math.min(y, P.roadMeshY(q.s, q.lateral) - UNDER); // the road as drawn: roadY's flat-beyond-the-banking differs from it by cm
+          // the track beside the lane, then the nearest of the whole lap: the grass behind the garage block can
+          // reach another section of the circuit (Zandvoort's, 25 m behind the pit straight at s 807-835, #141)
+          for (const q of [P.query(x, z, pit.mainI[j], 30), lat * pit.outer > 12 ? P.query(x, z) : null]) {
+            if (!q) continue;
+            const reach = q.lateral > 0 ? P.wallL[q.i] + P.tyreL[q.i] : P.wallR[q.i] + P.tyreR[q.i];
+            if (Math.abs(q.lateral) <= reach + VERGE) y = Math.min(y, P.roadMeshY(q.s, q.lateral) - UNDER); // the road as drawn: roadY's flat-beyond-the-banking differs from it by cm
+          }
           return [x, y, z];
         };
         return { n: slopeNormal(pit.grade[j], pit.tx[j], pit.tz[j]), t: [pit.tx[j], pit.tz[j]], s: j * pit.ds, p };
@@ -690,21 +694,23 @@ export class Track {
     if (gLen <= 0) return;
     // garage block: facade on the lane's outer wall line, PIT.garageDepth deep, 8 m tall
     const front = (j) => pit.outerHw(j) + PIT.wallClear;
-    const depth = PIT.garageDepth, height = 8;
+    const height = 8;
     const j0 = Math.ceil(pit.garageStart / pit.ds), j1 = Math.floor(pit.garageEnd / pit.ds);
     // y is relative to the lane; the block's foot (y = 0) is sunk 1 m so it never floats on a slope
     const at = (j, lat, y) => [pit.px[j] + pit.leftX(j) * o * lat, pit.py[j] + (y === 0 ? -1 : y), pit.pz[j] + pit.leftZ(j) * o * lat];
     const count = j1 - j0 + 1;
+    const back = Array.from({ length: count }, (_, k) => pit.garageDepthAt(j0 + k));
     const nIn = (j) => [-pit.leftX(j) * o, 0, -pit.leftZ(j) * o]; // facing the lane
     const concrete = simpleMaterial(0xd9d6cf, 0.85);
     const faces = [
       ribbonGeometry(count, (k) => { const j = j0 + k; return { a: at(j, front(j), 0), b: at(j, front(j), height), na: nIn(j), uva: [k, 0], uvb: [k, 1] }; }),
-      ribbonGeometry(count, (k) => { const j = j0 + k; return { a: at(j, front(j), height), b: at(j, front(j) + depth, height), na: [0, 1, 0], uva: [k, 0], uvb: [k, 1] }; }),
-      ribbonGeometry(count, (k) => { const j = j0 + k; const n = nIn(j); return { a: at(j, front(j) + depth, 0), b: at(j, front(j) + depth, height), na: [-n[0], 0, -n[2]], uva: [k, 0], uvb: [k, 1] }; }),
+      ribbonGeometry(count, (k) => { const j = j0 + k; return { a: at(j, front(j), height), b: at(j, front(j) + back[k], height), na: [0, 1, 0], uva: [k, 0], uvb: [k, 1] }; }),
+      ribbonGeometry(count, (k) => { const j = j0 + k; const n = nIn(j); return { a: at(j, front(j) + back[k], 0), b: at(j, front(j) + back[k], height), na: [-n[0], 0, -n[2]], uva: [k, 0], uvb: [k, 1] }; }),
     ];
     for (const j of [j0, j1]) {
       const n = [pit.tx[j] * (j === j0 ? -1 : 1), 0, pit.tz[j] * (j === j0 ? -1 : 1)];
-      faces.push(ribbonGeometry(2, (k) => ({ a: at(j, front(j) + k * depth, 0), b: at(j, front(j) + k * depth, height), na: n, uva: [k, 0], uvb: [k, 1] })));
+      const dj = back[j - j0];
+      faces.push(ribbonGeometry(2, (k) => ({ a: at(j, front(j) + k * dj, 0), b: at(j, front(j) + k * dj, height), na: n, uva: [k, 0], uvb: [k, 1] })));
     }
     for (const f of faces) {
       const m = this.mesh(f, concrete);
