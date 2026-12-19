@@ -151,7 +151,7 @@ const rm = metrics.summary();
   const c = rm.passes;
   console.log(`passes: ${rm.real} real (clean ${c.clean}, with contact ${c.contact}); not counted as racing: ${c.gift} gifts, ${c.lapped} on lapped cars, ${c.start} in the first 15 s; ${rm.swaps} swaps (a pass and a re-pass within 2 s: counted as neither)`);
   console.log(`  where (real passes): ${rm.where.brake} braking zones, ${rm.where.corner} corners, ${rm.where.straight} straights; most at ${rm.top.join(', ') || '--'}`);
-  console.log(`failed attempts: ${rm.failed.clean + rm.failed.contact} (${rm.failed.contact} with contact); defend moves: ${rm.defends.moves} (${rm.defends.braking} in a braking zone); stuck behind a slower car: ${rm.stuckBehindPerCarLap.toFixed(1)} s per car-lap`);
+  console.log(`failed attempts: ${rm.failed.clean + rm.failed.contact} (${rm.failed.contact} with contact); defend moves: ${rm.defends.moves} (${rm.defends.braking} in a braking zone), steered toward the attacker: ${rm.defends.steered} (${rm.defends.steeredBraking} in a braking zone); stuck behind a slower car: ${rm.stuckBehindPerCarLap.toFixed(1)} s per car-lap`);
   console.log(`stopped dead (under 5 km/h for over 1 s, on the track): ${rm.stopped.runs} times, ${rm.stopped.time.toFixed(1)} s (${rm.stopped.touching.toFixed(1)} s touching a wall)`);
 }
 {
