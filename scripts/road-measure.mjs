@@ -78,18 +78,18 @@ export function folds(P) {
   return res;
 }
 
-/** Pit lane against the track where they overlap: signed height of the lane over the track surface (m). */
+/** Pit lane against the track where they overlap: signed height of the lane (as built: the row the mesh is made from, PitPath.row, linear between its vertices) over the track surface (m). */
 export function pitOverlap(P) {
   const pit = P.pit;
   if (!pit) return null;
   let n = 0, maxAbs = 0, hi = -Infinity, lo = Infinity, at = -1;
   for (let j = 0; j < pit.N; j++) {
     const outerHw = pit.outerHw(j);
-    for (let lat = -PIT.hw; lat <= outerHw; lat += 0.5) {
+    for (let lat = -PIT.hw; lat <= outerHw; lat += PIT.rowStep / 2) { // between the row's vertices too
       const x = pit.px[j] + pit.leftX(j) * pit.outer * lat, z = pit.pz[j] + pit.leftZ(j) * pit.outer * lat;
       const q = P.query(x, z);
       if (Math.abs(q.lateral) > Math.min(P.hwI[q.i], q.lateral > 0 ? P.wallL[q.i] : P.wallR[q.i])) continue; // not on the asphalt
-      const d = pit.py[j] + LANE_TOP - (P.heightAt(q.s, q.lateral) + ROAD_TOP);
+      const d = pit.rowY(j, lat) + LANE_TOP - (P.roadMeshY(q.s, q.lateral) + ROAD_TOP);
       n++;
       if (Math.abs(d) > maxAbs) { maxAbs = Math.abs(d); at = q.s; }
       hi = Math.max(hi, d);
