@@ -18,7 +18,9 @@ import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips } from
 import { buildCityscape, buildCityWalls, buildTunnels } from './cityscape.js';
 import { LandMap, buildWater } from './land.js';
 import { nextFrame } from './loading.js';
-import { TerrainField, terrainGeometry, buildTrees, buildStandIns, buildCity, TERRAIN_DROP, VERGE, SKIRT } from './terrain.js';
+import { TerrainField, terrainGeometry, terrainGeometryFrom, buildTrees, plantTrees, buildStandIns, buildCity, TERRAIN_DROP, VERGE, SKIRT } from './terrain.js';
+import { placeTrees, terrainData } from './terrainCore.js';
+import { TerrainJobs } from './terrainJobs.js';
 
 // Night look for scenery.illuminated circuits: towers every `spacing` m, the dark beyond
 // the floodlights only `floor` deep and reached over `falloff` m, stronger point lights,
@@ -81,16 +83,26 @@ export class Track {
     if (osm) def = { ...def, landOsm: osm.default };
     if (city) def = { ...def, city: city.default };
     const t = new Track(def, { deferred: true });
+    t.jobs = TerrainJobs.create(); // (null: everything on the main thread, as in the sync constructor)
     t.timings = []; // ms spent in each step (handy when a circuit loads slowly)
     let prev = null, t0 = performance.now();
-    for (const [f, label] of t.steps()) {
-      const now = performance.now();
-      if (prev) t.timings.push([prev, Math.round(now - t0)]);
-      prev = label;
-      onProgress(f, label);
-      await nextFrame();
-      t0 = performance.now();
+    try {
+      for (const [f, label, wait] of t.steps()) {
+        const now = performance.now();
+        if (prev) t.timings.push([prev, Math.round(now - t0)]);
+        prev = label;
+        onProgress(f, label);
+        await nextFrame();
+        t0 = performance.now();
+        // a step that has work running in the workers waits for it here (the loading bar still moves)
+        if (wait) await wait();
+      }
+    } catch (e) {
+      t.jobs?.dispose();
+      throw e;
     }
+    t.jobs?.dispose();
+    t.jobs = null;
     t.timings.push([prev, Math.round(performance.now() - t0)]);
     onProgress(1, 'Done');
     return t;
@@ -124,7 +136,21 @@ export class Track {
     this.land = def.landOsm || def.land?.areas ? new LandMap(P, def, this.field) : null;
     this.field.land = this.land;
     yield [0.32, 'Shaping the terrain'];
-    const ground = new THREE.Mesh(terrainGeometry(this.field), grass);
+    // the terrain's height grid (the biggest step of a big circuit) is computed in a worker,
+    // while the rest of the build goes on; it's joined at 'Finishing touches'. Without workers:
+    // computed here, the same code.
+    const jobs = this.jobs;
+    const lost = (job, fallback) => job.catch((e) => {
+      if (e.message === 'cancelled') return null;
+      console.warn('terrain worker failed, building on the main thread', e);
+      return fallback();
+    });
+    const ground = new THREE.Mesh(jobs ? new THREE.BufferGeometry() : terrainGeometry(this.field), grass);
+    const groundDone = jobs ? lost(jobs.ground(this.field), () => terrainData(this.field, P.bounds())).then((d) => {
+      if (!d) return;
+      ground.geometry.dispose();
+      ground.geometry = terrainGeometryFrom(d);
+    }) : null;
     ground.receiveShadow = true;
     g.add(ground);
     for (const geo of this.vergeGeometries()) g.add(this.mesh(geo, grass));
@@ -185,20 +211,31 @@ export class Track {
     this.city = city;
     if (this.def.city) buildCityWalls(P, this.field, g, this.def);
     yield [0.78, 'Planting trees'];
-    const trees = buildTrees(P, this.field, this.stands, g, this.def.id, this.def.scenery, city?.occupied, this.land);
-    buildStandIns(P, this.field, g, this.def.id, this.def.scenery, this.land);
-    // the shadows of what stands out there, baked into the ground (the shadow map reaches 40 m)
-    this.land?.bakeShade({ trees: trees ?? {}, buildings: city?.built ?? [], stands: this.stands });
+    // (with workers: placed in one while the build goes on, planted at 'Finishing touches')
+    const treeInfo = { length: P.length, bounds: P.bounds() };
+    const treesDone = jobs ? lost(jobs.trees(P, this.field, this.stands, this.def.id, this.def.scenery, city?.occCells),
+      () => placeTrees(treeInfo, this.field, this.stands, this.def.id, this.def.scenery, city?.occupied, this.land)) : null;
+    const bakeShade = (trees) => this.land?.bakeShade({ trees: trees ?? {}, buildings: city?.built ?? [], stands: this.stands });
+    if (!treesDone) {
+      const trees = buildTrees(P, this.field, this.stands, g, this.def.id, this.def.scenery, city?.occupied, this.land);
+      buildStandIns(P, this.field, g, this.def.id, this.def.scenery, this.land);
+      // the shadows of what stands out there, baked into the ground (the shadow map reaches 40 m)
+      bakeShade(trees);
+    } else buildStandIns(P, this.field, g, this.def.id, this.def.scenery, this.land);
     // procedural blocks where the real buildings are sparse (a big city off the map's edge)
     if (this.def.scenery?.city && osmBuildings.length < 60 && !this.def.city) buildCity(P, this.field, this.stands, g, this.def.scenery);
     // footbridges, road bridges and gantries over the track (src/tracks/land/<id>.js `bridges`)
     if (this.def.land?.bridges?.length) g.add(this.overpasses(this.def.land.bridges));
     // decks under the road where the circuit crosses over itself
     if (P.bridge.some(Boolean)) g.add(this.bridges());
+    yield [0.88, 'Finishing touches', jobs && (async () => {
+      await groundDone;
+      const trees = await treesDone;
+      if (trees) plantTrees(trees, g);
+      bakeShade(trees);
+    })];
     // tunnels (after everything else: their shade mask darkens every material beneath them)
     if (this.def.tunnels) buildTunnels(P, g, this.def);
-
-    yield [0.88, 'Finishing touches'];
     // night races: floodlight towers, and the land beyond their reach falls into darkness
     this.floodHeads = [];
     // (scenery.illuminated: lit like Jeddah, denser towers, far more light spilling beyond
