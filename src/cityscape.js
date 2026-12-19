@@ -1,6 +1,6 @@
 // The real city around a street circuit (def.city, from OpenStreetMap via
 // scripts/fetch-city.mjs): every building footprint extruded on the terrain, the tunnels
-// (def.tunnels) and old fortress walls (def.city.walls).
+// (P.tunnels) and old fortress walls (def.city.walls).
 //
 //  - buildCityscape: footprints that would stand on the road, the pit lane or a grandstand
 //    are clipped back behind the walls (or dropped); buildings over a tunnel are kept and
@@ -187,7 +187,7 @@ class Corridor {
 /** Lap-sample flags for every def.tunnels range (+ margin samples each end). */
 function tunnelFlags(P, def, margin = 0) {
   const flags = new Uint8Array(P.N);
-  for (const [s0, s1] of def.tunnels ?? []) {
+  for (const [s0, s1] of P.tunnels) {
     const a = Math.ceil(s0 / P.ds) - margin, b = Math.floor(s1 / P.ds) + margin;
     for (let i = a; i <= b; i++) flags[P.wrap(i)] = 1;
   }
@@ -556,7 +556,7 @@ function tunnelWallMaterial() {
  * of the circuit is built), since the sun's shadow map only reaches a few tens of metres.
  */
 export function buildTunnels(P, group, def) {
-  const ranges = def.tunnels ?? [];
+  const ranges = P.tunnels;
   if (!ranges.length) return;
   const wallB = new Builder(), ceilB = new Builder(), outB = new Builder(), lightB = new Builder(), hotelB = new Builder();
   const pt = (i, lat, y) => [P.px[i] + P.leftX(i) * lat, P.py[i] + y, P.pz[i] + P.leftZ(i) * lat];

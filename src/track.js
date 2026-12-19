@@ -734,7 +734,7 @@ export class Track {
     const P = this.path;
     const cams = [];
     const step = Math.max(1, Math.round(160 / P.ds));
-    const tunnel = (i) => (this.def.tunnels ?? []).some(([s0, s1]) => i * P.ds >= s0 && i * P.ds <= s1);
+    const tunnel = (i) => P.tunnels.some(([s0, s1]) => i * P.ds >= s0 && i * P.ds <= s1);
     for (let i = 0; i < P.N; i += step) {
       const k = P.curvature[i];
       const side = k > 0 ? -1 : 1; // outside of the corner

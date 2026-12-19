@@ -70,6 +70,7 @@ export class TrackPath {
     this.width = def.width ?? 14; // the default road width: where def.widths has none
     this.runoff = def.runoff ?? DEFAULT_RUNOFF;
     this.sample();
+    this.tunnels = (this.def.tunnels ?? []).map(([a, b]) => [this.trueAt(a), this.trueAt(b)]); // true lap metres
     this.sampleWidth();
     this.sampleElevation();
     this.computeKerbs();
@@ -85,18 +86,31 @@ export class TrackPath {
 
   sample() {
     const pts = this.def.points.map(([x, y]) => new Vector3(x, 0, -y));
-    const curve = new CatmullRomCurve3(pts, true, 'centripetal');
-    // three.js spaces the samples by an arc-length table of 200 divisions: fine on a 5 km lap,
-    // but on the Nordschleife's 25 km (1200 control points) the spacing went uneven and the lap
-    // came out 300 m short. Laps over 10 km get a division per metre; shorter ones keep the
-    // default, so their lap metres (learned AI pace, hand-matched run-off) stay as they were.
     let chord = 0;
     for (let k = 0; k < pts.length; k++) chord += pts[k].distanceTo(pts[(k + 1) % pts.length]);
-    if (chord > 10000) curve.arcLengthDivisions = Math.round(chord);
+    // The samples are spaced evenly by true arc length (a fine arc-length table: a division
+    // every ~0.25 m). three.js's default 200 divisions space them 0.4-7 m apart on a typical
+    // lap and put every lap metre up to 19 m from the true one.
+    const curve = new CatmullRomCurve3(pts, true, 'centripetal');
+    curve.arcLengthDivisions = Math.max(2000, Math.ceil(chord * 4));
     const length = curve.getLength();
     const N = Math.max(200, Math.round(length / 2));
-    const sp = curve.getSpacedPoints(N);
-    sp.pop(); // closed curve repeats the first point
+    // The legacy sampling (the default 200 divisions; a division per metre over 10 km, where
+    // three.js's table went wrong) that the learned AI pace and the hand-matched lap metres
+    // (def.widths, def.tunnels) were made against: for every sample, its lap metre there.
+    const old = new CatmullRomCurve3(pts, true, 'centripetal');
+    if (chord > 10000) old.arcLengthDivisions = Math.round(chord);
+    const oldLength = old.getLength();
+    const oldCum = old.getLengths(), D = oldCum.length - 1;
+    this.legacyS = new Float64Array(N);
+    const sp = new Array(N);
+    for (let i = 0; i < N; i++) {
+      const t = curve.getUtoTmapping(i / N);
+      sp[i] = curve.getPoint(t);
+      const f = t * D, k = Math.min(D - 1, Math.floor(f));
+      this.legacyS[i] = oldCum[k] + (oldCum[k + 1] - oldCum[k]) * (f - k);
+    }
+    this.legacyLength = oldLength;
     this.N = N;
     this.length = length;
     this.ds = length / N;
@@ -145,7 +159,7 @@ export class TrackPath {
       this.widthKnots = null;
     } else {
       this.widthKnots = [...w].sort((a, b) => a.at - b.at);
-      for (let i = 0; i < N; i++) this.hwI[i] = this.hwAt(i * this.ds);
+      for (let i = 0; i < N; i++) this.hwI[i] = this.hwAtLegacy(this.legacyS[i]);
     }
     this.hwMin = Math.min(...this.hwI);
     this.hwMax = Math.max(...this.hwI);
@@ -158,9 +172,45 @@ export class TrackPath {
 
   /** The road's half width (m) at lap metre s (wraps round the lap). */
   hwAt(s) {
+    return this.hwAtLegacy(this.legacyAt(s));
+  }
+
+  /**
+   * Lap metres as the learned AI pace (src/tracks/aipace.js) and the hand-matched def.widths /
+   * def.tunnels were made in: the old, uneven sampling's. learnS(i) is sample i's;
+   * legacyAt(s) maps a true lap metre to it, trueAt(l) back. The only reader of learned
+   * metres is the AI's segOf and scripts/ai-learn.mjs; once #143 re-learns aipace in true
+   * metres, switch both to i * ds and drop this map.
+   */
+  learnS(i) {
+    return this.legacyS[i];
+  }
+
+  /** A true lap metre as the legacy one (piecewise linear between the samples). */
+  legacyAt(s) {
+    const L = this.length, N = this.N;
+    const f = (((s % L) + L) % L) / this.ds, i = Math.min(N - 1, Math.floor(f));
+    const a = this.legacyS[i], b = i + 1 < N ? this.legacyS[i + 1] : this.legacyLength;
+    return a + (b - a) * (f - i);
+  }
+
+  /** A legacy lap metre as the true one. */
+  trueAt(l) {
+    const L = this.legacyLength, N = this.N, S = this.legacyS;
+    l = ((l % L) + L) % L;
+    let lo = 0, hi = N - 1; // the last sample whose legacy metre is <= l
+    while (lo < hi) {
+      const m = (lo + hi + 1) >> 1;
+      if (S[m] <= l) lo = m; else hi = m - 1;
+    }
+    const a = S[lo], b = lo + 1 < N ? S[lo + 1] : L;
+    return (lo + (b > a ? (l - a) / (b - a) : 0)) * this.ds;
+  }
+
+  hwAtLegacy(s) {
     const k = this.widthKnots;
     if (!k) return this.width / 2;
-    const L = this.length, n = k.length;
+    const L = this.legacyLength, n = k.length;
     s = ((s % L) + L) % L;
     let j = 0; // the last knot at or before s (the last one wraps from the previous lap)
     while (j < n && k[j].at <= s) j++;
@@ -182,7 +232,7 @@ export class TrackPath {
     if (e?.length > 3) {
       const n = e.length, at = (k) => e[((k % n) + n) % n] - e[0];
       for (let i = 0; i < N; i++) {
-        const f = (i / N) * n, k = Math.floor(f), t = f - k;
+        const f = (this.legacyS[i] / this.legacyLength) * n, k = Math.floor(f), t = f - k; // by the legacy lap fraction: heights stay where they were
         // periodic Catmull-Rom through the stored heights
         const p0 = at(k - 1), p1 = at(k), p2 = at(k + 1), p3 = at(k + 2);
         this.py[i] = 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
@@ -406,7 +456,7 @@ export class TrackPath {
         grid.get(key).push(k);
       }
     });
-    const inTunnel = (i) => (this.def.tunnels ?? []).some(([a, b]) => i * this.ds >= a - 10 && i * this.ds <= b + 10);
+    const inTunnel = (i) => this.tunnels.some(([a, b]) => i * this.ds >= a - 10 && i * this.ds <= b + 10);
     const reach = this.hwMax + KERB_WIDTH + this.runoff + 2;
     const limL = new Float64Array(N).fill(Infinity), limR = new Float64Array(N).fill(Infinity);
     for (let i = 0; i < N; i++) {
