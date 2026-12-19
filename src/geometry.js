@@ -283,9 +283,6 @@ export function sphereGeometry(radius, wSeg = 24, hSeg = 16, scale = [1, 1, 1]) 
  * Flips any triangle whose geometric normal disagrees with the supplied vertex
  * normals. Lets the builders above not worry about winding conventions.
  */
-/** Folded ribbons found while building (see ribbonGeometry); also on globalThis for the checks that read the built circuit. */
-export const ribbonFolds = (globalThis.__ribbonFolds ??= []);
-
 function fixWinding(positions, normals, indices) {
   const flipped = [];
   const p = (i) => [positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]];
@@ -352,18 +349,20 @@ export function ribbonGeometry(count, fn) {
     indices.push(a, c, b, b, c, d);
   }
   // On the inside of a turn tighter than the ribbon's offset, an edge runs backwards over itself and the
-  // quads fold (spikes and bow-ties). Count them, then pin the edge where it stops moving forward (below):
-  // the offset curve there really is a cusp. Both counts for scripts/road-folds.mjs (#146).
-  const before = foldedQuads(positions, normals, indices.slice());
-  if (before.quads && count >= 4) ratchetEdges(positions, normals, count);
-  const flipped = fixWinding(positions, normals, indices);
+  // quads fold (spikes and bow-ties): pin the edge where it stops moving forward (below). The offset curve
+  // there really is a cusp. A check that sets globalThis.__ribbonFolds = [] before the build (scripts/road-folds.mjs,
+  // #146) gets one entry per ribbon that had folds: the quads found, and those still folded after the repair.
+  const diag = count >= 4 ? globalThis.__ribbonFolds : null;
+  const before = diag ? foldedQuads(positions, normals, indices.slice()) : null;
+  const pinned = count >= 4 ? ratchetEdges(positions, normals, count) : 0;
+  fixWinding(positions, normals, indices);
   const geo = makeGeometry({ positions, normals, uvs, indices });
-  if (before.quads && count >= 4 && ribbonFolds.length < 5000) {
-    const left = foldedQuads(positions, normals, indices.slice(), true).quads;
+  if (diag && (before.quads || pinned) && diag.length < 5000) {
+    const left = foldedQuads(positions, normals, indices.slice()).quads;
     const caller = (new Error().stack ?? '').split('\n').slice(2, 5).map((l) => /at (?:new )?([\w.<>]+)/.exec(l)?.[1] ?? '?').join(' < ');
-    ribbonFolds.push({ quads: before.quads, left, rows: count, first: before.first, at: [positions[before.first * 6], positions[before.first * 6 + 1], positions[before.first * 6 + 2]], caller });
+    const row = Math.max(0, before.first);
+    diag.push({ quads: before.quads, pinned, left, rows: count, first: before.first, at: [positions[row * 6], positions[row * 6 + 1], positions[row * 6 + 2]], caller });
   }
-  void flipped;
   return geo;
 }
 
@@ -404,15 +403,17 @@ function ratchetEdges(positions, normals, count) {
     for (let c = 0; c < 3; c++) sum += ((positions[v(k + 1, 0) + c] + positions[v(k + 1, 1) + c]) - (positions[v(k, 0) + c] + positions[v(k, 1) + c])) * t[c];
   }
   const sign = sum < 0 ? -1 : 1;
+  let pinned = 0;
   for (const e of [0, 1]) {
     for (let k = 0; k < count - 1; k++) {
       const t = ts[k];
       if (!t) continue;
       const i = v(k, e), j = v(k + 1, e);
       const step = (positions[j] - positions[i]) * t[0] + (positions[j + 1] - positions[i + 1]) * t[1] + (positions[j + 2] - positions[i + 2]) * t[2];
-      if (step * sign < 0) for (let c = 0; c < 3; c++) positions[j + c] = positions[i + c];
+      if (step * sign < 0) { pinned++; for (let c = 0; c < 3; c++) positions[j + c] = positions[i + c]; }
     }
   }
+  return pinned;
 }
 
 /** Height of triangle abc at (x, z), or null where (x, z) is outside it. */

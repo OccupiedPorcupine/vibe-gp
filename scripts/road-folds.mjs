@@ -23,9 +23,10 @@ const browser = await chromium.launchPersistentContext(join('/tmp', `road-folds-
   executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: false,
   viewport: { width: 640, height: 360 }, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'],
 });
-let total = 0, fixedTotal = 0, pokedTotal = 0;
+let total = 0, fixedTotal = 0, pokedTotal = 0, unflagged = 0;
 try {
   const page = browser.pages()[0] ?? (await browser.newPage());
+  await page.addInitScript(() => { window.__ribbonFolds = []; }); // ribbonGeometry (src/geometry.js) only records when this exists
   for (const def of defs) {
     await page.goto(`${base}?track=${def.id}&ai=1&laps=1`);
     await page.waitForFunction(() => window.__game?.race, null, { timeout: 240000 });
@@ -93,6 +94,7 @@ try {
     }
     const quads = folds.reduce((a, f) => a + f.quads, 0), left = folds.reduce((a, f) => a + f.left, 0);
     total += left;
+    unflagged += folds.filter((f) => !f.quads).length; // pinned by the repair but not counted as folded (should be none)
     fixedTotal += quads;
     console.log(`${def.id.padEnd(14)} ${String(quads).padStart(4)} folded quads in ${folds.length} ribbons, ${left} still folded after the repair`);
     const by = new Map();
@@ -104,5 +106,5 @@ try {
   await browser.close();
   await server.close();
 }
-console.log(`total: ${fixedTotal} folded quads found, ${total} still folded after the repair; ${pokedTotal} verge triangles above the asphalt`);
+console.log(`total: ${fixedTotal} folded quads found, ${total} still folded after the repair; ${pokedTotal} verge triangles above the asphalt; ${unflagged} ribbons repaired that were not counted as folded`);
 if (process.env.FAIL && (total || pokedTotal)) process.exit(1);
