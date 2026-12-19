@@ -35,6 +35,17 @@ __perfReport.clear()   // start it again
 - In dev, `window.__fixedCam = { x, y, z, tx, ty, tz }` pins the camera, for screenshots or numbers from the same spot.
 - `renderer.info.memory` (`__game.renderer.info.memory` in dev) counts live geometries and textures. Compare it after a few track switches to check that nothing leaks.
 
+## Post-processing (Graphics: High)
+
+On High (not Auto, Low or the light profile) the main view goes through a post-processing pipeline (`src/post.js`): the scene is drawn into a half-float target, then TRAA (temporal anti-aliasing) and bloom run on it before it's tone mapped to the screen. The mirrors and the incident and director monitors stay plain render calls.
+
+- **TRAA** jitters the camera by a sub-pixel each frame and blends the frames, reprojected by a velocity buffer, so moving cars don't smear. It smooths what MSAA can't: the fence wire, kerb stripes, painted lines and thin distant poles. The scene pass has MSAA off.
+- **Bloom** makes what's brighter than the threshold in its brightest channel glow: lamps, start lights, LED strips, tail lights and the sun. Daylit paint and asphalt stay under it.
+- **Cost**: about 0.9 ms of GPU time per frame at 2880×1800 on an Apple M-series GPU (Spa 2.5 → 3.4 ms, Las Vegas 2.8 → 3.7 ms, main view only). TRAA is about 0.7 ms of that and bloom about 0.25 ms. The render CPU goes up by about 0.4 ms.
+- **URL switches** for comparing: `?post=0` turns the pipeline off (the same image as Auto at full resolution), `?bloom=0` leaves the glow out, and `?aa=smaa` or `?aa=msaa` swaps TRAA for SMAA or the renderer's 4× MSAA.
+
+With the pipeline on, the main view's scene pass runs nested inside the pipeline's render call. `?perf=1` still counts it as the main view, not as a shadow map.
+
 ## Static scenery
 
 Once a circuit is built, `Track` merges and freezes its scenery (`src/staticScene.js`):
