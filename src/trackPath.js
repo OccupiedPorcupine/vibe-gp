@@ -232,7 +232,7 @@ export class TrackPath {
     if (e?.length > 3) {
       const n = e.length, at = (k) => e[((k % n) + n) % n] - e[0];
       for (let i = 0; i < N; i++) {
-        const f = (this.legacyS[i] / this.legacyLength) * n, k = Math.floor(f), t = f - k; // by the legacy lap fraction: heights stay where they were
+        const f = (i / N) * n, k = Math.floor(f), t = f - k; // by true lap fraction (the data's evenly spaced metres): the legacy fraction would stretch the profile with the old uneven sampling (Spa's grade 16.8% -> 25.9%)
         // periodic Catmull-Rom through the stored heights
         const p0 = at(k - 1), p1 = at(k), p2 = at(k + 1), p3 = at(k + 2);
         this.py[i] = 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
