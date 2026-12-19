@@ -74,6 +74,7 @@ const FAR = {
   suzuka: () => import('./land/osm/suzuka-far.js'), hungaroring: () => import('./land/osm/hungaroring-far.js'),
   zandvoort: () => import('./land/osm/zandvoort-far.js'), nurburgring: () => import('./land/osm/nurburgring-far.js'),
   nordschleife: () => import('./land/osm/nordschleife-far.js'), barcelona: () => import('./land/osm/barcelona-far.js'),
+  singapore: () => import('./land/osm/singapore-far.js'),
 };
 
 export const TRACKS = [
