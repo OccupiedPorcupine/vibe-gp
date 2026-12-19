@@ -26,7 +26,7 @@ const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
 const { racingLine, AIDriver, Entry, SHORT_LOOK, PACE_A0 } = await import('../src/ai.js');
-if (process.env.PACEA0) PACE_A0.on = process.env.PACEA0 !== '0'; // the pace-aware braking plan (#176)
+if (PACE_A0 && process.env.PACEA0) PACE_A0.on = process.env.PACEA0 !== '0'; // the pace-aware braking plan (#176)
 const { AI_PACE } = await import('../src/tracks/aipace.js');
 const { PARAMS, BRAKE_FIT } = await import('../src/physics.js');
 const { TYRE } = await import('../src/tyres.js');
