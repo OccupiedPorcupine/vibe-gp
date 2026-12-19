@@ -25,6 +25,17 @@ html, body {
 .timing .row { display: flex; justify-content: space-between; gap: 18px; font-size: 15px; line-height: 1.6; }
 .timing .row.big { font-size: 22px; font-weight: 700; }
 .timing .row.best span:last-child { color: #c77dff; }
+/* sector times (src/sectors.js): F1 colours; a faded time is the last lap's, until this lap reaches the sector */
+.timing .sectors { display: flex; gap: 6px; margin: 2px 0 4px; }
+.timing .sec { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 2px 0 3px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); border-bottom: 3px solid #4a5163; }
+.timing .sec b { font-size: 10px; letter-spacing: 0.12em; color: #9aa3b5; font-weight: 700; line-height: 1.3; }
+.timing .sec i { font-style: normal; font-size: 14px; font-weight: 700; }
+.timing .sec.old i { opacity: 0.55; }
+.timing .sec.purple { border-bottom-color: #b44cff; } .timing .sec.purple i { color: #d29bff; }
+.timing .sec.green { border-bottom-color: #2fd36b; } .timing .sec.green i { color: #5be58c; }
+.timing .sec.yellow { border-bottom-color: #ffd23f; } .timing .sec.yellow i { color: #ffd23f; }
+.timing .row.small { font-size: 13px; line-height: 1.4; }
+#delta.fast { color: #5be58c; } #delta.slow { color: #ff6b5e; }
 .label { color: #9aa3b5; font-weight: 600; letter-spacing: 0.08em; }
 
 .dash { right: 16px; bottom: 16px; width: 250px; }
