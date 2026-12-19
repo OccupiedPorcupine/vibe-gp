@@ -5,6 +5,8 @@
 //
 //   node scripts/road-shots.mjs [outDir] [trackId ...]       (default outDir: ./road-shots, all tracks)
 //   CORNERS=5 STEEP=5 W=1280 H=720 node scripts/road-shots.mjs shots spa monaco
+//   SPOTS='spa:21:Eau Rouge;spa:25:Raidillon' node scripts/road-shots.mjs shots spa   (track:control point:label: the
+//   same place of the world on any branch, whatever its lap metres, instead of the generated list)
 //
 // Starts its own Vite dev server on a free port (and stops it), drives a headed Chrome with WebGPU
 // through playwright-core (PLAYWRIGHT_FROM=<dir with node_modules/playwright-core> if it isn't at the
@@ -44,7 +46,13 @@ try {
   page.on('pageerror', (e) => errors.push(e.message));
   for (const def of defs) {
     const P = new TrackPath(def);
-    const list = targets(P, { corners: +(process.env.CORNERS ?? 5), steep: +(process.env.STEEP ?? 5) });
+    const spots = (process.env.SPOTS ?? '').split(';').map((x) => x.split(':')).filter((x) => x[0] === def.id);
+    const list = process.env.SPOTS
+      ? spots.map(([, at, label]) => {
+        const [px, py] = def.points[+at], q = P.query(px, -py), pose = P.poseAt(q.s);
+        return { kind: 'spot', label, s: q.s, x: pose.x, y: pose.y, z: pose.z, yaw: pose.yaw };
+      })
+      : targets(P, { corners: +(process.env.CORNERS ?? 5), steep: +(process.env.STEEP ?? 5) });
     const dir = join(outDir, def.id);
     mkdirSync(dir, { recursive: true });
     await page.goto(`${base}?track=${def.id}&ai=1&laps=1&quality=full`);
