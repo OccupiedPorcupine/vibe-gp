@@ -294,12 +294,11 @@ const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the 
 // How far ahead of the car (m) the speed target is read: base + perSpeed * v. The pedal's lag is
 // about 0.04 s (it goes from 0 to 95% in 0.07 s), so SHORT_LOOK has the car look ahead by that: the
 // target ramp into a corner is followed where it is. LONG_LOOK (3 m + 0.08 s: 9.6 m ahead at 300 km/h)
-// had the car braking 6-10 m early all through every zone (#135, scripts/brake-check.mjs). It stays
-// for Easy, Hard and Expert (LEVELS.look; only Normal reads short). Easy stays long because its hits
-// rose with the short read (main 382, short 521, 6 tracks x 4 seeds). On Hard and Expert the plan's ramp asks for more than the car can brake (the
-// plan is 13-26% above the physics, and the ramp's deceleration goes as pace squared), so the early
-// read is the margin that keeps them off the walls: with SHORT_LOOK their lone cars arrive 20-50
-// km/h over a corner's speed.
+// had the car braking 6-10 m early all through every zone (#135, scripts/brake-check.mjs). Normal, Hard and
+// Expert read short (LEVELS.look); Easy stays long because its hits rose with the short read (main 382, short 521,
+// 6 tracks x 4 seeds; #143 c: no braking margin tried made it as clean). The long read had been the margin that
+// kept Hard and Expert off the walls (their plan's ramp asks for more than the car can brake); they now have
+// it explicitly, LEVELS.brake: the share of the plan's braking they use (Hard 0.8, Expert 0.85).
 export const SHORT_LOOK = { base: 1.5, perSpeed: 0.04 };
 export const LONG_LOOK = { base: 3, perSpeed: 0.08 };
 const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 3, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
@@ -416,12 +415,13 @@ function laneGuide(pit) {
 
 /** Computer driver for one car. */
 export class AIDriver {
-  constructor(entry, line, { pace = 0.95, reaction = 0.25, seed = 1, style = STYLES.balanced, look = LONG_LOOK } = {}) {
+  constructor(entry, line, { pace = 0.95, reaction = 0.25, seed = 1, style = STYLES.balanced, look = LONG_LOOK, margin = 1 } = {}) {
     this.entry = entry;
     this.baseStyle = style; // the style as dealt; this.style: spread by the chaos setting
     this.style = style;
     this.base = line; // the race's line; this.line: its speed profile for this driver and tyres
-    this.line = line.variant ? line.variant(style.corner, style.brake) : line;
+    this.margin = margin; // the level's braking margin: the share of the plan's braking the driver uses (LEVELS.brake)
+    this.line = line.variant ? line.variant(style.corner, style.brake * margin) : line;
     this.mistake = null; // { from, len, boost }: a braking point missed (see drive)
     this.look = look; // where the speed target is read: { base, perSpeed } (LEVELS)
     this.pace = pace; // share of the line's profile speed this driver carries
@@ -533,7 +533,7 @@ export class AIDriver {
     if (this.base.variant) {
       const g = Math.round(this.tyreGrip(car) * 50) / 50;
       const q = (x, step) => Math.round(x / step) * step;
-      this.line = this.base.variant(q(st.corner * Math.sqrt(g), 0.0025), q(st.brake * g, 0.01));
+      this.line = this.base.variant(q(st.corner * Math.sqrt(g), 0.0025), q(st.brake * g * this.margin, 0.01));
     }
     // pit stops: decided on the way to the pit entry; then the lane is driven on its own
     if (this.race && this.entry.pitStop?.box) {
@@ -1660,10 +1660,10 @@ export function raceLaps(laps, lapLength) {
  * 1.02 of it, so even Expert keeps a little margin in traffic).
  */
 export const LEVELS = {
-  easy: { top: 0.86, spread: 0.005, reaction: [0.3, 0.6], look: LONG_LOOK },
-  normal: { top: 0.885, spread: 0.005, reaction: [0.2, 0.45], look: SHORT_LOOK },
-  hard: { top: 0.95, spread: 0.004, reaction: [0.15, 0.35], look: LONG_LOOK },
-  expert: { top: 0.98, spread: 0.0025, reaction: [0.1, 0.22], look: LONG_LOOK },
+  easy: { brake: 1, top: 0.86, spread: 0.005, reaction: [0.3, 0.6], look: LONG_LOOK },
+  normal: { brake: 1, top: 0.885, spread: 0.005, reaction: [0.2, 0.45], look: SHORT_LOOK },
+  hard: { brake: 0.8, top: 0.95, spread: 0.004, reaction: [0.15, 0.35], look: SHORT_LOOK },
+  expert: { brake: 0.85, top: 0.98, spread: 0.0025, reaction: [0.1, 0.22], look: SHORT_LOOK },
 };
 
 /**
@@ -1778,6 +1778,7 @@ export class Race {
       e.driver = new AIDriver(e, this.line, {
         pace: teamPace(this.teams.indexOf(e.team), this.level),
         look: (LEVELS[this.level] ?? LEVELS.normal).look,
+        margin: (LEVELS[this.level] ?? LEVELS.normal).brake,
         reaction: r0 + (r1 - r0) * react(),
         seed: e.slot * 7919 + 13 + seed,
         style: e.style,
