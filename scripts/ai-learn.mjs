@@ -150,15 +150,21 @@ const out = { ...AI_PACE };
 for (const def of defs) {
   const t0 = performance.now();
   if (process.env.CONVERT_ONLY) { // the old profile in the new units, no learning (LEGACY=1)
-    const c = fromLegacy(new TrackPath(def), AI_PACE[def.id]);
-    out[def.id] = { brake: c.brake, seg: c.seg.map((x) => +x.toFixed(3)) };
-    console.log(`${def.id.padEnd(12)} converted: brake ${c.brake}, ${c.seg.length} segments`);
+    const P = new TrackPath(def), old = AI_PACE[def.id];
+    // each old 20 m segment keeps the samples it had: its start in true metres is the first sample whose old lap metre reaches it
+    const edges = [];
+    for (let k = 0, i = 0; k < old.seg.length; k++) {
+      while (i < P.N && P.legacyS[i] < k * AI_SEG - 1e-9) i++;
+      edges.push(+(i * P.ds).toFixed(2));
+    }
+    out[def.id] = { brake: +(old.brake * 0.7).toFixed(3), seg: old.seg, edges };
+    console.log(`${def.id.padEnd(12)} converted: brake ${out[def.id].brake}, ${edges.length} segments`);
     continue;
   }
   const r = learn(def);
-  if (r.seg) out[def.id] = { brake: r.brake, seg: r.seg };
+  if (r.seg) out[def.id] = { brake: r.brake, seg: r.seg }; // (uniform 20 m segments: no `edges`)
   console.log(`${def.id.padEnd(12)} brake ${r.brake}  plain ${r.base ? formatTime(r.base) : 'not clean'} -> learned ${r.time ? formatTime(r.time) : 'FAILED (kept old)'}  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
 }
-const body = Object.keys(out).sort().map((id) => `  ${id}: { brake: ${out[id].brake}, seg: [${out[id].seg.join(', ')}] },`).join('\n');
+const body = Object.keys(out).sort().map((id) => `  ${id}: { brake: ${out[id].brake}, seg: [${out[id].seg.join(', ')}]${out[id].edges ? `, edges: [${out[id].edges.join(', ')}]` : ''} },`).join('\n');
 const header = readFileSync(new URL('../src/tracks/aipace.js', import.meta.url), 'utf8').split('export const AI_PACE')[0];
 writeFileSync(new URL('../src/tracks/aipace.js', import.meta.url), `${header}export const AI_PACE = {\n${body}\n};\n`);

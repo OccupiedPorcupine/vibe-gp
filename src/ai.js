@@ -107,7 +107,7 @@ function extentOn(P, i, op, out = {}) {
 export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs) scales corner speeds per segment of this length
 
 /**
- * `learned`: { brake, seg: [scale per AI_SEG m] } from src/tracks/aipace.js (made by
+ * `learned`: { brake, seg: [scale per AI_SEG m], edges?: [where each segment starts, true m] } from src/tracks/aipace.js (made by
  * scripts/ai-learn.mjs; brake = the share of the physics' full-pedal deceleration the plan uses, seg in true lap metres); by default the track's own entry, or the plain estimate.
  */
 export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } = {}) {
@@ -171,8 +171,16 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
   // narrower it is. Only a track with its own widths (P.widthKnots) has any.
   const NP = 0.45; // exponent: a road 0.6 times the default width takes corners 0.79 times as fast (measured: Nordschleife)
   const narrow = P.widthKnots ? Float64Array.from(P.hwI, (h) => Math.min(1, (h / (P.width / 2)) ** NP)) : null;
-  const K = Math.ceil(P.length / AI_SEG);
-  const segOf = (i) => Math.min(K - 1, Math.floor((i * P.ds) / AI_SEG));
+  // The learned segments: AI_SEG true metres each, or where the entry has `edges` (true metres from the line
+  // where each segment starts, in order: the profile of a track converted from the old uneven sampling's
+  // lap metres, whose 20 m segments are not 20 true metres long) those.
+  const edges = learned?.edges ?? null;
+  const K = edges ? edges.length : Math.ceil(P.length / AI_SEG);
+  const segIdx = new Int32Array(N);
+  for (let i = 0, k = 0; i < N; i++) {
+    if (edges) { while (k + 1 < K && edges[k + 1] <= i * P.ds + 0.01) k++; segIdx[i] = k; } else segIdx[i] = Math.min(K - 1, Math.floor((i * P.ds) / AI_SEG));
+  }
+  const segOf = (i) => segIdx[i];
   const vlim = new Float64Array(N);
   /**
    * (Re)build the speed profile: corner speeds × scale[segment], then braking zones worked
