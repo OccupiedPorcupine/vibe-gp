@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Track } from './track.js';
+import { nearViews } from './nearViews.js'; // TEMP (#144)
 import { TRACKS } from './tracks/index.js';
 import { Car, MIRROR_LAYER, SHADOW_LAYER, PARKED, setLodScale } from './car.js';
 import { CarPhysics, FUEL } from './physics.js';
@@ -687,6 +688,7 @@ async function start() {
     setHorizon(skyline, def.id);
     crews = new PitCrews(track.path.pit);
     scene.add(track.group, crews.group);
+    nearViews(scene, track, () => car); // TEMP (#144)
     setAtmosphere(!!def.night);
     setFloodMask(track.floodMask ?? null);
     setLandMaps(track.land ?? null);

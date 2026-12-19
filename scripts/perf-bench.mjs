@@ -72,11 +72,11 @@ async function run(track, quality) {
     });
     await page.waitForTimeout(1500);
     await page.bringToFront();
-    await page.evaluate(() => { window.__perfReport.clear(); const b = window.__bench; b.frames.length = 0; b.js.length = 0; b.on = true; });
+    await page.evaluate(() => { window.__viewStats?.(true); window.__perfReport.clear(); const b = window.__bench; b.frames.length = 0; b.js.length = 0; b.on = true; });
     await page.waitForTimeout(DUR * 1000);
     const d = await page.evaluate(() => {
       const b = window.__bench; b.on = false;
-      return { frames: b.frames, js: b.js, report: [...window.__perfReport], gl: !!window.__game.renderer.backend?.isWebGLBackend, ratio: window.__game.renderer.getPixelRatio() };
+      return { frames: b.frames, js: b.js, report: [...window.__perfReport], views: window.__viewStats?.(), gl: !!window.__game.renderer.backend?.isWebGLBackend, ratio: window.__game.renderer.getPixelRatio() };
     });
     const dts = d.frames.slice(1).map((t, i) => t - d.frames[i]).filter((x) => x < 1000);
     const sorted = [...dts].sort((a, b) => a - b);
@@ -86,7 +86,7 @@ async function run(track, quality) {
     return {
       track, quality, backend: d.gl ? 'webgl' : 'webgpu', fps: d.frames.length / DUR, p50: pct(sorted, 0.5), p90: pct(sorted, 0.9), p99: pct(sorted, 0.99),
       js: mean(d.js), jsP90: pct(js, 0.9), cpu: mean(lines.map((r) => r.cpu)), gpu: gpu.length ? mean(gpu) : null,
-      step: Math.max(0, ...lines.map((r) => +(/step (\d+)/.exec(r.quality)?.[1] ?? 0))), draws: mean(lines.map((r) => r.draws)), shadow: mean(lines.map((r) => r.shadow)), tris: mean(lines.map((r) => r.tris)), ratio: d.ratio, errors: errors.slice(0, 2),
+      step: Math.max(0, ...lines.map((r) => +(/step (\d+)/.exec(r.quality)?.[1] ?? 0))), draws: mean(lines.map((r) => r.draws)), shadow: mean(lines.map((r) => r.shadow)), tris: mean(lines.map((r) => r.tris)), ratio: d.ratio, views: d.views, errors: errors.slice(0, 2),
     };
   } finally {
     await browser.close();
@@ -100,6 +100,7 @@ for (const track of tracks) {
   for (const quality of qualities) {
     const r = await run(track, quality);
     rows.push(r);
+    if (r.views) console.log('   per render (objs / k tris): ' + Object.entries(r.views).map(([k, v]) => `${k} ${v.objs.toFixed(0)} / ${(v.tris / 1e3).toFixed(0)}`).join('   '));
     console.log(`${r.track.padEnd(13)} ${r.quality.padEnd(5)} ${r.fps.toFixed(0).padStart(4)} ${f1(r.p50).padStart(5)} ${f1(r.p90).padStart(5)} ${f1(r.p99).padStart(5)} | ${f2(r.js).padStart(8)} ${f2(r.cpu).padStart(11)} ${f2(r.gpu).padStart(6)} | ${r.draws.toFixed(0).padStart(5)} (${r.shadow.toFixed(0)})  ${(r.tris / 1e6).toFixed(2)}${r.backend === 'webgl' ? '  [WebGL]' : ''}${r.step ? `  [GOVERNOR STEPPED DOWN x${r.step}: not comparable, run again]` : ''}${r.errors.length ? `  ERRORS: ${r.errors.join(' | ')}` : ''}`);
   }
 }

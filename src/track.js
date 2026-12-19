@@ -5,6 +5,7 @@ import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxGeometry, ribbonGeometry, drapedPlane, poseFrame, ribbonQuadHeight } from './geometry.js';
 import { mergeStatic, freezeStatic } from './staticScene.js';
+import { TILE_PARAM } from './nearViews.js'; // TEMP (#144)
 import {
   asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, layered,
   gravelMaterial, sausageMaterial, pavedMaterial, runoffMaterial, waterMaterial, fineGrain,
@@ -217,7 +218,7 @@ export class Track {
 
     // none of it moves: one draw per material per 1 km tile, and no per-frame matrix
     // updates (src/staticScene.js; the start lamps change material, not place)
-    this.merged = mergeStatic(g);
+    this.merged = mergeStatic(g, TILE_PARAM ? { tile: TILE_PARAM } : {}); // TEMP (#144)
     freezeStatic(g);
   }
 
