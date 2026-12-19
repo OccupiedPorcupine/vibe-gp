@@ -44,6 +44,7 @@ import { BOXES, HULL, GT_SHAPE, carBoxes, carHull, boxOverlap, boxGone } from '.
 import { roadCarLine } from './safetyCar.js';
 import { DAMAGE } from './damage.js';
 import { Flags, SC, YELLOW } from './flags.js';
+import { SectorBoard, SectorClock, sectorBounds } from './sectors.js';
 
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
@@ -1670,7 +1671,7 @@ export function teamPace(index, level = 'normal') {
  * in pace order with the player at the back (or `playerSlot`).
  */
 export class Race {
-  constructor(path, playerTeam, playerPhysics, teams, { opponents = 10, laps = 5, level = 'normal', playerSlot = null, seed = (Math.random() * 2 ** 31) | 0, chaos = CHAOS_DEFAULT } = {}) {
+  constructor(path, playerTeam, playerPhysics, teams, { opponents = 10, laps = 5, level = 'normal', playerSlot = null, playerSectors = false, seed = (Math.random() * 2 ** 31) | 0, chaos = CHAOS_DEFAULT } = {}) {
     this.path = path;
     this.laps = laps;
     this.line = racingLine(path);
@@ -1687,6 +1688,7 @@ export class Race {
     Object.assign(playerPhysics, this.fuel);
     this.time = 0;
     this.sinceGreen = 0;
+    this.board = new SectorBoard(); // sector bests of every car (purple)
     const rivals = teams.filter((t) => t.id !== playerTeam.id).slice(0, opponents);
     const n = rivals.length + 1;
     const pSlot = playerSlot ?? n - 1;
@@ -1716,6 +1718,10 @@ export class Race {
       };
       this.entries.push(e);
     }
+    // sector clocks (src/sectors.js): every AI car's. The player's is the lap timer's (main.js attaches
+    // it to this board); `playerSectors` gives the player's entry one too, for the headless checks
+    const bounds = sectorBounds(path.def?.id, path.length);
+    for (const e of this.entries) if (!e.isPlayer || playerSectors) e.sec = new SectorClock(this.board, path.length, bounds);
     this.deal(seed);
     this.finishOrder = [];
     this.flags = new Flags(this); // yellow flags (src/flags.js)
@@ -1775,6 +1781,7 @@ export class Race {
   reset() {
     this.time = 0;
     this.sinceGreen = 0;
+    this.board.reset();
     this.finishOrder = [];
     this.leaderDone = false;
     this.flags?.reset();
@@ -1786,6 +1793,7 @@ export class Race {
       }
       // grid slot sits behind the line: progress starts negative
       e.progress = this.path.gridS(e.slot); // lap metres, as the car sits (gridPose)
+      e.sec?.reset();
       e.prevS = null;
       e.stamps = [];
       e.lap = 0;
@@ -1872,6 +1880,7 @@ export class Race {
     const L = this.path.length;
     for (const e of this.entries) {
       e.track(L, this.time);
+      e.sec?.feed(e.progress, this.time);
       // how long it has stood still (pitDrive: a wreck in the pit lane's mouth)
       e.still = !holding && Math.abs(e.physics.speed) < SQUEEZE.still ? (e.still ?? 0) + dt : 0;
       const lap = Math.floor(e.progress / L) + 1; // lap 1 starts at the line

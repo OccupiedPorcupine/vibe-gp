@@ -25,6 +25,17 @@ html, body {
 .timing .row { display: flex; justify-content: space-between; gap: 18px; font-size: 15px; line-height: 1.6; }
 .timing .row.big { font-size: 22px; font-weight: 700; }
 .timing .row.best span:last-child { color: #c77dff; }
+/* sector times (src/sectors.js): F1 colours; a faded time is the last lap's, until this lap reaches the sector */
+.timing .sectors { display: flex; gap: 6px; margin: 2px 0 4px; }
+.timing .sec { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 2px 0 3px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); border-bottom: 3px solid #4a5163; }
+.timing .sec b { font-size: 10px; letter-spacing: 0.12em; color: #9aa3b5; font-weight: 700; line-height: 1.3; }
+.timing .sec i { font-style: normal; font-size: 14px; font-weight: 700; }
+.timing .sec.old i { opacity: 0.55; }
+.timing .sec.purple { border-bottom-color: #b44cff; } .timing .sec.purple i { color: #d29bff; }
+.timing .sec.green { border-bottom-color: #2fd36b; } .timing .sec.green i { color: #5be58c; }
+.timing .sec.yellow { border-bottom-color: #ffd23f; } .timing .sec.yellow i { color: #ffd23f; }
+.timing .row.small { font-size: 13px; line-height: 1.4; }
+#delta.fast { color: #5be58c; } #delta.slow { color: #ff6b5e; }
 .label { color: #9aa3b5; font-weight: 600; letter-spacing: 0.08em; }
 
 .dash { right: 16px; bottom: 16px; width: 250px; }
@@ -272,7 +283,7 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 }
 
 /* race standings (AI opponents): a timing tower down the left side */
-.standings { top: 222px; left: 16px; min-width: 210px; padding: 8px 10px; font-variant-numeric: tabular-nums; font-size: 13px; }
+.standings { top: var(--stand-top, 222px); left: 16px; min-width: 210px; padding: 8px 10px; font-variant-numeric: tabular-nums; font-size: 13px; }
 .standings[hidden] { display: none; }
 .standings .head { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: #9aa3b5; margin-bottom: 4px; }
 .standings ol { list-style: none; margin: 0; padding: 0; }
@@ -627,7 +638,7 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
   .map { top: 60px; right: max(8px, env(safe-area-inset-right)); transform: scale(0.45); transform-origin: top right; }
   #map-next { font-size: 22px; } /* the panel is shown at 0.45: ~10 px */
   .pause-btn kbd, .pause-hint { display: none; }
-  .standings { top: 150px; left: max(8px, env(safe-area-inset-left)); transform: scale(0.5); transform-origin: top left; }
+  .standings { top: var(--stand-top, 150px); left: max(8px, env(safe-area-inset-left)); transform: scale(0.5); transform-origin: top left; }
   .settings-btn { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 44px; height: 44px; }
 }
 

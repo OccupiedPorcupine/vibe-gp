@@ -479,10 +479,12 @@ async function start() {
       e.car.clearDebris();
     }
     race = null;
+    timer.attach(null);
     const opts = raceOptions();
     if (opts.opponents > 0) {
       race = new Race(track.path, car.team, physics, TEAMS, opts);
       race.key = raceKey(opts);
+      timer.attach(race.board); // the player's sectors are judged against the AI's
       race.pitStops = race.ai.filter((e) => e.pitStop.box).map((e) => ({ k: e.pitStop.box.k, pitStop: e.pitStop, car: e.physics }));
       for (const e of race.ai) {
         e.car = aiCar(e.team);
@@ -689,6 +691,7 @@ async function start() {
     rig.track = track.path;
     rig.initialised = false;
     timer.reset();
+    timer.trackId = def.id;
     startLights.reset(track.startLamps);
     timer.best = loadBest(def.id);
     hud.setTrack(track.path, def);
