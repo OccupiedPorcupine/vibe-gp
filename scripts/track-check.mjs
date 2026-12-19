@@ -109,6 +109,25 @@ console.log(`tightest radius:  ${tight.radius.toFixed(1)} m at s=${tight.s.toFix
   console.log(`grid:             11 slots, closest ${min.toFixed(1)} m apart (slots ${at})`);
   if (min < 7) problems.push(`grid slots ${at} are ${min.toFixed(1)} m apart (less than 7 m: the cars overlap on the grid)`);
 }
+// Race.reset starts each entry's progress where its car sits on the grid (the car's trackS, signed:
+// negative behind the line). They drifted apart once, by up to 17 m a slot, and that error
+// lasted the whole race: order, gaps and lap counts (#133)
+{
+  const { Race } = await import('../src/ai.js');
+  const team = TEAMS[TEAMS.length - 1];
+  const race = new Race(P, team, new CarPhysics(P, P.gridPose(0)), TEAMS, { opponents: 10, laps: 1, level: 'normal', seed: 1, chaos: 0 });
+  race.reset();
+  let worst = 0, at = 0;
+  for (const e of race.entries) {
+    const car = new CarPhysics(P, P.gridPose(e.slot));
+    car.locate(); // trackS from where the car sits
+    const signed = car.trackS > P.length / 2 ? car.trackS - P.length : car.trackS;
+    const err = Math.abs(e.progress - signed);
+    if (err > worst) { worst = err; at = e.slot; }
+  }
+  console.log(`grid progress:    ${race.entries.length} entries, progress within ${worst.toFixed(2)} m of the car's signed trackS`);
+  if (worst > 0.5) problems.push(`race progress at the start is ${worst.toFixed(1)} m off the car's trackS (slot ${at}): Race.reset and gridPose disagree`);
+}
 if (def.realLength && Math.abs(P.length - def.realLength) / def.realLength > 0.03) problems.push('lap length is more than 3% off the real length');
 if (tight.radius < (def.minRadius ?? 12)) problems.push(`a corner is tighter than ${def.minRadius ?? 12} m radius (s=${tight.s.toFixed(0)}) — likely a kink or a control point out of order`);
 
