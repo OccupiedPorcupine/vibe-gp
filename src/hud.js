@@ -61,6 +61,7 @@ export class Hud {
       current: document.getElementById('current'),
       last: document.getElementById('last'),
       best: document.getElementById('best'),
+      timing: document.querySelector('.panel.timing'),
       secs: [1, 2, 3].map((k) => document.getElementById(`sec${k}`)),
       delta: document.getElementById('delta'),
       ideal: document.getElementById('ideal'),
@@ -81,6 +82,9 @@ export class Hud {
       damageMap: document.querySelector('.damage-map'),
       damageState: document.getElementById('damage-state'),
     };
+    // the race standings sit under the timing panel, wherever its height ends (it grows with the sector rows, and is scaled on phones)
+    const root = document.documentElement;
+    new ResizeObserver(() => root.style.setProperty('--stand-top', `${Math.ceil(this.el.timing.getBoundingClientRect().bottom + 8)}px`)).observe(this.el.timing);
     this.damageParts = buildDamageCar(document.getElementById('damage-car'));
     this.onCompound = null; // set by main: (compound) => void
     this.onPick = null; // set by main: (race entry) => void, a car clicked in the timing tower

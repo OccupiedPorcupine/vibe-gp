@@ -283,7 +283,7 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 }
 
 /* race standings (AI opponents): a timing tower down the left side */
-.standings { top: 222px; left: 16px; min-width: 210px; padding: 8px 10px; font-variant-numeric: tabular-nums; font-size: 13px; }
+.standings { top: var(--stand-top, 222px); left: 16px; min-width: 210px; padding: 8px 10px; font-variant-numeric: tabular-nums; font-size: 13px; }
 .standings[hidden] { display: none; }
 .standings .head { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: #9aa3b5; margin-bottom: 4px; }
 .standings ol { list-style: none; margin: 0; padding: 0; }
@@ -638,7 +638,7 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
   .map { top: 60px; right: max(8px, env(safe-area-inset-right)); transform: scale(0.45); transform-origin: top right; }
   #map-next { font-size: 22px; } /* the panel is shown at 0.45: ~10 px */
   .pause-btn kbd, .pause-hint { display: none; }
-  .standings { top: 150px; left: max(8px, env(safe-area-inset-left)); transform: scale(0.5); transform-origin: top left; }
+  .standings { top: var(--stand-top, 150px); left: max(8px, env(safe-area-inset-left)); transform: scale(0.5); transform-origin: top left; }
   .settings-btn { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 44px; height: 44px; }
 }
 

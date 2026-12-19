@@ -15,7 +15,7 @@ export function sectorBounds(id, L) {
   return [f[0] * L, f[1] * L];
 }
 
-const JUMP = 40; // m in one step: a reset or teleport, not driving
+const JUMP_SPEED = 120; // m/s: a step covering more than this (plus 10 m) over its time is a reset or teleport, not driving
 const PROFILE = 20; // m between the samples of a lap's time profile (the running delta)
 
 export class SectorBoard {
@@ -82,7 +82,7 @@ export class SectorClock {
       if (p >= 0) this.next = Math.max(this.next, 1); // started mid-lap: the lap's own start isn't timed
       return;
     }
-    const jumped = Math.abs(p - this.p) > JUMP;
+    const jumped = Math.abs(p - this.p) > JUMP_SPEED * Math.max(0, time - this.t) + 10; // (a long frame hitch at speed isn't a jump)
     while (p >= this.edge(this.next) && this.p < this.edge(this.next)) {
       const e = this.edge(this.next);
       const t = p === this.p ? time : this.t + ((time - this.t) * (e - this.p)) / (p - this.p);
