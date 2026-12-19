@@ -640,9 +640,13 @@ export class Track {
         const p = (lat, dy) => {
           const x = pit.px[j] + lx * lat, z = pit.pz[j] + lz * lat;
           let y = h + dy;
-          const q = P.query(x, z, pit.mainI[j], 30);
-          const reach = q.lateral > 0 ? P.wallL[q.i] + P.tyreL[q.i] : P.wallR[q.i] + P.tyreR[q.i];
-          if (Math.abs(q.lateral) <= reach + VERGE) y = Math.min(y, P.roadMeshY(q.s, q.lateral) - UNDER); // the road as drawn: roadY's flat-beyond-the-banking differs from it by cm
+          // the track beside the lane, then the nearest of the whole lap: the grass behind the garage block can
+          // reach another section of the circuit (Zandvoort's, 25 m behind the pit straight at s 807-835, #141)
+          for (const q of [P.query(x, z, pit.mainI[j], 30), lat * pit.outer > 12 ? P.query(x, z) : null]) {
+            if (!q) continue;
+            const reach = q.lateral > 0 ? P.wallL[q.i] + P.tyreL[q.i] : P.wallR[q.i] + P.tyreR[q.i];
+            if (Math.abs(q.lateral) <= reach + VERGE) y = Math.min(y, P.roadMeshY(q.s, q.lateral) - UNDER); // the road as drawn: roadY's flat-beyond-the-banking differs from it by cm
+          }
           return [x, y, z];
         };
         return { n: slopeNormal(pit.grade[j], pit.tx[j], pit.tz[j]), t: [pit.tx[j], pit.tz[j]], s: j * pit.ds, p };

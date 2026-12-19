@@ -24,9 +24,8 @@ const browser = await chromium.launchPersistentContext(join('/tmp', `road-folds-
   viewport: { width: 640, height: 360 }, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'],
 });
 let total = 0, fixedTotal = 0, pokedTotal = 0, unflagged = 0;
-// Verge triangles allowed above the asphalt (1-50 cm), per track. Zandvoort: the garage block standing on the
-// track at s 807 (#141) leaves 59 small ones around the pit lane's verges; Monaco (s 1423) and Spa (7 at s 256-260, by La Source): slivers up to 2 cm.
-const POKE_BUDGET = { zandvoort: 60, monaco: 2, spa: 7 };
+// Verge triangles allowed above the asphalt (1-50 cm), per track. Monaco (s 1423) and Spa (7 at s 256-260, by La Source): slivers up to 2 cm.
+const POKE_BUDGET = { monaco: 2, spa: 7 };
 const overBudget = [];
 try {
   const page = browser.pages()[0] ?? (await browser.newPage());
