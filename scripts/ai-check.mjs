@@ -4,6 +4,10 @@
 //   NORESETS=1 node scripts/ai-check.mjs ...   (no-resets mode: stuck cars recover or retire)
 //   CHAOS=0..1 node scripts/ai-check.mjs ...    (the AI chaos setting; default 0.4)
 //   SC=0 node scripts/ai-check.mjs ...          (no safety car)
+//   JSON=1 node scripts/ai-check.mjs ...        also prints one 'RESULT {...}' line with every metric (scripts/ai-compare.mjs reads it)
+//
+// Also prints the racecraft counters (scripts/race-metrics.mjs: passes by class, failed attempts, defend moves, time
+// stuck behind a slower car, cars stopped dead) and a digest of the race, equal for equal runs of one SEED.
 //
 // Prints each car's best lap, finishing order, wall contact (touch: frames touching a wall;
 // wall: frames with wallHit over 0.05, which holds from a hit while the car stays touching;
@@ -20,6 +24,8 @@ const { CarPhysics } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
 const { Race, AIDriver, teamPace, CONTACTS, LEVELS } = await import('../src/ai.js');
 const { formatTime } = await import('../src/race.js');
+const { RaceMetrics } = await import('./race-metrics.mjs');
+const { createHash } = await import('node:crypto');
 
 const id = process.argv[2] || 'suzuka';
 const laps = +(process.argv[3] || 3);
@@ -60,6 +66,7 @@ race.onPit = (e) => stints.get(e).push(`${e.physics.compound.letter}@${(e.progre
 console.log(def.tyreLaps ? `tyre life from the track: ${Object.entries(def.tyreLaps).map(([c, n]) => `${c} ${n}`).join(', ')} laps to the cliff`
   : `tyre wear x${race.wearScale.toFixed(2)} for the race distance`);
 const dt = 1 / 120;
+const metrics = new RaceMetrics(race, CONTACTS);
 let hold = 3.6;
 const tyreDamage = { punctures: 0, wheels: 0 };
 const tSim = performance.now();
@@ -80,6 +87,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   player.step(holding ? { ...ctl, hold: true } : ctl, dt);
   race.stepAI(holding, dt, { resets: !process.env.NORESETS, safetyCar: process.env.SC !== '0' });
   frames++;
+  metrics.step(dt, holding);
   for (const e of race.entries) {
     const s = stats.get(e);
     if (e.physics.wallHit > 0.05) s.wall++;
@@ -129,6 +137,14 @@ for (const s of stats.values()) if (s.pinRun > 1) s.pinnedTime += s.pinRun;
 console.log(`tyre damage: ${tyreDamage.punctures} punctures, ${tyreDamage.wheels} wheels lost`);
 console.log(`car-to-car contacts: ${CONTACTS.touches} (hard, > 5 m/s: ${CONTACTS.hard}), launches: ${CONTACTS.launches}`);
 if (CONTACTS.parts.size) console.log(`  by parts: ${[...CONTACTS.parts].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);
+const rm = metrics.summary();
+{
+  const c = rm.passes;
+  console.log(`passes: ${rm.real} real (clean ${c.clean}, with contact ${c.contact}); not counted as racing: ${c.gift} gifts, ${c.lapped} on lapped cars, ${c.start} in the first 15 s`);
+  console.log(`  where (real passes): ${rm.where.brake} braking zones, ${rm.where.corner} corners, ${rm.where.straight} straights; most at ${rm.top.join(', ') || '--'}`);
+  console.log(`failed attempts: ${rm.failed.clean + rm.failed.contact} (${rm.failed.contact} with contact); defend moves: ${rm.defends.moves} (${rm.defends.braking} in a braking zone); stuck behind a slower car: ${rm.stuckBehindPerCarLap.toFixed(1)} s per car-lap`);
+  console.log(`stopped dead (under 5 km/h for over 1 s, on the track): ${rm.stopped.runs} times, ${rm.stopped.time.toFixed(1)} s (${rm.stopped.touching.toFixed(1)} s touching a wall)`);
+}
 {
   const f = race.flags.stats;
   console.log(`flags: ${f.yellows} yellows, ${f.safetyCars} safety cars; under yellow or the safety car ${f.overtakes} overtakes, ${f.speeding} speeding warnings, ${f.penalties} penalties`);
@@ -150,4 +166,22 @@ console.log(`simulated ${(race.time).toFixed(0)} s in ${(ms / 1000).toFixed(1)} 
 for (const e of race.order) {
   const s = stats.get(e);
   console.log(`P${String(e.position).padEnd(3)} ${e.team.name.padEnd(13)} grid ${String(e.slot + 1).padStart(2)}  ${e.finished ? formatTime(race.raceTime(e)) : e.retired ? 'RETIRED  ' : 'DNF      '}  best ${s.best < Infinity ? formatTime(s.best) : '--'}  pace ${e.driver.pace.toFixed(3)} ${(e.style?.name ?? '').padEnd(10)} ${stints.get(e).join('-').padEnd(16)} wear ${Math.round(Math.max(...e.physics.wheels.map((w) => w.wear)) * 100)}%  touch ${String(s.touch).padStart(4)}  wall ${String(s.wall).padStart(4)}  pinned ${s.pinned}  off ${(s.off * dt).toFixed(1).padStart(5)} s  respawns ${s.respawn}${e.penalty ? `  PENALTY ${e.penalty} s` : ''}  mistakes ${e.driver?.mistakes ?? 0}${e.driver?.missedBox ? `  MISSED BOX ${e.driver.missedBox}` : ''}`);
+}
+
+{
+  const entries = race.order.map((e) => { const st = stats.get(e); return [e.slot, e.position, Math.round(race.raceTime(e) * 1000), st.touch, st.wall, st.respawn].join(','); });
+  const digest = createHash('sha1').update(entries.join(';') + `|${CONTACTS.touches},${CONTACTS.hard},${CONTACTS.launches}|${JSON.stringify(rm.passes)},${rm.failed.clean},${rm.failed.contact},${rm.defends.moves}`).digest('hex').slice(0, 12);
+  console.log(`digest: ${digest}`);
+  if (process.env.JSON) {
+    const all = [...stats.values()], sum = (k) => all.reduce((a, x) => a + x[k], 0);
+    const best = Math.min(...all.map((x) => x.best));
+    console.log('RESULT ' + JSON.stringify({
+      track: id, laps, opponents, level, seed: +(process.env.SEED ?? 1), chaos: +(process.env.CHAOS ?? 0.4), digest,
+      time: +race.time.toFixed(1), finished: race.entries.filter((e) => e.finished).length, retired: race.entries.filter((e) => e.retired).length,
+      wallTouch: sum('touch'), wallHit: sum('wall'), pinned: sum('pinned'), pinnedTime: +sum('pinnedTime').toFixed(1), respawns: sum('respawn'), offTime: +(sum('off') * dt).toFixed(1),
+      touches: CONTACTS.touches, hard: CONTACTS.hard, launches: CONTACTS.launches, punctures: tyreDamage.punctures, wheels: tyreDamage.wheels,
+      stops: pits.stops, pitWall: pits.wall, best: best < Infinity ? +best.toFixed(3) : null, yellows: race.flags.stats.yellows, safetyCars: race.flags.stats.safetyCars,
+      passes: rm.passes, real: rm.real, where: rm.where, failed: rm.failed, defends: rm.defends, stuckBehind: +rm.stuckBehindPerCarLap.toFixed(2), stopped: rm.stopped,
+    }));
+  }
 }
