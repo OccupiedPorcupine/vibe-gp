@@ -235,12 +235,12 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
      * The same line with its own speed profile for a driving style: corner speeds × corner,
      * braking × brake (a late braker's > 1). Shared by every driver with the same numbers.
      */
-    variant(corner = 1, brake = 1, a0k = 1) {
-      const key = `${corner}|${brake}|${a0k}`;
+    variant(corner = 1, brake = 1, a0k = 1, cap = Infinity) {
+      const key = `${corner}|${brake}|${a0k}|${cap}`;
       if (!variants.has(key)) {
         if (variants.size > 300) variants.clear(); // the chaos slider makes many; rebuilt as needed
         const arr = new Float64Array(N);
-        profile(current.scale, current.brake * brake, arr, corner, a0k);
+        profile(current.scale, Math.min(current.brake, cap) * brake, arr, corner, a0k);
         variants.set(key, { ...line, vlim: arr, vAt: (s) => vAtIn(arr, s) });
       }
       return variants.get(key);
@@ -305,7 +305,8 @@ const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the 
  * stays matched but the constant grip term BRAKE_FIT.a0 is cut by 1 - pace^2 (22% at 0.885).
  * `a0k` = 1 / pace^2 puts that back: the plan then asks for what the physics gives at the car's real speed.
  */
-export const PACE_A0 = { on: false };
+export const PACE_A0 = { on: false, cap: 0.95 }; // cap: most of the physics' braking the plan may use (level margin x learned share), the shares having been fitted while the grip term was cut
+const shareCap = (margin) => (PACE_A0.on ? PACE_A0.cap / margin : Infinity);
 const a0Scale = (pace) => (PACE_A0.on ? 1 / (Math.round(pace * 50) / 50) ** 2 : 1); // pace in 2% steps: fewer profile variants
 export const SHORT_LOOK = { base: 1.5, perSpeed: 0.04 };
 export const LONG_LOOK = { base: 3, perSpeed: 0.08 };
@@ -430,7 +431,7 @@ export class AIDriver {
     this.base = line; // the race's line; this.line: its speed profile for this driver and tyres
     this.margin = margin; // the level's braking margin: the share of the plan's braking the driver uses (LEVELS.brake)
     this.a0k = a0Scale(pace); // see PACE_A0
-    this.line = line.variant ? line.variant(style.corner, style.brake * margin, this.a0k) : line;
+    this.line = line.variant ? line.variant(style.corner, style.brake * margin, this.a0k, shareCap(margin)) : line;
     this.mistake = null; // { from, len, boost }: a braking point missed (see drive)
     this.look = look; // where the speed target is read: { base, perSpeed } (LEVELS)
     this.pace = pace; // share of the line's profile speed this driver carries
@@ -542,7 +543,7 @@ export class AIDriver {
     if (this.base.variant) {
       const g = Math.round(this.tyreGrip(car) * 50) / 50;
       const q = (x, step) => Math.round(x / step) * step;
-      this.line = this.base.variant(q(st.corner * Math.sqrt(g), 0.0025), q(st.brake * g * this.margin, 0.01), this.a0k);
+      this.line = this.base.variant(q(st.corner * Math.sqrt(g), 0.0025), q(st.brake * g * this.margin, 0.01), this.a0k, shareCap(this.margin));
     }
     // pit stops: decided on the way to the pit entry; then the lane is driven on its own
     if (this.race && this.entry.pitStop?.box) {
