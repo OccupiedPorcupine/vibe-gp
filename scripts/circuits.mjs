@@ -363,6 +363,28 @@ export const CIRCUITS = {
     scenery: { trees: 0.45, conifer: 0.15 },
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1 },
   },
+  sepang: {
+    name: 'Sepang International Circuit', country: 'Malaysia', realLength: 5543, dir: 'cw',
+    center: [2.7608, 101.738],
+    // the named raceway ways' mid-points (the numbered ones are only "3", "10"...)
+    corners: [
+      ['Pangkor Laut Chicane', 2.7608921, 101.7330728], ['Turn 3', 2.7626831, 101.7335949],
+      ['Langkawi Curve', 2.7650567, 101.7374738], ['Genting Curve', 2.7626351, 101.7397108],
+      ['KLIA Curve', 2.7602463, 101.7427634], ['Berjaya Tioman Corner', 2.7591658, 101.7383993],
+      ['Turn 10', 2.757882, 101.7388321], ['Kenyir Lake Corner', 2.756681, 101.738614],
+      ['Turn 12', 2.7582791, 101.7362074], ['Turn 13', 2.7582208, 101.7347442],
+      ['Sunway Lagoon Corner', 2.7587841, 101.7336979], ['Turn 15', 2.7606442, 101.7413873],
+    ],
+    about: `Sepang International Circuit, Kuala Lumpur: the Grand Prix layout in tropical lowland,
+      driven clockwise. The wide T1-T2 hairpin complex at the end of the main straight, the
+      Langkawi and Genting curves, the long back straight into the T15 hairpin, and the
+      two-sided main grandstand. (Last on the calendar in 2017.)`,
+    kerbNote: 'red/white kerbs',
+    kerb: [RED, WHITE],
+    scenery: { trees: 0.3, conifer: 0, palms: true },
+    // F1: Sepang is flat-ish; sources put the lap's range under 10 m
+    elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 100, tol: 1, maxRange: 10 },
+  },
   nurburgring: {
     name: 'Nürburgring', country: 'Germany', realLength: 5148, dir: 'cw',
     // radius 2000 m takes in the start of the Nordschleife too, but its 20.8 km loops are far
