@@ -157,3 +157,79 @@ export function freezeStatic(root) {
     o.matrixWorldAutoUpdate = false;
   });
 }
+
+/**
+ * Pre-recorded draw lists (WebGPU render bundles): the frozen scenery goes into one BundleGroup per
+ * 1 km tile. three.js records a bundle's draw commands once per view (the main camera, the
+ * shadow map, each mirror) and replays them, skipping the per-object work of preparing and
+ * encoding every draw that costs about 10 us a call on the CPU.
+ *
+ * A bundle holds whatever was in view of the camera the first time it was recorded, so the
+ * objects in it are never frustum culled (a bundle isn't re-recorded as the camera moves); the
+ * tiles are culled instead, each render call, by `cull(camera)`: wire it to scene.onBeforeRender
+ * (three calls it for every render, the shadow map's and the mirrors' included). A bundle is
+ * recorded when its tile first comes into view of a camera, so a track warms them up behind the
+ * loading screen (`cull(null)` shows every tile for one render).
+ * Anything that changes what is recorded (the atmosphere's light, fog and environment, a quality
+ * step that swaps materials) must call `invalidate()`. Without bundle support (the WebGL2
+ * backend) the groups are plain groups, and the objects keep their own frustum culling.
+ *
+ * Meshes marked `userData.dynamic`, and anything that isn't a mesh, stay outside the bundles.
+ */
+export function bundleStatic(root, { supported = true, tile = TILE } = {}) {
+  const tiles = new Map();
+  const box = new THREE.Box3(), centre = new THREE.Vector3(), inst = new THREE.Box3();
+  const meshes = [];
+  root.traverse((o) => {
+    if (o.isMesh && !o.userData.dynamic && !o.isSkinnedMesh && shown(o, root)) meshes.push(o);
+  });
+  for (const o of meshes) {
+    if (o.isInstancedMesh) {
+      if (!o.boundingBox) o.computeBoundingBox();
+      box.copy(o.boundingBox).applyMatrix4(o.matrixWorld);
+    } else {
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      box.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld);
+    }
+    box.getCenter(centre);
+    const key = `${Math.floor(centre.x / tile + 0.5)},${Math.floor(centre.z / tile + 0.5)}`;
+    let t = tiles.get(key);
+    if (!t) tiles.set(key, (t = { group: supported ? new THREE.BundleGroup() : new THREE.Group(), box: new THREE.Box3(), list: [] }));
+    t.list.push(o);
+    t.box.union(box);
+  }
+  for (const t of tiles.values()) {
+    root.add(t.group);
+    t.group.matrixAutoUpdate = false;
+    t.group.matrixWorldAutoUpdate = false;
+    t.group.updateMatrix();
+    t.group.updateMatrixWorld(true);
+    for (const o of t.list) {
+      // Re-parent without touching the matrices: the world matrix is already final (frozen), so it keeps its place.
+      const world = o.matrixWorld.clone();
+      o.removeFromParent();
+      t.group.add(o);
+      o.matrixWorld.copy(world);
+      if (supported) o.frustumCulled = false;
+      o.matrixAutoUpdate = false;
+      o.matrixWorldAutoUpdate = false;
+    }
+  }
+  const frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
+  const list = [...tiles.values()];
+  return {
+    tiles: list.length,
+    meshes: meshes.length,
+    supported,
+    /** Show the tiles `camera` can see (all of them for null). */
+    cull(camera) {
+      if (!supported) return;
+      if (camera) frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      for (const t of list) t.group.visible = !camera || frustum.intersectsBox(t.box);
+    },
+    /** Record every bundle again (what's in them is drawn differently now). */
+    invalidate() {
+      for (const t of list) t.group.needsUpdate = true;
+    },
+  };
+}

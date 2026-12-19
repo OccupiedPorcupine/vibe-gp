@@ -116,6 +116,8 @@ async function start() {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   document.getElementById('app').appendChild(renderer.domElement);
   await renderer.init();
+  // render bundles for the static scenery (WebGPU only; ?bundles=0 for the plain draw path, to compare)
+  Track.bundleSupport = renderer.backend.beginBundle !== undefined && urlRender.get('bundles') === '1' // opt-in until the main view is fixed (see issue #144);
 
   // ?perf=1: frame / render-call / draw-call overlay and window.__perfReport (src/perf.js)
   // (the governor is declared below; this only runs once frames are drawn)
@@ -239,6 +241,7 @@ async function start() {
 
   function setAtmosphere(night) {
     const a = night ? ATMOSPHERE.night : ATMOSPHERE.day;
+    track?.bundles?.invalidate(); // lights, fog and environment change: the bundles are recorded again
     scene.backgroundNode = a.sky;
     scene.environment = a.env;
     scene.environmentIntensity = a.envIntensity;
@@ -676,6 +679,7 @@ async function start() {
       document.getElementById('menu').classList.remove('showroom');
     }
     track = built;
+    scene.onBeforeRender = (r, s, cam) => track?.bundles?.cull(cam); // the tiles each view can see (staticScene.js)
     setHorizon(skyline, def.id);
     crews = new PitCrews(track.path.pit);
     scene.add(track.group, crews.group);

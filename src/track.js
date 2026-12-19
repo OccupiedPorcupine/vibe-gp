@@ -4,7 +4,7 @@
 import * as THREE from 'three/webgpu';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxGeometry, ribbonGeometry, drapedPlane, poseFrame, ribbonQuadHeight } from './geometry.js';
-import { mergeStatic, freezeStatic } from './staticScene.js';
+import { mergeStatic, freezeStatic, bundleStatic } from './staticScene.js';
 import {
   asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, layered,
   gravelMaterial, sausageMaterial, pavedMaterial, runoffMaterial, waterMaterial, fineGrain,
@@ -73,6 +73,9 @@ export class Track {
    * Build a circuit without freezing the page: between steps it waits for the browser to
    * paint, and reports onProgress(fraction 0..1, what it is doing).
    */
+  /** Render bundles for the static scenery: set by main.js once the renderer is up (the WebGPU backend has them). */
+  static bundleSupport = false;
+
   static async create(def, onProgress = () => {}) {
     onProgress(0, 'Loading map data');
     // the circuit's surroundings and (street circuits) its city, fetched together
@@ -219,6 +222,8 @@ export class Track {
     // updates (src/staticScene.js; the start lamps change material, not place)
     this.merged = mergeStatic(g);
     freezeStatic(g);
+    // ...and on WebGPU, recorded once per tile and view and replayed (bundleStatic)
+    this.bundles = bundleStatic(g, { supported: Track.bundleSupport });
   }
 
   /**
