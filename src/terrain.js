@@ -582,7 +582,7 @@ function facadeMaterial() {
   const cell = vec3(floor(along.div(3.1)), floor(p.y.div(3.4)), floor(p.x.sub(p.z).div(9.7))).mul(0.731);
   const on = sstep(0.12, 0.2, mx_noise_float(cell));
   const tint = mix(color(0xffc98a), color(0xd8e6ff), sstep(-0.2, 0.2, mx_noise_float(cell.mul(1.9).add(5.3))));
-  m.emissiveNode = tint.mul(glass.mul(on).mul(nightU).mul(1.6));
+  m.emissiveNode = tint.mul(glass.mul(on).mul(nightU).mul(1.15));
   return m;
 }
 

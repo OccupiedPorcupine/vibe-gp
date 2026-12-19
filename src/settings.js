@@ -9,6 +9,7 @@ const DEFAULTS = {
   music: true, musicVol: 100, sound: true, sfxVol: 100,
   ai: true, aiLevel: 'normal', laps: 5, noResets: false, chaos: 40, safetyCar: true,
   graphics: 'auto',
+  glow: 100, // night glow strength (%): scales bloom and light-source halos
   map: 'zoomed', // the minimap: 'full' (the whole track north-up) | 'zoomed' | 'tilted' (satnav-style)
   boxes: false, // the collision boxes overlay (debug; also key O)
 };
@@ -38,6 +39,7 @@ const ROWS = [
   { tab: 'audio', group: 'Sound effects', id: 'sound', name: 'Play sound effects', desc: 'Engine, tyres, wind, crashes and start lights' },
   { tab: 'audio', id: 'sfxVol', name: 'Volume', aria: 'Sound effects volume', range: [0, 100, 5], unit: '%', needs: 'sound' },
   { tab: 'display', group: 'Graphics', id: 'graphics', name: 'Quality', desc: 'Auto lowers the resolution when the frame rate drops. Low suits slower computers. Reloads the game', choices: ['auto', 'high', 'low'] },
+  { tab: 'display', id: 'glow', name: 'Glow', desc: 'Strength of the glow around lamps, LED strips, windows and car lights', range: [0, 200, 5], unit: '%' },
   { tab: 'display', group: 'HUD', id: 'map', name: 'Map', desc: 'The whole track north-up, or zoomed in and turning with your car like a satnav, flat or tilted (key N)', choices: ['full', 'zoomed', 'tilted'] },
   { tab: 'display', group: 'Debug', id: 'boxes', name: 'Collision boxes', desc: 'Every car\'s collision boxes, red where they touch another car (key O)', session: true },
 ];

@@ -29,8 +29,9 @@ import { starSize } from './materials.js';
 
 const params = new URLSearchParams(location.search);
 
-// strength: how much glow is added; radius: 0 tight .. 1 wide; threshold: linear luminance
-const BLOOM = { strength: 0.5, radius: 0.4, threshold: 1.1 };
+// strength: how much glow is added; radius: 0 tight .. 1 wide; threshold: linear peak channel.
+// Threshold sits above floodlit white lines, grid boxes and kerbs so only light sources bloom.
+const BLOOM = { strength: 0.25, radius: 0.3, threshold: 1.45 };
 
 /** BloomNode's high pass, on the brightest channel instead of luminance (see above). */
 const brightestChannelHighPass = Fn(({ input, threshold, smoothWidth }) => {
@@ -66,7 +67,7 @@ class Post {
     if (params.get('bloom') !== '0') {
       this.bloom = bloom(image, BLOOM.strength, BLOOM.radius, BLOOM.threshold);
       this.bloom.highPassFn = brightestChannelHighPass;
-      this.bloom.smoothWidth.value = 0.2;
+      this.bloom.smoothWidth.value = 0.25;
       image = image.add(this.bloom);
     }
     if (aa === 'smaa') {
@@ -75,6 +76,11 @@ class Post {
       image = smaa(renderOutput(image));
     }
     this.pipeline.outputNode = image;
+  }
+
+  /** Scale bloom strength (Settings > Display > Glow: 1 = default, 0 = off). */
+  setGlow(k = 1) {
+    if (this.bloom) this.bloom.strength.value = BLOOM.strength * Math.max(0, Number.isFinite(k) ? k : 1);
   }
 
   /** Draw the main view (in place of renderer.render(scene, camera)). */

@@ -12,7 +12,7 @@ import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
 import { setHorizon } from './horizon.js';
 import { skyNode, nightSkyNode, hazeNode, haze, setLayerOffsets } from './materials.js';
-import { setFloodMask, nightU, FloodlightPool } from './night.js';
+import { setFloodMask, nightU, setGlow, FloodlightPool } from './night.js';
 import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR } from './land.js';
 import { LoadingBar, nextFrame } from './loading.js';
 import { CARDS } from './tracks/cards.js';
@@ -159,8 +159,9 @@ async function start() {
       envIntensity: 1.0,
       // dark haze: the unlit land beyond the floodlights melts into the night
       haze: 0.0006,
-      key: { dir: FLOOD_DIR, color: 0xf4f6ff, intensity: 1.8 },
-      exposure: 1.05,
+      // keep the overhead key restrained so white lines/kerbs don't bloom; the point-light pool supplies the pools & reflections
+      key: { dir: FLOOD_DIR, color: 0xf4f6ff, intensity: 1.1 },
+      exposure: 1.0,
     },
   };
   pmrem.dispose();
@@ -402,6 +403,12 @@ async function start() {
   hud.onWing = toggleWing;
   // driver aids, collision damage and sound: toggled in the settings panel (gear, top right)
   const settings = new Settings();
+  const applyGlow = () => {
+    const k = settings.get('glow') / 100;
+    setGlow(k);
+    post?.setGlow(k);
+  };
+  applyGlow();
   hud.setMapMode(settings.get('map'));
   const sound = new Sound();
   sound.setMusic(settings.get('music'));
@@ -419,8 +426,9 @@ async function start() {
     physics.abs = settings.get('abs');
     physics.damageOn = settings.get('damage');
   };
-  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', graphics: 'GRAPHICS', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
+  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', graphics: 'GRAPHICS', glow: 'GLOW', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
   settings.onChange = (id, on) => {
+    if (id === 'glow') applyGlow();
     if (id === 'map') hud.setMapMode(on);
     if (id === 'music') sound.setMusic(on);
     if (id === 'sound') sound.setSfx(on);
@@ -443,7 +451,7 @@ async function start() {
     if (id === 'chaos') race?.setChaos(raceOptions().chaos); // live, mid-race too
     // the graphics profile is read as the game starts (the scenery is built for it)
     if (id === 'graphics') setTimeout(() => location.reload(), 400);
-    const value = on === true ? 'ON' : on === false ? 'OFF' : id.endsWith('Vol') ? `${on}%` : String(on).toUpperCase();
+    const value = on === true ? 'ON' : on === false ? 'OFF' : id.endsWith('Vol') || id === 'glow' ? `${on}%` : String(on).toUpperCase();
     timer.flash = { text: `${SETTING_NAMES[id]} ${value}`, until: timer.time + 1.5 };
   };
 

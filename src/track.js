@@ -14,7 +14,7 @@ import { buildBarriers, slopeNormal } from './barriers.js';
 import { buildGrandstands } from './grandstands.js';
 import { color, float, uv, mix, step, abs, fract, positionWorld, mx_noise_float, mx_fractal_noise_float } from 'three/tsl';
 import { TrackPath, KERB_WIDTH, PIT, SAUSAGE, angleDiff } from './trackPath.js';
-import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips, nightU, floodLit } from './night.js';
+import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips } from './night.js';
 import { buildCityscape, buildCityWalls, buildTunnels } from './cityscape.js';
 import { LandMap, buildWater } from './land.js';
 import { nextFrame } from './loading.js';
@@ -22,10 +22,10 @@ import { TerrainField, terrainGeometry, buildTrees, buildStandIns, buildCity, TE
 
 // Night look for scenery.illuminated circuits: towers every `spacing` m, the dark beyond
 // the floodlights only `floor` deep and reached over `falloff` m, stronger point lights,
-// and purple/blue LED strips and plaza glow.
+// and purple/blue LED strips along the wall tops.
 const ILLUMINATED = {
   spacing: 34, floor: 0.12, falloff: 240, strength: 900,
-  led: [0x9b3cff, 0x3c64ff], glow: [0x8a2cff, 0x2f5bff],
+  led: [0x9b3cff, 0x3c64ff],
 };
 
 // Heights of the flat layers: the asphalt over the road's own height (roadY), the pit lane
@@ -114,7 +114,7 @@ export class Track {
     // (scenery.paved: no sand or grass anywhere, painted asphalt run-off and paved ground)
     const sc = this.def.scenery ?? {};
     const grass = sc.paved
-      ? pavedMaterial({ paint: sc.paint, glow: sc.illuminated ? ILLUMINATED.glow : null }, nightU, floodLit)
+      ? pavedMaterial({ paint: sc.paint })
       : grassMaterial(sc.desert ? 'desert' : sc.dunes ? 'dunes' : sc.cityGround ?? sc.city ? 'city' : 'grass');
     this.field = new TerrainField(P);
     yield [0.18, 'Mapping the land around it'];
