@@ -391,7 +391,7 @@ function cityFacadeMaterial() {
   const cell = vec3(floor(u), level, seed.mul(173.0)).mul(0.731);
   const on = smoothstep(0.1, 0.18, mx_noise_float(cell));
   const tint = mix(color(0xffc98a), color(0xdce8ff), smoothstep(-0.2, 0.2, mx_noise_float(cell.mul(1.9).add(5.3))));
-  m.emissiveNode = tint.mul(win.mul(on).mul(nightU).mul(1.5));
+  m.emissiveNode = tint.mul(win.mul(on).mul(nightU).mul(1.15));
   return m;
 }
 
