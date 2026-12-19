@@ -832,3 +832,68 @@ Before any fix, main d687e6a, made by `node scripts/road-shots.mjs`. Per track: 
 
 ![nordschleife steep 13.2%](before/nordschleife/steep-5-s16727.jpg)
 
+
+# Pit lane merges: before and after (#146 step 2)
+
+Before = main d687e6a (`before/`), after = the draped lane (`after-pit/`).
+
+### spa pit-entry-1-s6548
+
+| before | after |
+|---|---|
+| ![](before/spa/pit-entry-1-s6548.jpg) | ![](after-pit/spa/pit-entry-1-s6548.jpg) |
+
+### spa pit-exit-1-s352
+
+| before | after |
+|---|---|
+| ![](before/spa/pit-exit-1-s352.jpg) | ![](after-pit/spa/pit-exit-1-s352.jpg) |
+
+### hungaroring pit-entry-1-s3780
+
+| before | after |
+|---|---|
+| ![](before/hungaroring/pit-entry-1-s3780.jpg) | ![](after-pit/hungaroring/pit-entry-1-s3780.jpg) |
+
+### hungaroring pit-exit-1-s534
+
+| before | after |
+|---|---|
+| ![](before/hungaroring/pit-exit-1-s534.jpg) | ![](after-pit/hungaroring/pit-exit-1-s534.jpg) |
+
+### monaco pit-entry-1-s2937
+
+| before | after |
+|---|---|
+| ![](before/monaco/pit-entry-1-s2937.jpg) | ![](after-pit/monaco/pit-entry-1-s2937.jpg) |
+
+### monaco pit-exit-1-s26
+
+| before | after |
+|---|---|
+| ![](before/monaco/pit-exit-1-s26.jpg) | ![](after-pit/monaco/pit-exit-1-s26.jpg) |
+
+### suzuka pit-entry-1-s5340
+
+| before | after |
+|---|---|
+| ![](before/suzuka/pit-entry-1-s5340.jpg) | ![](after-pit/suzuka/pit-entry-1-s5340.jpg) |
+
+### suzuka pit-exit-1-s436
+
+| before | after |
+|---|---|
+| ![](before/suzuka/pit-exit-1-s436.jpg) | ![](after-pit/suzuka/pit-exit-1-s436.jpg) |
+
+### barcelona pit-entry-1-s4213
+
+| before | after |
+|---|---|
+| ![](before/barcelona/pit-entry-1-s4213.jpg) | ![](after-pit/barcelona/pit-entry-1-s4213.jpg) |
+
+### barcelona pit-exit-1-s620
+
+| before | after |
+|---|---|
+| ![](before/barcelona/pit-exit-1-s620.jpg) | ![](after-pit/barcelona/pit-exit-1-s620.jpg) |
+
