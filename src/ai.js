@@ -35,7 +35,7 @@
 //   rejoins. A badly damaged front wing or a puncture brings it in too.
 // - Race: the whole field (player + AI): grid, progress along the lap, positions, laps and
 //   the chequered flag.
-import { CarPhysics, PARAMS, raceFuel } from './physics.js';
+import { CarPhysics, PARAMS, BRAKE_FIT, raceFuel } from './physics.js';
 import { TYRE, COMPOUNDS, COMPOUND_LIST, tempGrip, wearGrip } from './tyres.js';
 import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
 import { PitStop } from './pitStop.js';
@@ -104,6 +104,10 @@ function extentOn(P, i, op, out = {}) {
 }
 
 /** Minimum-curvature racing line and its speed profile for a TrackPath. */
+// The learned `brake` (src/tracks/aipace.js) was made against the model brakeDecel + muLong * downforceGrip * v^2, which is
+// about 0.7 of the physics' full pedal (the braking distance of that model at factor 1 is 1.42x the physics'
+// over 150-300 km/h): the share of BRAKE_FIT it stands for. Goes when aipace is re-learned in shares (#143 b).
+export const LEGACY_SHARE = 0.7;
 export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs) scales corner speeds per segment of this length
 
 /**
@@ -198,7 +202,9 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
       for (let k = -w; k <= w; k++) m = Math.min(m, src[P.wrap(i + k)]);
       v[i] = m;
     }
-    const decel = (v) => brakeUse * (PARAMS.brakeDecel + TYRE.muLongScale * PARAMS.downforceGrip * v * v);
+    // the plan's deceleration: `share` of what the physics does at full pedal (BRAKE_FIT)
+    const share = brakeUse * LEGACY_SHARE;
+    const decel = (v) => share * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v);
     for (let pass = 0; pass < 2; pass++) {
       for (let i = N - 1; i >= 0; i--) {
         const j = P.wrap(i + 1);
