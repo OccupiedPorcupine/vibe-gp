@@ -32,6 +32,7 @@ const ILLUMINATED = {
 // over the lane's, and the painted markings (start line, grid slots, pit boxes, speed-limit
 // lines) over whichever of those they're painted on, following its camber (#126)
 const ROAD_TOP = 0.02, LANE_TOP = 0.025, PAINT_LIFT = 0.01;
+const VERGE_UNDER = 0.03; // the main verges' grass sits this far under the road's own height, so it never shows through the asphalt it runs under (#146)
 
 /**
  * Pit lane surface. uv.x = metres along the lane, uv.y = metres across from the lane
@@ -575,7 +576,7 @@ export class Track {
     const mainAt = (k) => {
       const i = P.wrap(k);
       const lx = P.leftX(i), lz = P.leftZ(i);
-      return { n: slopeNormal(P.grade[i], P.tx[i], P.tz[i]), nb: P.roadNormal(i), t: [P.tx[i], P.tz[i]], s: k * P.ds, p: (lat, dy) => [P.px[i] + lx * lat, P.roadY(i, lat) + dy, P.pz[i] + lz * lat] };
+      return { n: slopeNormal(P.grade[i], P.tx[i], P.tz[i]), nb: P.roadNormal(i), t: [P.tx[i], P.tz[i]], s: k * P.ds, p: (lat, dy) => [P.px[i] + lx * lat, Math.min(P.roadY(i, lat), P.roadMeshY(i * P.ds, lat)) + dy - VERGE_UNDER, P.pz[i] + lz * lat] }; // never above the road as drawn (roadMeshY), a little under it
     };
     for (const sgn of [1, -1]) {
       const w0 = sgn > 0 ? P.wallL : P.wallR, ty = sgn > 0 ? P.tyreL : P.tyreR;
@@ -604,7 +605,7 @@ export class Track {
           let y = h + dy;
           const q = P.query(x, z, pit.mainI[j], 30);
           const reach = q.lateral > 0 ? P.wallL[q.i] + P.tyreL[q.i] : P.wallR[q.i] + P.tyreR[q.i];
-          if (Math.abs(q.lateral) <= reach + VERGE) y = Math.min(y, P.roadY(q.i, q.lateral) - UNDER);
+          if (Math.abs(q.lateral) <= reach + VERGE) y = Math.min(y, P.roadMeshY(q.s, q.lateral) - UNDER); // the road as drawn: roadY's flat-beyond-the-banking differs from it by cm
           return [x, y, z];
         };
         return { n: slopeNormal(pit.grade[j], pit.tx[j], pit.tz[j]), t: [pit.tx[j], pit.tz[j]], s: j * pit.ds, p };
