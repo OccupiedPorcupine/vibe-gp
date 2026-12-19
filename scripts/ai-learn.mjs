@@ -26,7 +26,9 @@ globalThis.Path2D ??= class { constructor() {} };
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
-const { racingLine, AIDriver, Entry, LONG_LOOK, AI_SEG } = await import('../src/ai.js');
+const { racingLine, AIDriver, Entry, LONG_LOOK, AI_SEG, PACE_A0 } = await import('../src/ai.js');
+// PACEA0=1: learn against the pace-aware braking plan (#176), with no cap on the share and no clamp on the search
+if (process.env.PACEA0) { PACE_A0.on = true; PACE_A0.cap = Infinity; }
 const { formatTime } = await import('../src/race.js');
 const { AI_PACE } = await import('../src/tracks/aipace.js');
 
@@ -114,7 +116,7 @@ function learn(def) {
   // 1. braking: bisect the most it can use and stay clean, with the corners eased off a
   // little so that any trouble is down to the braking
   const easy = new Float64Array(K).fill(0.92);
-  let lo = 0.35, hi = seeded ? Math.min(1.2, seeded.brake / 0.97) : 1.2; // above this the targets assume braking the car can't do, and it overshoots in traffic
+  let lo = 0.35, hi = process.env.PACEA0 ? 0.98 : seeded ? Math.min(1.2, seeded.brake / 0.97) : 1.2; // PACEA0: a share of 1 is the physics' full pedal, so the search stops there (x 0.97 below) // above this the targets assume braking the car can't do, and it overshoots in traffic
   for (let it = 0; it < 8; it++) {
     const mid = (lo + hi) / 2;
     if (lap(P, line, easy, mid).time !== null) lo = mid; else hi = mid;
@@ -159,7 +161,7 @@ function learn(def) {
 
 const ids = process.argv.slice(2);
 const defs = ids.length ? TRACKS.filter((t) => ids.includes(t.id)) : TRACKS;
-const out = { ...AI_PACE };
+const out = process.env.OUT ? {} : { ...AI_PACE }; // OUT=file.json: only the learned tracks, as JSON (one track per process; MERGE writes aipace.js)
 for (const def of defs) {
   const t0 = performance.now();
   if (process.env.CONVERT_ONLY) { // the old profile in the new units, no learning (LEGACY=1)
@@ -179,6 +181,7 @@ for (const def of defs) {
   console.log(`${def.id.padEnd(12)} brake ${r.brake}  plain ${r.base ? formatTime(r.base) : 'not clean'} -> learned ${r.time ? formatTime(r.time) : 'FAILED (kept old)'}  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
 }
 // (a converted brake is printed as the JS number it is: old x 0.7 unrounded)
+if (process.env.OUT) { writeFileSync(process.env.OUT, JSON.stringify(out)); process.exit(0); }
 const body = Object.keys(out).sort().map((id) => `  ${id}: { brake: ${out[id].brake}, seg: [${out[id].seg.join(', ')}]${out[id].edges ? `, edges: [${out[id].edges.join(', ')}]` : ''} },`).join('\n');
 const header = readFileSync(new URL('../src/tracks/aipace.js', import.meta.url), 'utf8').split('export const AI_PACE')[0];
 writeFileSync(new URL('../src/tracks/aipace.js', import.meta.url), `${header}export const AI_PACE = {\n${body}\n};\n`);
