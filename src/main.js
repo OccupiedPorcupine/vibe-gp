@@ -714,8 +714,32 @@ async function start() {
     loading.progress(0.86, 'Compiling shaders');
     await nextFrame();
     try {
+      const probe = new URLSearchParams(location.search).get('x') === 'split'; // TEMP (#149)
+      if (probe) { // marginal compile cost: the player's car and fixed objects, then the AI cars, then the track
+        const aiGroups = (race?.ai ?? []).map((e) => e.car.group);
+        track.group.visible = false;
+        for (const g of aiGroups) g.visible = false;
+        let a = performance.now();
+        await renderer.compileAsync(scene, camera);
+        window.__probe = { base: Math.round(performance.now() - a) };
+        aiGroups[0].visible = true;
+        a = performance.now();
+        await renderer.compileAsync(scene, camera);
+        window.__probe.ai1 = Math.round(performance.now() - a);
+        for (const g of aiGroups) g.visible = true;
+        a = performance.now();
+        await renderer.compileAsync(scene, camera);
+        window.__probe.ai2to10 = Math.round(performance.now() - a);
+        track.group.visible = true;
+        a = performance.now();
+        await renderer.compileAsync(scene, camera);
+        window.__probe.track = Math.round(performance.now() - a);
+      }
+      const c0 = performance.now();
       await renderer.compileAsync(scene, camera);
+      const c1 = performance.now();
       await post?.compile(); // the same materials, for the post-processing's scene target
+      window.__probe = { ...(window.__probe ?? {}), rest: Math.round(c1 - c0), post: Math.round(performance.now() - c1) };
     } catch (e) {
       console.warn('shader precompile failed', e);
     }
@@ -724,7 +748,9 @@ async function start() {
     // passes): let them run behind the loading screen, not as a hitch on the grid
     compiling = false;
     loading.progress(0.97, 'Ready');
-    for (let k = 0; k < 3; k++) await nextFrame();
+    const fr = [];
+    for (let k = 0; k < 3; k++) { const f0 = performance.now(); await nextFrame(); fr.push(Math.round(performance.now() - f0)); }
+    window.__probe = { ...(window.__probe ?? {}), ready: fr };
     if (token !== loadToken) return;
     loading.progress(1);
     loading.hide();
@@ -763,6 +789,39 @@ async function start() {
       setUrlParams({ team: car.team.id, track: def.id });
     },
   });
+  const xm = new URLSearchParams(location.search).get('x') ?? '';
+  if (xm.startsWith('menucompile') || xm === 'none') window.__g2 = { loadTrack, TRACKS };
+  if (xm.startsWith('menucompile')) { // TEMP (#149): build and compile the ten team cars behind the menu
+    (async () => {
+      for (let k = 0; k < 30; k++) await nextFrame(); // let the menu settle
+      const m = (window.__menu = { start: performance.now() });
+      let a = performance.now();
+      const cars = TEAMS.map(aiCar);
+      m.build = Math.round(performance.now() - a);
+      // on a layer no camera of the game draws, so the render loop doesn't draw them (and build their
+      // pipelines one at a time, in the frames) while the async compile runs
+      const saved = [];
+      const layered = xm === 'menucompile';
+      if (layered) for (const c of cars) c.group.traverse((o) => { saved.push([o, o.layers.mask]); o.layers.set(7); });
+      const cam = layered ? camera.clone() : camera;
+      if (layered) cam.layers.set(7);
+      for (const c of cars) scene.add(c.group);
+      m.compileStart = performance.now();
+      let pending;
+      if (xm === 'menucompile1') { // the real camera, with the cars' layer on only while compileAsync picks its objects
+        for (const c of cars) c.group.traverse((o) => { saved.push([o, o.layers.mask]); o.layers.set(7); });
+        camera.layers.enable(7);
+        pending = renderer.compileAsync(scene, camera);
+        camera.layers.disable(7);
+      } else pending = renderer.compileAsync(scene, cam);
+      await pending;
+      m.compile = Math.round(performance.now() - m.compileStart);
+      for (const c of cars) scene.remove(c.group);
+      for (const [o, mask] of saved) o.layers.mask = mask;
+      m.end = performance.now();
+      m.done = true;
+    })();
+  }
   const showMenu = (trackId) => {
     setPaused(false);
     menu.show(trackId);
