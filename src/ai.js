@@ -300,12 +300,12 @@ const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the 
 // kept Hard and Expert off the walls (their plan's ramp asks for more than the car can brake); they now have
 // it explicitly, LEVELS.brake: the share of the plan's braking they use (Hard 0.8, Expert 0.85).
 /**
- * Pace-aware braking plan (#176, off by default). The car drives `pace` x the profile's speed, so the
+ * Pace-aware braking plan (#176; PACEA0=0 in ai-check / brake-check turns it off to compare). The car drives `pace` x the profile's speed, so the
  * braking the plan needs is pace^2 x its decel at the profile speed: the speed-squared (aero) term
  * stays matched but the constant grip term BRAKE_FIT.a0 is cut by 1 - pace^2 (22% at 0.885).
  * `a0k` = 1 / pace^2 puts that back: the plan then asks for what the physics gives at the car's real speed.
  */
-export const PACE_A0 = { on: false, cap: 0.9 }; // cap: most of the physics' braking the plan may use (level margin x learned share), the shares having been fitted while the grip term was cut
+export const PACE_A0 = { on: true, cap: 0.9 }; // cap: most of the physics' braking the plan may use (level margin x learned share), the shares having been fitted while the grip term was cut
 const shareCap = (margin) => (PACE_A0.on ? PACE_A0.cap / margin : Infinity);
 const a0Scale = (pace) => (PACE_A0.on ? 1 / (Math.round(pace * 50) / 50) ** 2 : 1); // pace in 2% steps: fewer profile variants
 export const SHORT_LOOK = { base: 1.5, perSpeed: 0.04 };
