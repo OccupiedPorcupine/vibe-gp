@@ -175,7 +175,7 @@ if (pit) {
   // just the stretch the lane runs beside (Monaco's lane has the Swimming Pool behind it)
   let garageOnTrack = 0, garageS = 0;
   for (let j = Math.ceil(pit.garageStart / pit.ds); pit.garageStart >= 0 && j <= pit.garageEnd / pit.ds; j++) {
-    for (let d = pit.outerHw(j) + PIT.wallClear; d <= pit.outerHw(j) + PIT.wallClear + PIT.garageDepth; d += 1) {
+    for (let d = pit.outerHw(j) + PIT.wallClear; d <= pit.outerHw(j) + PIT.wallClear + pit.garageDepthAt(j); d += 1) {
       const q = P.query(pit.px[j] + pit.leftX(j) * pit.outer * d, pit.pz[j] + pit.leftZ(j) * pit.outer * d);
       if (Math.abs(q.lateral) < P.hwI[q.i] + 1) {
         garageOnTrack++;

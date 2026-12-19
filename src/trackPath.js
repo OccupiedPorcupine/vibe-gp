@@ -1411,6 +1411,42 @@ export class PitPath {
     return { k, s, lat, ...this.poseAt(s, lat) };
   }
 
+  /**
+   * How deep the garage block is at sample j (m from its facade): PIT.garageDepth, less where another
+   * bit of track runs behind it, so the back wall stays a metre clear of that section's asphalt (#141:
+   * Zandvoort's runs 25 m behind the pit straight at s 807-823). Where it is trimmed the wall is a straight
+   * line at the shallowest depth needed, easing back to full depth at 1 m per 4 m along, not a sawtooth.
+   */
+  garageDepthAt(j) {
+    if (!this._garageDepth) {
+      const main = this.main, full = PIT.garageDepth, N = this.N, d = new Float64Array(N).fill(full);
+      const raw = new Float64Array(N).fill(full);
+      for (let i = Math.ceil(this.garageStart / this.ds); this.garageStart >= 0 && i <= this.garageEnd / this.ds; i++) {
+        const f = this.outerHw(i) + PIT.wallClear;
+        for (let r = full; r > 1; r -= 1) {
+          const lat = this.outer * (f + r);
+          const q = main.query(this.px[i] + this.leftX(i) * lat, this.pz[i] + this.leftZ(i) * lat);
+          if (Math.abs(q.lateral) >= main.hwI[q.i] + 1) { raw[i] = r; break; }
+          raw[i] = 1;
+        }
+      }
+      // one straight wall over each trimmed run, with a ramp out of it on either side
+      let lo = -1, min = full;
+      for (let i = 0; i <= N; i++) {
+        if (i < N && raw[i] < full) { if (lo < 0) lo = i; min = Math.min(min, raw[i]); continue; }
+        if (lo >= 0) {
+          for (let k = Math.max(0, lo - 80); k < Math.min(N, i + 80); k++) {
+            const away = k < lo ? lo - k : k >= i ? k - i + 1 : 0;
+            d[k] = Math.min(d[k], Math.min(full, min + (away * this.ds) / 4));
+          }
+          lo = -1; min = full;
+        }
+      }
+      this._garageDepth = d;
+    }
+    return this._garageDepth[j];
+  }
+
   inGarage(j) {
     const s = j * this.ds;
     return this.garageStart >= 0 && s >= this.garageStart && s <= this.garageEnd;
