@@ -421,24 +421,35 @@ export function buildGrandstands(P, group, land = null) {
 
   if (MOBILE) return footprints; // no crowd: over half of a circuit's triangles
 
-  const geo = personGeometry();
-  const count = people.length;
-  const top = new Float32Array(count * 4), legs = new Float32Array(count * 4), skin = new Float32Array(count * 3);
+  // TEMP (#144): ?crowdtile=N splits the crowd into one mesh per N metres, so a view culls the stands it can't see
+  const chunk = +(new URLSearchParams(location.search).get('crowdtile') || 0) || 1e9;
+  const byTile = new Map();
+  for (const p of people) {
+    const k = `${Math.floor(p.m.elements[12] / chunk)},${Math.floor(p.m.elements[14] / chunk)}`;
+    if (!byTile.has(k)) byTile.set(k, []);
+    byTile.get(k).push(p);
+  }
+  const mat = crowdMaterial();
   const c = new THREE.Color();
-  const crowd = new THREE.InstancedMesh(geo, crowdMaterial(), count);
-  people.forEach((p, k) => {
-    crowd.setMatrixAt(k, p.m);
-    c.setHex(p.shirt).toArray(top, k * 4);
-    top[k * 4 + 3] = p.anim[0];
-    c.setHex(p.pants).toArray(legs, k * 4);
-    legs[k * 4 + 3] = p.anim[1];
-    c.setHex(p.skin).toArray(skin, k * 3);
-  });
-  geo.setAttribute('cTop', new THREE.InstancedBufferAttribute(top, 4));
-  geo.setAttribute('cLegs', new THREE.InstancedBufferAttribute(legs, 4));
-  geo.setAttribute('cSkin', new THREE.InstancedBufferAttribute(skin, 3));
-  crowd.computeBoundingSphere();
-  crowd.receiveShadow = true;
-  group.add(crowd);
+  for (const list of byTile.values()) {
+    const geo = personGeometry();
+    const count = list.length;
+    const top = new Float32Array(count * 4), legs = new Float32Array(count * 4), skin = new Float32Array(count * 3);
+    const crowd = new THREE.InstancedMesh(geo, mat, count);
+    list.forEach((p, k) => {
+      crowd.setMatrixAt(k, p.m);
+      c.setHex(p.shirt).toArray(top, k * 4);
+      top[k * 4 + 3] = p.anim[0];
+      c.setHex(p.pants).toArray(legs, k * 4);
+      legs[k * 4 + 3] = p.anim[1];
+      c.setHex(p.skin).toArray(skin, k * 3);
+    });
+    geo.setAttribute('cTop', new THREE.InstancedBufferAttribute(top, 4));
+    geo.setAttribute('cLegs', new THREE.InstancedBufferAttribute(legs, 4));
+    geo.setAttribute('cSkin', new THREE.InstancedBufferAttribute(skin, 3));
+    crowd.computeBoundingSphere();
+    crowd.receiveShadow = true;
+    group.add(crowd);
+  }
   return footprints;
 }
