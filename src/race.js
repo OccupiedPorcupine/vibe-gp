@@ -1,10 +1,26 @@
 // Lap timing based on distance along the track centreline.
+import { SectorBoard, SectorClock, sectorBounds } from './sectors.js';
+
 export class LapTimer {
   constructor() {
+    this.board = new SectorBoard(); // sector bests: this car's own, or the session's (shared with the AI: see attach)
+    this.shared = false;
+    this.trackId = null;
     this.reset();
   }
 
+  /** Time against the other cars' sector bests (a race's board), or alone (null). */
+  attach(board) {
+    this.shared = !!board;
+    this.board = board ?? new SectorBoard();
+    this.sec = null;
+  }
+
   reset() {
+    this.sec = null; // the sector clock, made on the first update (it needs the lap length)
+    this.progress = null; // cumulative metres from the line, for the sector clock
+    this.prevS = null;
+    if (!this.shared) this.board.reset();
     this.lap = 0; // 0 = out-lap, not yet crossed the line
     this.lapStart = 0;
     this.time = 0;
@@ -18,6 +34,7 @@ export class LapTimer {
   /** s = distance along the lap (m), length = lap length (m). Line is at s = 0. */
   update(s, length, dt) {
     this.time += dt;
+    this.sectors(s, length);
     const f = s / length;
     if (this.prevF !== null) {
       // halfway checkpoint stops lap cheating by reversing over the line
@@ -28,6 +45,28 @@ export class LapTimer {
       if (crossedBackward) this.halfway = false;
     }
     this.prevF = f;
+  }
+
+  /** Feed the sector clock: the car's distance from the line, counted on from where it started. */
+  sectors(s, length) {
+    if (!this.sec || this.sec.L !== length) {
+      this.sec = new SectorClock(this.board, length, sectorBounds(this.trackId, length), { profile: true });
+      this.progress = null;
+    }
+    if (this.progress === null) this.progress = s > length / 2 ? s - length : s;
+    else {
+      let d = s - this.prevS;
+      if (d > length / 2) d -= length;
+      if (d <= -length / 2) d += length;
+      this.progress += d;
+    }
+    this.prevS = s;
+    this.sec.feed(this.progress, this.time);
+  }
+
+  /** Time gained (-) or lost (+) against the session's best lap at this point, or null. */
+  get delta() {
+    return this.sec && this.progress !== null ? this.sec.delta(this.progress, this.time) : null;
   }
 
   crossLine() {

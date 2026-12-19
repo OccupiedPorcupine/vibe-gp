@@ -103,16 +103,8 @@ export class SectorClock {
     if (jumped) this.bad.add(j);
     this.times.delete(j - 8);
     this.bad.delete(j - 8);
-    if (j % 3 === 0) {
-      // the line: a lap starts
-      this.lapIndex = j / 3;
-      this.profile = [];
-      this.cur = [null, null, null];
-      this.curCol = [null, null, null];
-      if (j === 0) return;
-    }
     const a = this.times.get(j - 1);
-    if (a === undefined) return; // the sector's start wasn't timed (a mid-lap start)
+    if (a === undefined) return this.lineCrossed(j); // the sector's start wasn't timed (a mid-lap start)
     const k = (j - 1) % 3;
     const d = t - a;
     const valid = !this.bad.has(j) && !this.bad.has(j - 1);
@@ -136,6 +128,16 @@ export class SectorClock {
         this.bestProfile = this.profile.slice();
       }
     }
+    this.lineCrossed(j);
+  }
+
+  /** At the line a new lap starts: its sectors begin empty. */
+  lineCrossed(j) {
+    if (j % 3 !== 0) return;
+    this.lapIndex = j / 3;
+    this.profile = [];
+    this.cur = [null, null, null];
+    this.curCol = [null, null, null];
   }
 
   /** Time gained (-) or lost (+) against the best lap at this point of the current lap, or null. */
