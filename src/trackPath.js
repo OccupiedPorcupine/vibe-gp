@@ -177,16 +177,12 @@ export class TrackPath {
 
   /**
    * Lap metres as the learned AI pace (src/tracks/aipace.js) and the hand-matched def.widths /
-   * def.tunnels were made in: the old, uneven sampling's. learnS(i) is sample i's;
-   * legacyAt(s) maps a true lap metre to it, trueAt(l) back. The only reader of learned
-   * metres is the AI's segOf and scripts/ai-learn.mjs; once #143 re-learns aipace in true
-   * metres, switch both to i * ds and drop this map.
+   * def.tunnels were made in: the old, uneven sampling's. legacyS[i] is sample i's;
+   * legacyAt(s) maps a true lap metre to it, trueAt(l) back. (The learned AI pace is in true
+   * metres since #143; ai-learn's LEGACY seeding still reads the old arrays through legacyAt.)
+   *
+   * legacyAt: a true lap metre as the legacy one (piecewise linear between the samples).
    */
-  learnS(i) {
-    return this.legacyS[i];
-  }
-
-  /** A true lap metre as the legacy one (piecewise linear between the samples). */
   legacyAt(s) {
     const L = this.length, N = this.N;
     const f = (((s % L) + L) % L) / this.ds, i = Math.min(N - 1, Math.floor(f));

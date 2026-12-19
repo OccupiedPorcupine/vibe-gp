@@ -25,7 +25,7 @@ globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo()
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
-const { racingLine, AIDriver, Entry, SHORT_LOOK, LEGACY_SHARE } = await import('../src/ai.js');
+const { racingLine, AIDriver, Entry, SHORT_LOOK } = await import('../src/ai.js');
 const { AI_PACE } = await import('../src/tracks/aipace.js');
 const { PARAMS, BRAKE_FIT } = await import('../src/physics.js');
 const { TYRE } = await import('../src/tyres.js');
@@ -150,8 +150,8 @@ function measure(rec, z) {
 
 /**
  * What the car can do against what the AI plans: full-pedal deceleration (g) at each speed on the
- * strip (hot brakes), next to profile()'s model brakeUse * (brakeDecel + muLongScale * downforceGrip * v^2)
- * for the default 0.86 and each track's learned value.
+ * strip (hot brakes), next to profile()'s model brake * BRAKE_FIT
+ * for the default 0.6 and each track's learned value.
  */
 function modelTable() {
   const S = STRIP;
@@ -189,12 +189,12 @@ function modelTable() {
       if (Math.abs(drift) > 0.03) { console.log('  FAIL: BRAKE_FIT has drifted from the physics: re-fit it from the line above'); process.exitCode = 1; }
     }
   }
-  const model = (k, v) => (k * LEGACY_SHARE * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v)) / G;
-  console.log(`full pedal on the strip (g) against the planned braking: brakeUse * ${LEGACY_SHARE} * BRAKE_FIT`);
-  console.log('km/h   |  physics | plan @0.86 | ' + ids.map((id) => `${id} (${AI_PACE[id]?.brake ?? '--'})`).join(' | '));
+  const model = (k, v) => (k * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v)) / G;
+  console.log(`full pedal on the strip (g) against the planned braking: brake * BRAKE_FIT`);
+  console.log('km/h   |  physics | plan @0.60 | ' + ids.map((id) => `${id} (${AI_PACE[id]?.brake ?? '--'})`).join(' | '));
   for (const kmh of [290, 250, 200, 150, 100, 50]) {
     const v = kmh / KMH;
-    console.log(`${String(kmh).padStart(5)}  | ${fmt(got.get(kmh), 2).padStart(7)}  | ${fmt(model(0.86, v), 2).padStart(8)}   | ` + ids.map((id) => fmt(model(AI_PACE[id]?.brake ?? 0.86, v), 2)).join(' | '));
+    console.log(`${String(kmh).padStart(5)}  | ${fmt(got.get(kmh), 2).padStart(7)}  | ${fmt(model(0.6, v), 2).padStart(8)}   | ` + ids.map((id) => fmt(model(AI_PACE[id]?.brake ?? 0.6, v), 2)).join(' | '));
   }
   console.log(`(brakeDecel ${fmt(PARAMS.brakeDecel / G, 2)} g, downforceGrip ${PARAMS.downforceGrip.toExponential(3)}, muLongScale ${TYRE.muLongScale})\n`);
 }
