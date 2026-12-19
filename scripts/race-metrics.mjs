@@ -20,9 +20,11 @@
 // A FAILED ATTEMPT: the car behind is alongside (under ALONG_LONG m along, ALONG_LAT m across) for over
 // ALONG_MIN s and the order has not changed 1 s after it drops back; one that touched is counted too.
 //
-// DEFEND MOVES: a leader with a faster car within 1.5 s behind that moves over DEFEND_LAT m toward it, off its own racing
+// DEFEND MOVES: a leader with nothing ahead of it or beside it (freeOf: no other car to explain a move) and a faster car within 1.5 s behind that moves over DEFEND_LAT m toward it, off its own racing
 // line (line.latAt), so the line's own sweep across the track isn't one
-// (and, separately, those made in a braking zone, which the FIA one-move rule forbids).
+// (and, separately, those made in a braking zone, which the FIA one-move rule forbids). `moves` is what the car did; `steered` is
+// what its driver chose (AIDriver.offsetTarget shifting toward the attacker by over DEFEND_LAT m): the deliberate one, which a
+// defend state would add to, and the one the braking-zone bar of #158 is about.
 //
 // STUCK BEHIND: car-seconds within 1 s behind another car at under 97% of the speed it has in free air.
 //
@@ -55,7 +57,7 @@ export class RaceMetrics {
     this.swaps = 0;
     this.pending = new Map(); // pair key -> a flip waiting to hold
     this.failed = { clean: 0, contact: 0 };
-    this.defends = { moves: 0, braking: 0 };
+    this.defends = { moves: 0, braking: 0, steered: 0, steeredBraking: 0 };
     this.stuckBehind = 0;
     this.stopped = { runs: 0, time: 0, touching: 0 };
     this.vMax = Math.max(...Array.from({ length: 200 }, (_, k) => race.line.vAt((k / 200) * this.L)));
@@ -150,7 +152,7 @@ export class RaceMetrics {
         const free = behind.driver ? race.line.vAt(pBehind.trackS) * behind.driver.pace : Infinity;
         if (pBehind.speed < 0.97 * free) this.stuckBehind += dt;
       }
-      if (gap > 0 && gap / vB < 1.5 && pBehind.speed > pAhead.speed + 0.5 && Math.abs(pBehind.lateral - pAhead.lateral) < 6) leaders.add(ahead);
+      if (gap > 0 && gap / vB < 1.5 && pBehind.speed > pAhead.speed + 0.5 && Math.abs(pBehind.lateral - pAhead.lateral) < 6 && this.freeOf(ahead)) leaders.add(ahead);
       if (!was || was === now) continue;
       // an order flip: a pass by `ahead` on `behind`
       if (ep) ep.flipped = true;
@@ -165,7 +167,8 @@ export class RaceMetrics {
       const st = this.defend.get(e);
       if (!leaders.has(e)) { if (st) this.defend.delete(e); continue; }
       const p = e.physics, off = p.lateral - race.line.latAt(p.trackS); // across from its own racing line, not from the middle
-      if (!st) { this.defend.set(e, { ref: off, since: 0 }); continue; }
+      const want = e.driver?.offsetTarget ?? 0; // where its driver is steering to across the line (what it chose, not what the car did)
+      if (!st) { this.defend.set(e, { ref: off, want, since: 0 }); continue; }
       st.since += dt;
       // toward the nearest attacker's side
       let side = 0, bd = Infinity;
@@ -174,15 +177,39 @@ export class RaceMetrics {
         const d = this.ld(e.physics.trackS, o.physics.trackS);
         if (d > 0 && d < 40 && d < bd) { bd = d; side = Math.sign(o.physics.lateral - p.lateral) || 0; }
       }
-      const shift = (off - st.ref) * side;
+      const shift = (off - st.ref) * side, chose = (want - st.want) * side;
+      if (side && chose > DEFEND_LAT) {
+        // the driver steered toward the attacker (not just a car that drifts there): the move a defend state would be
+        this.defends.steered++;
+        if (process.env.DEBUGDEF) console.log(`  steer t ${race.time.toFixed(1)} slot ${e.slot} s ${p.trackS.toFixed(0)} v ${p.speed.toFixed(0)} want ${st.want.toFixed(1)}->${want.toFixed(1)} off ${off.toFixed(1)} side ${side} others ${E.filter((o) => o !== e && !this.out(o)).map((o) => `${this.ld(o.physics.trackS, p.trackS).toFixed(0)}m/${(o.physics.lateral - p.lateral).toFixed(1)}`).filter((x) => Math.abs(parseFloat(x)) < 80).join(' ')} mistake ${!!e.driver?.mistake} give ${!!e.driver?.giveSide}`);
+        if (race.line.vAt(p.trackS + 40) < race.line.vAt(p.trackS) * 0.93) this.defends.steeredBraking++;
+        st.want = want;
+      } else if (side && -chose > DEFEND_LAT) st.want = want;
       if (side && shift > DEFEND_LAT) {
         this.defends.moves++;
         const s = p.trackS;
         if (race.line.vAt(s + 40) < race.line.vAt(s) * 0.93) this.defends.braking++;
         st.ref = off;
         st.since = 0;
-      } else if (st.since > 1) { st.ref = off; st.since = 0; }
+      } else if (st.since > 1) { st.ref = off; st.want = want; st.since = 0; }
     }
+  }
+
+  /**
+   * Nothing but the car behind could explain a lateral move by `e`: no car ahead of it within 120 m in its way and none
+   * alongside (the AI's own passing and room-making moves are made for those, not for a car behind).
+   */
+  freeOf(e) {
+    const p = e.physics, d = e.driver;
+    // (nor a start, a rejoin from the pits, a recovery, a stop in the making, or a car off the track)
+    if (this.race.sinceGreen < START_S || d?.rejoin || d?.rec || d?.pit || Math.abs(p.lateral) > this.P.hwNear(p.trackIndex)) return false;
+    for (const o of this.race.entries) {
+      if (o === e || this.out(o)) continue;
+      const d = this.ld(o.physics.trackS, p.trackS), lat = Math.abs(o.physics.lateral - p.lateral);
+      if (d > 0 && d < 120 && lat < 8) return false; // (the AI's traffic logic looks that far ahead)
+      if (Math.abs(d) < 8 && lat < 5.5) return false; // (and keeps a car's width from one alongside: ai.js `beside`, |d| <= 6)
+    }
+    return true;
   }
 
   endAlong(k, flipOk) {

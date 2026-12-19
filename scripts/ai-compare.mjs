@@ -53,8 +53,10 @@ const METRICS = [
   ['start-scrum passes', (r) => r.passes.start, 0],
   ['failed attempts', (r) => sum(r.failed), 0],
   ['  of them with contact', (r) => r.failed.contact, -1],
-  ['defend moves', (r) => r.defends.moves, 0],
+  ['defend moves (car moved)', (r) => r.defends.moves, 0],
   ['  in a braking zone', (r) => r.defends.braking, -1],
+  ['steered toward attacker', (r) => r.defends.steered, 0],
+  ['  in a braking zone', (r) => r.defends.steeredBraking, -1],
   ['stuck behind (s per car-lap)', (r) => r.stuckBehind, -1],
   // regression metrics
   ['car-to-car touches', (r) => r.touches, -1, 'contacts'],
@@ -208,8 +210,10 @@ function printPower(rows) {
 
 // ---- main ----
 const read = (f) => JSON.parse(readFileSync(f, 'utf8'));
+// the counters themselves (a baseline made with other counters is not comparable)
+const harnessHash = () => createHash('sha1').update(readFileSync(join(root, 'scripts/ai-check.mjs'))).update(readFileSync(join(root, 'scripts/race-metrics.mjs'))).digest('hex').slice(0, 12);
 function stamp(rows, dir) {
-  return { meta: { sha: gitSha(dir), srcHash: srcHash(dir), date: new Date().toISOString().slice(0, 10), settings, races: rows.length }, rows };
+  return { meta: { sha: gitSha(dir), srcHash: srcHash(dir), harness: harnessHash(), date: new Date().toISOString().slice(0, 10), settings, races: rows.length }, rows };
 }
 
 if (mode === 'power') {
@@ -228,6 +232,7 @@ if (mode === 'power') {
     try { changed = execFileSync('git', ['diff', '--stat', base.meta.sha, '--', 'src'], { cwd: root, encoding: 'utf8' }).trim().split('\n').pop(); } catch {}
     console.log(`WARNING: the baseline (${base.meta.sha}, ${base.meta.date}) is from different src than this tree (${here} against ${base.meta.srcHash}${changed ? `: ${changed}` : ''}). Differences may come from changes other than yours; compare against a fresh main (without --baseline) to be sure.`);
   }
+  if (base.meta.harness !== harnessHash()) console.log(`WARNING: the baseline was made with other counters (scripts/ai-check.mjs or race-metrics.mjs changed since: ${base.meta.harness ?? 'unknown'} against ${harnessHash()}). Metrics may not mean the same; refresh it (ai-baseline/README.md) or compare against a fresh main.`);
   // a subset run (fewer tracks or seeds) is compared with the same part of the baseline
   const { tracks: bt, seeds: bs, ...rest } = base.meta.settings, { tracks: tt, seeds: ts, ...mine } = settings;
   if (JSON.stringify(rest) !== JSON.stringify(mine)) console.log(`WARNING: the baseline's settings differ from this run's:\n  baseline ${JSON.stringify(base.meta.settings)}\n  this run ${JSON.stringify(settings)}`);
