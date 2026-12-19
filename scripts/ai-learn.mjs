@@ -90,10 +90,23 @@ function fromLegacy(P, old) {
   return { brake: +(old.brake * 0.7).toFixed(3), seg };
 }
 
+/** An aipace.js entry with `edges` (non-uniform segments, in true metres) as uniform AI_SEG ones: the segment at each one's centre. */
+function fromEdges(P, e) {
+  const K = Math.ceil(P.length / AI_SEG);
+  const seg = Array.from({ length: K }, (_, k) => {
+    const s = (k + 0.5) * AI_SEG;
+    let j = 0;
+    while (j + 1 < e.edges.length && e.edges[j + 1] <= s) j++;
+    return e.seg[j];
+  });
+  return { brake: e.brake, seg };
+}
+
 function learn(def) {
   const P = new TrackPath(def);
   let seed = process.env.SEEDED ? AI_PACE[def.id] : null;
   if (seed?.seg && process.env.LEGACY) seed = fromLegacy(P, seed);
+  else if (seed?.edges) seed = fromEdges(P, seed); // converted entries have non-uniform segments: resample to uniform ones
   const seeded = seed?.seg ? seed : null;
   const line = racingLine(P, { learned: null });
   const K = line.segments;
@@ -157,7 +170,7 @@ for (const def of defs) {
       while (i < P.N && P.legacyS[i] < k * AI_SEG - 1e-9) i++;
       edges.push(+(i * P.ds).toFixed(2));
     }
-    out[def.id] = { brake: +(old.brake * 0.7).toFixed(3), seg: old.seg, edges };
+    out[def.id] = { brake: old.brake * 0.7, seg: old.seg, edges }; // full precision: the plan is bit-for-bit main's brake * 0.7
     console.log(`${def.id.padEnd(12)} converted: brake ${out[def.id].brake}, ${edges.length} segments`);
     continue;
   }
@@ -165,6 +178,7 @@ for (const def of defs) {
   if (r.seg) out[def.id] = { brake: r.brake, seg: r.seg }; // (uniform 20 m segments: no `edges`)
   console.log(`${def.id.padEnd(12)} brake ${r.brake}  plain ${r.base ? formatTime(r.base) : 'not clean'} -> learned ${r.time ? formatTime(r.time) : 'FAILED (kept old)'}  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
 }
+// (a converted brake is printed as the JS number it is: old x 0.7 unrounded)
 const body = Object.keys(out).sort().map((id) => `  ${id}: { brake: ${out[id].brake}, seg: [${out[id].seg.join(', ')}]${out[id].edges ? `, edges: [${out[id].edges.join(', ')}]` : ''} },`).join('\n');
 const header = readFileSync(new URL('../src/tracks/aipace.js', import.meta.url), 'utf8').split('export const AI_PACE')[0];
 writeFileSync(new URL('../src/tracks/aipace.js', import.meta.url), `${header}export const AI_PACE = {\n${body}\n};\n`);

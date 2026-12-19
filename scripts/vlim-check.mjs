@@ -5,6 +5,10 @@
 //   node scripts/vlim-check.mjs compare <a.json> <b.json>    lap-time ratio (b/a) and where b is faster or slower, km/h;
 //                                                            exits 1 unless every track is within 10 km/h and 0.2% of the lap
 //
+// An aipace.js entry with `edges` (a track converted from the old uneven sampling) lays its segments on the track's
+// true metres as they were when it was made: if a PR changes a track's path (a new elevation profile changes the
+// lap length), run this on it, or re-convert the entry.
+//
 // e.g. a worktree of main: (cd ../main && node scripts/vlim-check.mjs dump /tmp/main.json), then dump here and compare.
 import fs from 'node:fs';
 globalThis.location ??= { search: '' };

@@ -108,7 +108,7 @@ export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs)
 
 /**
  * `learned`: { brake, seg: [scale per AI_SEG m], edges?: [where each segment starts, true m] } from src/tracks/aipace.js (made by
- * scripts/ai-learn.mjs; brake = the share of the physics' full-pedal deceleration the plan uses, seg in true lap metres); by default the track's own entry, or the plain estimate.
+ * scripts/ai-learn.mjs; brake = the share of the physics' full-pedal deceleration the plan uses; seg per AI_SEG true metres, or per `edges` segment); by default the track's own entry, or the plain estimate.
  */
 export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } = {}) {
   const N = P.N;
