@@ -968,3 +968,7 @@ Before = main (`before/`), after = this step (`after-folds/`): the Spa pit entry
 |---|---|
 | ![](before/montreal/tight-2-s3910.jpg) | ![](after-folds/montreal/tight-2-s3910.jpg) |
 
+
+## Even sampling and the elevation shift (#146 step 4)
+
+`before-elev/` is main, `after-elev/` is the even-sampling branch, the same eight places of the world (Spa Eau Rouge, Raidillon and Pouhon; Barcelona T3; Monaco Beau Rivage and Massenet; Suzuka Degner 1; Interlagos Senna S), the camera pinned behind and above the road at that spot. The heights of the road shift along the lap by up to the old drift (about 20 m); no gaps or floating objects show.
