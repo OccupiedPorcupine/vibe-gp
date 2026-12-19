@@ -10,6 +10,7 @@ import barcelona from './barcelona.js';
 import spa from './spa.js';
 import hungaroring from './hungaroring.js';
 import zandvoort from './zandvoort.js';
+import singapore from './singapore.js';
 import interlagos from './interlagos.js';
 import lasvegas from './lasvegas.js';
 import yasmarina from './yasmarina.js';
@@ -25,6 +26,7 @@ import barcelonaLand from './land/barcelona.js';
 import spaLand from './land/spa.js';
 import hungaroringLand from './land/hungaroring.js';
 import zandvoortLand from './land/zandvoort.js';
+import singaporeLand from './land/singapore.js';
 import interlagosLand from './land/interlagos.js';
 import lasvegasLand from './land/lasvegas.js';
 import yasmarinaLand from './land/yasmarina.js';
@@ -78,6 +80,7 @@ export const TRACKS = [
   oval, ...[
     [suzuka, suzukaLand, () => import('./land/osm/suzuka.js')], [jeddah, jeddahLand, () => import('./land/osm/jeddah.js')], [montreal, montrealLand, () => import('./land/osm/montreal.js')], [monaco, monacoLand, () => import('./land/osm/monaco.js')],
     [barcelona, barcelonaLand, () => import('./land/osm/barcelona.js')], [spa, spaLand, () => import('./land/osm/spa.js')], [hungaroring, hungaroringLand, () => import('./land/osm/hungaroring.js')], [zandvoort, zandvoortLand, () => import('./land/osm/zandvoort.js')],
+    [singapore, singaporeLand, () => import('./land/osm/singapore.js')],
     [interlagos, interlagosLand, () => import('./land/osm/interlagos.js')], [lasvegas, lasvegasLand, () => import('./land/osm/lasvegas.js')], [yasmarina, yasmarinaLand, () => import('./land/osm/yasmarina.js')], [imola, imolaLand, () => import('./land/osm/imola.js')],
     [nurburgring, nurburgringLand, () => import('./land/osm/nurburgring.js')], [nordschleife, nordschleifeLand, () => import('./land/osm/nordschleife.js')],
   ].map(([def, land, loadOsm]) => withLand(def, land, loadOsm)),
