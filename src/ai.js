@@ -1377,7 +1377,7 @@ export function marshalLift(e) {
  * is the step its box i last touched another car (for the debug overlay). timing: set it to
  * add up the time collideCars() takes in ms (scripts/collision-perf.mjs).
  */
-export const CONTACTS = { touches: 0, hard: 0, involving: new Map(), parts: new Map(), launches: 0, step: 0, timing: false, ms: 0 };
+export const CONTACTS = { touches: 0, hard: 0, involving: new Map(), parts: new Map(), launches: 0, rear: 0, rearHard: 0, step: 0, timing: false, ms: 0 };
 let stepNo = 0;
 
 /** Car-to-car contact for every pair in the field, once per physics step of dt seconds. */
@@ -1392,6 +1392,13 @@ export function collideCars(field, dt = 1 / 120) {
       if (!hit) continue;
       CONTACTS.touches++;
       if (hit > 5) CONTACTS.hard++;
+      // a rear-end touch: heading the same way, and the other car mostly ahead or behind rather than beside
+      const pa = field[a].physics, pb = field[b].physics;
+      const fx = Math.sin(pa.yaw), fz = Math.cos(pa.yaw), dx = pb.position.x - pa.position.x, dz = pb.position.z - pa.position.z;
+      if (Math.cos(pa.yaw - pb.yaw) > 0.7 && Math.abs(dx * fx + dz * fz) > 2 * Math.abs(dx * fz - dz * fx)) {
+        CONTACTS.rear++;
+        if (hit > 5) CONTACTS.rearHard++;
+      }
       for (const e of [field[a], field[b]]) CONTACTS.involving.set(e, (CONTACTS.involving.get(e) ?? 0) + 1);
     }
   }
