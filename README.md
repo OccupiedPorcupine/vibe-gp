@@ -56,19 +56,21 @@ Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race 
 
 ## Circuits
 
-The menu has a test oval and sixteen real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
+The menu has a test oval and eighteen real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
 
 | `track=` id | Circuit | Country | Lap | Notes |
 | --- | --- | --- | --- | --- |
 | `oval` | Test Oval | | 1.3 km | Testing ground |
-| `suzuka` | Suzuka | Japan | 5.8 km | Figure of eight, crossing over itself |
 | `jeddah` | Jeddah Corniche Circuit | Saudi Arabia | 6.2 km | Night race |
+| `albertpark` | Albert Park | Australia | 5.3 km | Park roads around the lake |
+| `suzuka` | Suzuka | Japan | 5.8 km | Figure of eight, crossing over itself |
 | `montreal` | Circuit Gilles Villeneuve | Canada | 4.4 km | |
 | `monaco` | Circuit de Monaco | Monaco | 3.3 km | Tunnel |
 | `barcelona` | Circuit de Barcelona-Catalunya | Spain | 4.7 km | |
 | `spa` | Spa-Francorchamps | Belgium | 7.0 km | |
 | `hungaroring` | Hungaroring | Hungary | 4.4 km | |
 | `zandvoort` | Zandvoort | Netherlands | 4.3 km | |
+| `monza` | Monza | Italy | 5.8 km | Under the old banking |
 | `singapore` | Marina Bay | Singapore | 4.9 km | Night race, tunnels |
 | `interlagos` | Interlagos | Brazil | 4.3 km | |
 | `lasvegas` | Las Vegas Strip Circuit | United States | 6.2 km | Night race |
