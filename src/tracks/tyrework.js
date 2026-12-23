@@ -12,6 +12,7 @@ export const TYRE_WORK = {
   lasvegas: [0.767, 0.988],
   monaco: [0.966, 1.387],
   montreal: [0.804, 1.033],
+  monza: [0.691, 0.859],
   nordschleife: [0.797, 0.935],
   nurburgring: [0.888, 1.177],
   oval: [1.052, 1.069],
