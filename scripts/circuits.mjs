@@ -23,6 +23,12 @@ export const CIRCUITS = {
     // the relation's pit_lane member is an untagged service road; start: its raceway=start-finish
     // node; smooth 5: the OSM corner nodes at T13 make a 9 m kink
     pitWays: [28119448], start: [-37.8500562, 144.9689843], smooth: 5,
+    // the 2022 layout's numbering (14 turns: the old T9-T10 chicane is now a flat-out sweep), placed at
+    // the tight points of the imported lap
+    corners: [
+      ['Turn 1', -37.847613, 144.96602], ['Turn 3', -37.842175, 144.962188], ['Turn 6', -37.837975, 144.967943],
+      ['Turn 9', -37.848107, 144.973354], ['Turn 11', -37.853337, 144.97859], ['Turn 13', -37.852088, 144.974115],
+    ],
     about: `Albert Park, Melbourne: public park roads around Albert Park Lake, driven clockwise
       (2022 layout without the old T9-T10 chicane). Start/finish on the pit straight, then the
       T1-T2 Brabham/Jones complex, the lakeside run through the fast T9-T10 sweepers and the
