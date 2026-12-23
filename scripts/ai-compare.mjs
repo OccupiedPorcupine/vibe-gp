@@ -191,6 +191,16 @@ function printComparison(A, B, nameA, nameB) {
     const tot = (rows, f) => rows.reduce((s, r) => s + f(r), 0);
     console.log(`  ${t.padEnd(13)} ${fmt(m(a, (r) => r.real))} → ${fmt(m(b, (r) => r.real))} | ${fmt(m(a, (r) => r.touches))} → ${fmt(m(b, (r) => r.touches))} | ${tot(a, (r) => r.hard)} → ${tot(b, (r) => r.hard)} | ${fmt(m(a, (r) => r.wallTouch))} → ${fmt(m(b, (r) => r.wallTouch))}`);
   }
+  // by the style of the car that went for it (passer / attacker): per race, base -> this (rows from before byStyle count as 0)
+  const styles = ['aggressive', 'balanced', 'smooth', 'rookie'];
+  if (A.some((r) => r.byStyle) && B.some((r) => r.byStyle)) {
+    console.log(`\nby style of the car going for it (per race, ${nameA} → ${nameB}): real passes | failed attempts | of them with contact | passes with contact`);
+    for (const st of styles) {
+      const g = (rows, f) => mean(rows.map((r) => f(r.byStyle?.[st] ?? {})));
+      const row = (f) => `${fmt(g(A, f))} → ${fmt(g(B, f))}`;
+      console.log(`  ${st.padEnd(11)} ${row((x) => x.real ?? 0)} | ${row((x) => (x.failedClean ?? 0) + (x.failedContact ?? 0))} | ${row((x) => x.failedContact ?? 0)} | ${row((x) => x.passContact ?? 0)}`);
+    }
+  }
 }
 
 // ---- "power": races per version needed to see a change of ±X% (80% power, 5% significance, unpaired) ----
