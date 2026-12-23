@@ -21,7 +21,8 @@
 //  5. Pit lane (`pitFrom: [lat, lon]` near its entry where the lap can't tell which end that is;
 //     `pitOpen: { at: [[from, to]], note }` in the config: lap metres where only paint
 //     separates it from the track, so the game builds no pit wall there): raceway ways tagged as a pit lane (raceway=pit_lane/pitlane, service=pit_lane
-//     or "pit" in the name), chained into the longest path that leaves and rejoins the
+//     or "pit" in the name; `lapWays`: ids of track ways whose name only sounds like one, e.g.
+//     Silverstone's "National Pit Straight"), chained into the longest path that leaves and rejoins the
 //     lap, oriented in the racing direction.
 //     Corners tighter than `minRadius` (default 12.5 m) are eased locally: some OSM hairpins
 //     are drawn as a curl tighter than the real kerb-to-kerb line. Parallel sections closer
@@ -102,7 +103,7 @@ out body;`;
     adj.get(b).set(a, { way: w, len });
   };
   const skip = (w) => (c.skipWays ?? []).includes(w.id) || ['construction', 'proposed', 'abandoned'].includes(w.tags?.highway) || w.tags?.area === 'yes';
-  const isPitWay = (w) => /pit/i.test(`${w.tags?.raceway ?? ''} ${w.tags?.service ?? ''} ${w.tags?.name ?? ''} ${w.tags?.['name:en'] ?? ''}`) || (c.pitWays ?? []).includes(w.id);
+  const isPitWay = (w) => !(c.lapWays ?? []).includes(w.id) && /pit/i.test(`${w.tags?.raceway ?? ''} ${w.tags?.service ?? ''} ${w.tags?.name ?? ''} ${w.tags?.['name:en'] ?? ''}`) || (c.pitWays ?? []).includes(w.id);
   const loopWays = ways.filter((w) => !skip(w) && !isPitWay(w));
   for (const w of ways) w.nodes.forEach((n, k) => pos.set(n, proj(w.geometry[k].lat, w.geometry[k].lon)));
   for (const w of loopWays) for (let k = 1; k < w.nodes.length; k++) link(w.nodes[k - 1], w.nodes[k], w);
