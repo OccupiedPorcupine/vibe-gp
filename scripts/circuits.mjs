@@ -235,6 +235,13 @@ export const CIRCUITS = {
     center: [40.3685, 49.8433], relation: 11266687, radius: 2500,
     // OSM node 13826310747 name="Finish Line" (not tagged raceway=finish)
     start: [40.3721915, 49.8517072],
+    // placed at the tight points of the imported lap (OSM names none of them); Castle: T8, the
+    // narrowest turn, under the old city walls
+    corners: [
+      ['Turn 1', 40.373357, 49.855152], ['Turn 2', 40.37611, 49.853548], ['Turn 3', 40.373045, 49.844216],
+      ['Turn 7', 40.36715, 49.838133], ['Castle (T8)', 40.368705, 49.837332], ['Turn 12', 40.369398, 49.835843],
+      ['Turn 15', 40.362555, 49.83479], ['Turn 16', 40.365554, 49.837854],
+    ],
     about: `Baku City Circuit: streets of the Azerbaijani capital, driven anticlockwise. The narrow
       climb past the old city walls at the castle section and the 2.2 km flat-out run along the
       seafront boulevard to the start line.`,
