@@ -359,6 +359,28 @@ export const OVERTAKE = {
   smooth: { gap: 0.8, commit: 24, margin: 1.5, pass: 0.9 },
   rookie: { gap: 0.65, commit: 28, margin: 0.8, pass: 0.7 },
 };
+/**
+ * Pickier, not less racecraft: the higher levels attempt less often but make more of what they attempt. Per level: share
+ * added to the style's following gap (a little less close), its commit distance times, and m/s added to the margin it
+ * must want over the car ahead. Normal (and Easy) are the style table as it stands.
+ */
+const knobCache = new Map();
+/** The OVERTAKE knobs of a style at a level (the table and the level's pickiness together; cached, not rebuilt per step). */
+function overtakeKnobs(style, level) {
+  const key = `${style}|${level}`;
+  let k = knobCache.get(key);
+  if (!k) {
+    const base = OVERTAKE[style] ?? OVERTAKE.balanced, lvl = OVERTAKE_LEVEL[level] ?? OVERTAKE_LEVEL.normal;
+    knobCache.set(key, (k = { gap: base.gap + lvl.gap, commit: base.commit * lvl.commit, margin: base.margin + lvl.margin, pass: base.pass }));
+  }
+  return k;
+}
+export const OVERTAKE_LEVEL = {
+  easy: { gap: 0, commit: 1, margin: 0 },
+  normal: { gap: 0, commit: 1, margin: 0 },
+  hard: { gap: 0.05, commit: 0.9, margin: 0.4 },
+  expert: { gap: 0.15, commit: 0.8, margin: 0.8 },
+};
 export const STATE = {
   look: 0.1, // s between scorings
   normal: 0.3, // utility of normal driving: overtake and defend need more than this (STATE.base + closing speed) to win
@@ -745,7 +767,7 @@ export class AIDriver {
     let blocker = null, blockerLat = 0, blockerD = Infinity, blockerLine = 0, blockerExtra = 0, beside = null, besideLat = 0, besideDl = 0, besideExtra = 0;
     // the first seconds after the start the pack is bunched: give everyone more room
     const startGap = sinceGreen < 8 ? 4 : 0;
-    const ov = this.state === 'overtake' ? OVERTAKE[this.baseStyle.name.toLowerCase()] ?? OVERTAKE.balanced : null;
+    const ov = this.state === 'overtake' ? overtakeKnobs(this.baseStyle.name.toLowerCase(), this.race?.level) : null;
     // stopped cars in the way: a way round them (they're left out of the traffic below)
     const sq = (this.squeeze = this.pitBound() ? null : this.squeezePlan(field, s, range, sinceGreen));
     for (const o of field) {
