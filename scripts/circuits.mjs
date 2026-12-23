@@ -25,6 +25,10 @@ export const CIRCUITS = {
     pitWays: [28119448], start: [-37.8500562, 144.9689843], smooth: 5,
     // the 2022 layout's numbering (14 turns: the old T9-T10 chicane is now a flat-out sweep), placed at
     // the tight points of the imported lap
+    // T6: the lap turns from Albert Road Drive into Lakeside Drive, a 90-degree junction in OSM; the
+    // circuit's corner was widened 7.5 m on the inside for 2022 (a 219 km/h sweeper): eased to a 43 m
+    // radius, which moves its apex that far in
+    ease: [[-37.837975, 144.967943, 43]],
     corners: [
       ['Turn 1', -37.847613, 144.96602], ['Turn 3', -37.842175, 144.962188], ['Turn 6', -37.837975, 144.967943],
       ['Turn 9', -37.848107, 144.973354], ['Turn 11', -37.853337, 144.97859], ['Turn 13', -37.852088, 144.974115],
