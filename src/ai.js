@@ -337,6 +337,18 @@ function spreadStyle(st, v, quirk = [0, 0, 0]) {
   };
 }
 
+// --- driving states: normal / overtake / defend (see AIDriver.drive) ---
+export const STATE = {
+  look: 0.1, // s between scorings
+  normal: 0.3, // utility of normal driving: overtake and defend need more than this (STATE.base + closing speed) to win
+  stay: 0.15, // bonus on the score of the state it is in, so it doesn't flip with the gap
+  base: 0.4, // utility of a car just closing, before its closing speed adds
+  closing: 20, // m/s of closing that takes the utility from base to full
+  gap: 1.5, // s: only a car within this (at this car's speed, or the other's) counts as ahead or behind
+  range: 120, // m: nor one further than this
+  width: 6, // m across: nor one further than this from its line
+};
+
 // --- pit lane ---
 const PIT_DECIDE = 700; // m before the lane leaves the track: the driver decides whether to stop this lap
 const PIT_STOP_DECEL = 3; // m/s² rolling into the box, so it stops on the marks
@@ -422,6 +434,8 @@ export class AIDriver {
     this.base = line; // the race's line; this.line: its speed profile for this driver and tyres
     this.margin = margin; // the level's braking margin: the share of the plan's braking the driver uses (LEVELS.brake)
     this.line = line.variant ? line.variant(style.corner, style.brake * margin) : line;
+    this.state = 'normal'; // 'normal' | 'overtake' | 'defend' (see drive)
+    this.stateT = 0;
     this.mistake = null; // { from, len, boost }: a braking point missed (see drive)
     this.look = look; // where the speed target is read: { base, perSpeed } (LEVELS)
     this.pace = pace; // share of the line's profile speed this driver carries
@@ -488,8 +502,83 @@ export class AIDriver {
     this.pace = this.basePace * (1 + this.quirk[2] * 0.01 * Math.max(0, v - 1));
   }
 
-  /** Controls for this step. field: every entry in the race. */
+  /**
+   * Controls for this step. field: every entry in the race. The driver is in one of three states
+   * (STATE): `normal` is everything the AI did before there were states (the line, traffic, pit
+   * stops, recovery, the yellow-flag rules); `overtake` and `defend` are scored every STATE.look
+   * seconds but do nothing yet: they fall through to `normal` (so the racecraft in them, #154 and
+   * #158, can be added one at a time without touching today's behaviour).
+   */
   drive(field, sinceGreen, dt) {
+    this.stateT -= dt;
+    if (this.stateT <= 0) {
+      this.stateT += STATE.look;
+      this.updateState(field);
+    }
+    switch (this.state) {
+      case 'overtake': return this.driveOvertake(field, sinceGreen, dt);
+      case 'defend': return this.driveDefend(field, sinceGreen, dt);
+      default: return this.driveNormal(field, sinceGreen, dt);
+    }
+  }
+
+  /** Overtake: no behaviour of its own yet (#154). */
+  driveOvertake(field, sinceGreen, dt) {
+    return this.driveNormal(field, sinceGreen, dt);
+  }
+
+  /** Defend: no behaviour of its own yet (#158). */
+  driveDefend(field, sinceGreen, dt) {
+    return this.driveNormal(field, sinceGreen, dt);
+  }
+
+  /**
+   * Score the three states and move to the best one. The current state gets STATE.stay on its score, so it
+   * doesn't flip back and forth on a changing gap (hysteresis). Reads the race; changes nothing but this.state.
+   */
+  updateState(field) {
+    const u = this.stateScores(field);
+    const bonus = (name) => u[name] + (name === this.state ? STATE.stay : 0);
+    let best = this.state;
+    for (const name of ['normal', 'overtake', 'defend']) if (bonus(name) > bonus(best)) best = name;
+    this.state = best;
+    this.entry.state = best;
+  }
+
+  /**
+   * The utility of each state, 0..1: normal always STATE.normal; overtake rises with how fast this car closes on a
+   * car ahead in its way; defend with how fast a faster car closes from behind. Neither applies (0) where the
+   * racing is off: under a yellow or the safety car (Flags.restricted: the flag rules are the flags' own, and
+   * `Flags.passable` / `owesTo` stay where they are), in the pit lane or bound for it, in recovery or off the track,
+   * and for defend: when lapped (a blue flag) or when the car behind is owed a place.
+   */
+  stateScores(field) {
+    const out = { normal: STATE.normal, overtake: 0, defend: 0 };
+    const e = this.entry, car = e.physics, race = this.race;
+    if (!race || e.finished || e.retired || car.onPitLane || this.pit || this.rec || this.rejoin || this.parking) return out;
+    const P = car.track, L = P.length, flags = race.flags;
+    if (Math.abs(car.lateral) > P.hwNear(car.trackIndex) || flags.restricted(car.trackS)) return out;
+    const v = Math.max(1, car.speed);
+    for (const o of field) {
+      if (o === e || o.finished || o.retired || o.physics.ghost || o.physics.onPitLane) continue;
+      const op = o.physics, d = lapDelta(op.trackS, car.trackS, L);
+      if (Math.abs(op.lateral - car.lateral) > STATE.width || Math.abs(d) > STATE.range) continue;
+      if (d > 0) {
+        // ahead: closing on it?
+        const closing = v - op.speed;
+        if (closing > 0 && d / v < STATE.gap) out.overtake = Math.max(out.overtake, Math.min(1, STATE.base + closing / STATE.closing));
+      } else {
+        // behind: a faster car closing (not one this car is lapping, nor owed a place by us)
+        const closing = op.speed - v, behind = -d;
+        const lapped = Math.abs(o.progress - e.progress) > L / 2 || o.lap > e.lap;
+        if (closing > 0 && behind / Math.max(1, op.speed) < STATE.gap && !lapped && !flags.owesTo(e, o)) out.defend = Math.max(out.defend, Math.min(1, STATE.base + closing / STATE.closing));
+      }
+    }
+    return out;
+  }
+
+  /** The AI as it drove before it had states: see `drive`. */
+  driveNormal(field, sinceGreen, dt) {
     const car = this.entry.physics;
     const P = car.track;
     const L = P.length;
@@ -1842,6 +1931,8 @@ export class Race {
         e.driver.parking = null;
         e.driver.rejoin = null;
         e.driver.mistake = null;
+        e.driver.state = 'normal';
+        e.driver.stateT = 0;
       }
     }
     this.rank();

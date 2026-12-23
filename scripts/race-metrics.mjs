@@ -55,6 +55,7 @@ export class RaceMetrics {
     this.where = { brake: 0, corner: 0, straight: 0 };
     this.spots = new Map(); // lap-s bucket (100 m) -> clean + contact passes
     this.swaps = 0;
+    this.stateTime = { normal: 0, overtake: 0, defend: 0 }; // car-seconds in each AI driving state (#157)
     this.pending = new Map(); // pair key -> a flip waiting to hold
     this.failed = { clean: 0, contact: 0 };
     this.defends = { moves: 0, braking: 0, steered: 0, steeredBraking: 0 };
@@ -99,6 +100,7 @@ export class RaceMetrics {
 
   look(dt) {
     const { race, P, CONTACTS } = this, E = race.entries, flags = race.flags, time = race.time;
+    for (const e of E) if (!this.out(e)) this.stateTime[e.state ?? 'normal'] += dt;
     // touches (CONTACTS counts them per entry)
     for (const e of E) {
       const c = CONTACTS.involving.get(e) ?? 0;
@@ -258,6 +260,7 @@ export class RaceMetrics {
       stuckBehind: this.stuckBehind,
       stuckBehindPerCarLap: this.stuckBehind / (this.n * laps),
       stopped: { ...this.stopped },
+      stateTime: { ...this.stateTime },
     };
   }
 }
