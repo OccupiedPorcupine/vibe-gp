@@ -638,6 +638,9 @@ export class AIDriver {
     // the target a little ahead: the brake pedal takes a moment to come on
     const vLine = this.line.vAt(s + this.look.base + v * this.look.perSpeed);
     let vt = vLine * (this.pace + this.wobble) * massSpeed(car.mass, vLine);
+    // in a slipstream the car can go faster than its plan (the plan's straight speed is a share of the line's
+    // top, not what the car can do: it is held at pace * top). Aim for the speed the less drag gives: v ~ drag^(-1/3)
+    if (car.tow < 1) vt *= TOW.plan * (car.tow ** (-1 / 3) - 1) + 1;
     // mistakes: now and then, heading into a braking zone, the driver gets the corner wrong.
     // 'wide': misses the braking point, carries too much speed in and misses the apex
     // (less steering through the corner), running wide, often across the grass or into the
@@ -1377,6 +1380,56 @@ export function marshalLift(e) {
  * is the step its box i last touched another car (for the debug overlay). timing: set it to
  * add up the time collideCars() takes in ms (scripts/collision-perf.mjs).
  */
+/**
+ * Slipstream (#153). A car close behind another on a straight, in its line, has less drag: the
+ * leader makes a wake of slower air. The follower's ground drag is multiplied by (1 - cut), where
+ * cut = max * exp(-gap / decay) * (lateral fade), the leader is not affected, and nothing else
+ * (downforce: dirty air is #162; DRS: #161).
+ *
+ * The figures: wind-tunnel and CFD work on following Grand Prix cars (Newbon, Sims-Williams &
+ * Dominy, SAE 2014-01-0600 / 2017-01-1546, and Newbon's Durham thesis) finds the follower's drag
+ * falling by up to 29% at the shortest spacings, with the drag back to its isolated value once
+ * the car is more than about half a car width off line; broadcast and fan sources put the tow at
+ * 10-15 km/h at the end of a long straight from about a second back. With the car's top speed set
+ * by power against drag (v ~ drag^(-1/3)), a 10-12% cut at 40-50 m gives about 3-4% (8-12 km/h
+ * at 80 m/s) and a 25% cut at a car length (the draft of a close follow) about 9%.
+ *  plan:   share of the speed the tow could give that the AI's target takes up (0: none, the AI cars then gain nothing)
+ *  max:    drag cut at touching distance
+ *  decay:  m over which the cut falls to 1/e
+ *  range:  m behind the leader past which there is none
+ *  lat0/lat1: sideways offset (m) up to which the cut is full, and from which there is none
+ *  minSpeed: m/s below which there is none (it's for the straights; in a corner the wake isn't behind the car)
+ *  align:  cos of the angle between the two cars' headings, at least
+ */
+export const TOW = { plan: 1, max: 0.25, decay: 55, range: 120, lat0: 0.8, lat1: 2.6, minSpeed: 35, align: 0.97 };
+
+/** Set every car's `physics.tow` from the cars ahead of it (once per physics step, before they step). */
+export function applyTow(field) {
+  for (const f of field) f.physics.tow = 1;
+  for (const f of field) {
+    const pf = f.physics;
+    if (pf.ghost || pf.onPitLane || pf.airborne || f.retired || pf.speed < TOW.minSpeed) continue;
+    if (Math.abs(pf.lateral) > pf.track.hwNear(pf.trackIndex) + 0.5) continue; // off the track
+    let cut = 0;
+    for (const l of field) {
+      if (l === f) continue;
+      const pl = l.physics;
+      if (pl.ghost || pl.onPitLane || pl.airborne || pl.speed < TOW.minSpeed) continue;
+      const dx = pf.position.x - pl.position.x, dz = pf.position.z - pl.position.z;
+      if (dx * dx + dz * dz > TOW.range * TOW.range) continue;
+      const fx = Math.sin(pl.yaw), fz = Math.cos(pl.yaw);
+      const back = -(dx * fx + dz * fz); // how far behind the leader's rear (centre to centre, minus nothing)
+      if (back < 0 || back > TOW.range) continue;
+      const lat = Math.abs(dx * fz - dz * fx);
+      if (lat >= TOW.lat1) continue;
+      if (Math.cos(pf.yaw - pl.yaw) < TOW.align) continue;
+      const c = TOW.max * Math.exp(-Math.max(0, back - 4.5) / TOW.decay) * Math.min(1, (TOW.lat1 - lat) / (TOW.lat1 - TOW.lat0));
+      if (c > cut) cut = c;
+    }
+    pf.tow = 1 - cut;
+  }
+}
+
 export const CONTACTS = { touches: 0, hard: 0, involving: new Map(), parts: new Map(), launches: 0, rear: 0, rearHard: 0, step: 0, timing: false, ms: 0 };
 let stepNo = 0;
 
@@ -1958,6 +2011,7 @@ export class Race {
   stepAI(holding, dt, settings = {}) {
     this.time += dt;
     if (!holding) this.sinceGreen += dt;
+    applyTow(this.entries); // (the player's car takes it on its next step, in main.js)
     for (const e of this.entries) {
       if (e.isPlayer) continue;
       const p = e.physics;
