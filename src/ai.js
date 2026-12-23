@@ -341,12 +341,30 @@ function spreadStyle(st, v, quirk = [0, 0, 0]) {
 }
 
 // --- driving states: normal / overtake / defend (see AIDriver.drive) ---
+/**
+ * Overtake (#154), per style: what a driver does differently while it is in the overtake state
+ * behind a car it is catching. (Each is a knob to tune; the style scales how brave it is.)
+ *  gap:    the following gap behind the car ahead as a share of the normal one (7 m + 0.15 s of
+ *          speed, times the style's own gap). Without it the faster car sits ~30 m back, matches
+ *          the leader's speed and never closes enough to go for a pass.
+ *  commit: how close (m) it must be, with more speed in hand than the car ahead, before it picks
+ *          a side and moves out for a pass (normally 20).
+ *  pass:   share of the style's closing speed (st.pass) at which a catching car is a pass to make.
+ * Not used for the player's car: the extra room around it (+3 m) and the normal rules stay.
+ */
+export const OVERTAKE = {
+  aggressive: { gap: 0.5, commit: 34, pass: 0.5 },
+  balanced: { gap: 0.65, commit: 28, pass: 0.7 },
+  smooth: { gap: 0.8, commit: 24, pass: 0.9 },
+  rookie: { gap: 0.65, commit: 28, pass: 0.7 },
+};
 export const STATE = {
   look: 0.1, // s between scorings
   normal: 0.3, // utility of normal driving: overtake and defend need more than this (STATE.base + closing speed) to win
   stay: 0.15, // bonus on the score of the state it is in, so it doesn't flip with the gap
   base: 0.4, // utility of a car just closing, before its closing speed adds
   closing: 20, // m/s of closing that takes the utility from base to full
+  want: 3, // m/s: how much faster than it is going it counts itself as wanting to go (held behind a car at its speed)
   gap: 1.5, // s: only a car within this (at this car's speed, or the other's) counts as ahead or behind
   range: 120, // m: nor one further than this
   width: 6, // m across: nor one further than this from its line
@@ -525,7 +543,7 @@ export class AIDriver {
     }
   }
 
-  /** Overtake: no behaviour of its own yet (#154). */
+  /** Overtake (#154): driveNormal with the OVERTAKE knobs for this style (see driveNormal's traffic loop). */
   driveOvertake(field, sinceGreen, dt) {
     return this.driveNormal(field, sinceGreen, dt);
   }
@@ -568,7 +586,8 @@ export class AIDriver {
       if (Math.abs(op.lateral - car.lateral) > STATE.width || Math.abs(d) > STATE.range) continue;
       if (d > 0) {
         // ahead: closing on it?
-        const closing = v - op.speed;
+        // (a car held at the speed of the one ahead has no closing speed: count what it would drive, up to STATE.want faster)
+        const closing = Math.min(this.vWant ?? v, v + STATE.want) - op.speed;
         if (closing > 0 && d / v < STATE.gap) out.overtake = Math.max(out.overtake, Math.min(1, STATE.base + closing / STATE.closing));
       } else {
         // behind: a faster car closing (not one this car is lapping, nor owed a place by us)
@@ -726,6 +745,7 @@ export class AIDriver {
     let blocker = null, blockerLat = 0, blockerD = Infinity, blockerLine = 0, blockerExtra = 0, beside = null, besideLat = 0, besideDl = 0, besideExtra = 0;
     // the first seconds after the start the pack is bunched: give everyone more room
     const startGap = sinceGreen < 8 ? 4 : 0;
+    const ov = this.state === 'overtake' ? OVERTAKE[this.baseStyle.name.toLowerCase()] ?? OVERTAKE.balanced : null;
     // stopped cars in the way: a way round them (they're left out of the traffic below)
     const sq = (this.squeeze = this.pitBound() ? null : this.squeezePlan(field, s, range, sinceGreen));
     for (const o of field) {
@@ -767,13 +787,14 @@ export class AIDriver {
         }
         // don't run into it: be at its speed by the time we're a following gap behind,
         // unless we'll already be clear of it by the time we get there
-        const gap = d - ((7 + v * 0.15) * st.gap + startGap + (o.isPlayer ? 3 : 0));
+        const ovo = ov && !o.isPlayer ? ov : null; // (never closer behind the player than before)
+        const gap = d - ((7 + v * 0.15) * st.gap * (ovo ? ovo.gap : 1) + startGap + (o.isPlayer ? 3 : 0));
         const safe = Math.sqrt(opV ** 2 + 2 * PARAMS.brakeDecel * 0.6 * Math.max(0, gap));
         // (a car that owes us a place under yellow: go and take it back, alongside if need be)
         const owesUs = !!flags && flags.owesTo(o, this.entry);
         if (Math.abs(opLat - planned) < width || (d < 12 && !owesUs)) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
         // the nearest car we're catching is the one to pass
-        const needPass = (closing > st.pass || (vt > opV + 2 && d < 20) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry));
+        const needPass = (closing > st.pass * (ovo ? ovo.pass : 1) || (vt > opV + 2 && d < (ovo ? ovo.commit : 20)) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry));
         if (needPass && d < blockerD) {
           blocker = op;
           blockerLat = opLat;
@@ -866,6 +887,7 @@ export class AIDriver {
     }
     // no way through: wait behind it for the marshals (it doesn't count as being stuck)
     this.waiting = sq?.blocked && sq.d > 3 && sq.d < 30 ? (this.waiting ?? 0) + dt : 0;
+    this.vWant = vt; // what it would drive with the road clear (the overtake state reads it: a car held up has no closing speed)
     vt = Math.min(vt, follow);
     // emergency: about to run into the back of someone, whatever the plan
     if (this.closeBehind) {
