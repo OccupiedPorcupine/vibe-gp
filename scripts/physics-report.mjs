@@ -78,6 +78,7 @@ const REAL_POLE = {
   zandvoort: { time: 68.662, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Dutch_Grand_Prix' },
   monza: { time: 78.792, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Italian_Grand_Prix' },
   singapore: { time: 89.158, who: 'Russell, 2025', src: 'https://en.wikipedia.org/wiki/2025_Singapore_Grand_Prix' },
+  cota: { time: 92.51, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_United_States_Grand_Prix' },
   interlagos: { time: 69.511, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_S%C3%A3o_Paulo_Grand_Prix' },
   // 2025's pole (1:47.934) was set on intermediates in the wet
   lasvegas: { time: 92.312, who: 'Russell, 2024', src: 'https://en.wikipedia.org/wiki/2024_Las_Vegas_Grand_Prix' },
@@ -128,6 +129,10 @@ const POINTS = {
   singapore: [
     { name: 'Turn 1', type: 'min', corner: 'Turn 1' },
     { name: 'Bay', type: 'min', corner: 'Bay' },
+  ],
+  cota: [
+    { name: 'into the T12 hairpin', type: 'max', corner: 'Turn 12' },
+    { name: 'Turn 1 (top of the climb)', type: 'min', corner: 'Turn 1' },
   ],
   interlagos: [
     { name: 'into the Senna S', type: 'max', corner: 'S do Senna' },
