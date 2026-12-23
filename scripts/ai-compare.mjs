@@ -60,7 +60,9 @@ const METRICS = [
   ['stuck behind (s per car-lap)', (r) => r.stuckBehind, -1],
   // regression metrics
   ['car-to-car touches', (r) => r.touches, -1, 'contacts'],
+  ['  rear-end touches', (r) => r.rear ?? 0, -1],
   ['hard contacts', (r) => r.hard, -1, null, true],
+  ['  of them rear-end', (r) => r.rearHard ?? 0, -1],
   ['launches', (r) => r.launches, -1, null, true],
   ['wall touch frames', (r) => r.wallTouch, -1, 'walls'],
   ['wall hit frames', (r) => r.wallHit, -1],

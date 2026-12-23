@@ -228,6 +228,8 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
   const line = {
     lat,
     vlim,
+    /** The deceleration (m/s^2) the profile's braking zones are planned with at speed v (variants: their own). */
+    decel: (v) => current.brake * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v),
     segments: K,
     segOf,
     profile,
@@ -241,7 +243,8 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
         if (variants.size > 300) variants.clear(); // the chaos slider makes many; rebuilt as needed
         const arr = new Float64Array(N);
         profile(current.scale, current.brake * brake, arr, corner);
-        variants.set(key, { ...line, vlim: arr, vAt: (s) => vAtIn(arr, s) });
+        const b = current.brake * brake;
+        variants.set(key, { ...line, vlim: arr, vAt: (s) => vAtIn(arr, s), decel: (v) => b * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v) });
       }
       return variants.get(key);
     },
@@ -638,6 +641,27 @@ export class AIDriver {
     // the target a little ahead: the brake pedal takes a moment to come on
     const vLine = this.line.vAt(s + this.look.base + v * this.look.perSpeed);
     let vt = vLine * (this.pace + this.wobble) * massSpeed(car.mass, vLine);
+    // in a slipstream the car can go faster than its plan (the plan's straight speed is a share of the line's
+    // top, not what the car can do: it is held at pace * top). Aim for the speed the less drag gives: v ~ drag^(-1/3)
+    // The braking is planned for the plan's speed, so the extra speed must be shed by braking earlier, with the plan's own
+    // deceleration (it is not braked harder than the level's margin allows): walk the plan's speed ahead, node by node,
+    // each node allowed the plan's speed (plus the extra where the plan is still flat, on the straight) or the speed
+    // from which the plan's braking gets to the next node's. At the first node that is the plan's braking curve carried
+    // on up the straight: the towed car joins it where its extra speed meets it, i.e. earlier by the braking distance
+    // of the extra speed.
+    if (car.tow < 1 && vLine > 1) {
+      const r = vt / vLine, extra = vt * (TOW.plan * (car.tow ** (-1 / 3) - 1)); // r: the plan's share of the line's speed (pace, mass)
+      const s0 = s + this.look.base + v * this.look.perSpeed, n = Math.round(TOW.lookD / TOW.stepD), seg = TOW.stepD;
+      let next = Infinity;
+      for (let k = n; k >= 1; k--) {
+        const plan = this.line.vAt(s0 + k * seg) * r;
+        let allow = plan + (plan >= vt - 1 ? extra : 0);
+        if (next < Infinity) allow = Math.min(allow, Math.sqrt(next * next + 2 * r * r * this.line.decel(next / r) * seg));
+        next = allow;
+      }
+      this.dbgT = { vt0: vt, extra, next, r };
+      vt = Math.max(vt, Math.min(vt + extra, Math.sqrt(next * next + 2 * r * r * this.line.decel(next / r) * seg)));
+    }
     // mistakes: now and then, heading into a braking zone, the driver gets the corner wrong.
     // 'wide': misses the braking point, carries too much speed in and misses the apex
     // (less steering through the corner), running wide, often across the grass or into the
@@ -1377,7 +1401,58 @@ export function marshalLift(e) {
  * is the step its box i last touched another car (for the debug overlay). timing: set it to
  * add up the time collideCars() takes in ms (scripts/collision-perf.mjs).
  */
-export const CONTACTS = { touches: 0, hard: 0, involving: new Map(), parts: new Map(), launches: 0, step: 0, timing: false, ms: 0 };
+/**
+ * Slipstream (#153). A car close behind another on a straight, in its line, has less drag: the
+ * leader makes a wake of slower air. The follower's ground drag is multiplied by (1 - cut), where
+ * cut = max * exp(-gap / decay) * (lateral fade), the leader is not affected, and nothing else
+ * (downforce: dirty air is #162; DRS: #161).
+ *
+ * The figures: wind-tunnel and CFD work on following Grand Prix cars (Newbon, Sims-Williams &
+ * Dominy, SAE 2014-01-0600 / 2017-01-1546, and Newbon's Durham thesis) finds the follower's drag
+ * falling by up to 29% at the shortest spacings, with the drag back to its isolated value once
+ * the car is more than about half a car width off line; broadcast and fan sources put the tow at
+ * 10-15 km/h at the end of a long straight from about a second back. With the car's top speed set
+ * by power against drag (v ~ drag^(-1/3)), a 10-12% cut at 40-50 m gives about 3-4% (8-12 km/h
+ * at 80 m/s) and a 25% cut at a car length (the draft of a close follow) about 9%.
+ *  stepD, lookD: the braking-curve check below looks every stepD m up to lookD m ahead
+ *  plan:   share of the speed the tow could give that the AI's target takes up (0: none, the AI cars then gain nothing)
+ *  max:    drag cut at touching distance
+ *  decay:  m over which the cut falls to 1/e
+ *  range:  m behind the leader past which there is none
+ *  lat0/lat1: sideways offset (m) up to which the cut is full, and from which there is none
+ *  minSpeed: m/s below which there is none (it's for the straights; in a corner the wake isn't behind the car)
+ *  align:  cos of the angle between the two cars' headings, at least
+ */
+export const TOW = { stepD: 20, lookD: 420, plan: 1, max: 0.25, decay: 55, range: 120, lat0: 0.8, lat1: 2.6, minSpeed: 35, align: 0.97 };
+
+/** Set every car's `physics.tow` from the cars ahead of it (once per physics step, before they step). */
+export function applyTow(field) {
+  for (const f of field) f.physics.tow = 1;
+  for (const f of field) {
+    const pf = f.physics;
+    if (pf.ghost || pf.onPitLane || pf.airborne || f.retired || pf.speed < TOW.minSpeed) continue;
+    if (Math.abs(pf.lateral) > pf.track.hwNear(pf.trackIndex) + 0.5) continue; // off the track
+    let cut = 0;
+    for (const l of field) {
+      if (l === f) continue;
+      const pl = l.physics;
+      if (pl.ghost || pl.onPitLane || pl.airborne || pl.speed < TOW.minSpeed) continue;
+      const dx = pf.position.x - pl.position.x, dz = pf.position.z - pl.position.z;
+      if (dx * dx + dz * dz > TOW.range * TOW.range) continue;
+      const fx = Math.sin(pl.yaw), fz = Math.cos(pl.yaw);
+      const back = -(dx * fx + dz * fz); // how far behind the leader's rear (centre to centre, minus nothing)
+      if (back < 0 || back > TOW.range) continue;
+      const lat = Math.abs(dx * fz - dz * fx);
+      if (lat >= TOW.lat1) continue;
+      if (Math.cos(pf.yaw - pl.yaw) < TOW.align) continue;
+      const c = TOW.max * Math.exp(-Math.max(0, back - 4.5) / TOW.decay) * Math.min(1, (TOW.lat1 - lat) / (TOW.lat1 - TOW.lat0));
+      if (c > cut) cut = c;
+    }
+    pf.tow = 1 - cut;
+  }
+}
+
+export const CONTACTS = { touches: 0, hard: 0, involving: new Map(), parts: new Map(), launches: 0, rear: 0, rearHard: 0, step: 0, timing: false, ms: 0 };
 let stepNo = 0;
 
 /** Car-to-car contact for every pair in the field, once per physics step of dt seconds. */
@@ -1392,6 +1467,13 @@ export function collideCars(field, dt = 1 / 120) {
       if (!hit) continue;
       CONTACTS.touches++;
       if (hit > 5) CONTACTS.hard++;
+      // a rear-end touch: heading the same way, and the other car mostly ahead or behind rather than beside
+      const pa = field[a].physics, pb = field[b].physics;
+      const fx = Math.sin(pa.yaw), fz = Math.cos(pa.yaw), dx = pb.position.x - pa.position.x, dz = pb.position.z - pa.position.z;
+      if (Math.cos(pa.yaw - pb.yaw) > 0.7 && Math.abs(dx * fx + dz * fz) > 2 * Math.abs(dx * fz - dz * fx)) {
+        CONTACTS.rear++;
+        if (hit > 5) CONTACTS.rearHard++;
+      }
       for (const e of [field[a], field[b]]) CONTACTS.involving.set(e, (CONTACTS.involving.get(e) ?? 0) + 1);
     }
   }
@@ -1951,6 +2033,7 @@ export class Race {
   stepAI(holding, dt, settings = {}) {
     this.time += dt;
     if (!holding) this.sinceGreen += dt;
+    applyTow(this.entries); // (the player's car takes it on its next step, in main.js)
     for (const e of this.entries) {
       if (e.isPlayer) continue;
       const p = e.physics;
