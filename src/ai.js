@@ -349,14 +349,15 @@ function spreadStyle(st, v, quirk = [0, 0, 0]) {
  *          the leader's speed and never closes enough to go for a pass.
  *  commit: how close (m) it must be, with more speed in hand than the car ahead, before it picks
  *          a side and moves out for a pass (normally 20).
+ *  margin: m/s it must want to go faster than the car ahead (its target, tow included, over that car's speed) to go for it (normally 2)
  *  pass:   share of the style's closing speed (st.pass) at which a catching car is a pass to make.
  * Not used for the player's car: the extra room around it (+3 m) and the normal rules stay.
  */
 export const OVERTAKE = {
-  aggressive: { gap: 0.5, commit: 34, pass: 0.5 },
-  balanced: { gap: 0.65, commit: 28, pass: 0.7 },
-  smooth: { gap: 0.8, commit: 24, pass: 0.9 },
-  rookie: { gap: 0.65, commit: 28, pass: 0.7 },
+  aggressive: { gap: 0.5, commit: 34, margin: 0.4, pass: 0.5 },
+  balanced: { gap: 0.65, commit: 28, margin: 0.8, pass: 0.7 },
+  smooth: { gap: 0.8, commit: 24, margin: 1.5, pass: 0.9 },
+  rookie: { gap: 0.65, commit: 28, margin: 0.8, pass: 0.7 },
 };
 export const STATE = {
   look: 0.1, // s between scorings
@@ -678,7 +679,6 @@ export class AIDriver {
         if (next < Infinity) allow = Math.min(allow, Math.sqrt(next * next + 2 * r * r * this.line.decel(next / r) * seg));
         next = allow;
       }
-      this.dbgT = { vt0: vt, extra, next, r };
       vt = Math.max(vt, Math.min(vt + extra, Math.sqrt(next * next + 2 * r * r * this.line.decel(next / r) * seg)));
     }
     // mistakes: now and then, heading into a braking zone, the driver gets the corner wrong.
@@ -794,7 +794,7 @@ export class AIDriver {
         const owesUs = !!flags && flags.owesTo(o, this.entry);
         if (Math.abs(opLat - planned) < width || (d < 12 && !owesUs)) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
         // the nearest car we're catching is the one to pass
-        const needPass = (closing > st.pass * (ovo ? ovo.pass : 1) || (vt > opV + 2 && d < (ovo ? ovo.commit : 20)) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry));
+        const needPass = (closing > st.pass * (ovo ? ovo.pass : 1) || (vt > opV + (ovo ? ovo.margin : 2) && d < (ovo ? ovo.commit : 20)) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry));
         if (needPass && d < blockerD) {
           blocker = op;
           blockerLat = opLat;
