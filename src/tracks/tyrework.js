@@ -4,7 +4,7 @@
 // circuit missing here gets the mean of the others). Made by `node scripts/tyre-work.mjs`;
 // regenerate after changing the car physics, the AI or a track.
 export const TYRE_WORK = {
-  albertpark: [0.823, 1.028],
+  albertpark: [0.832, 1.024],
   barcelona: [1.002, 1.225],
   hungaroring: [0.965, 1.319],
   imola: [0.834, 1.106],
