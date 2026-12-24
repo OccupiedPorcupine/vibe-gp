@@ -850,16 +850,10 @@ export class TrackPath {
   }
 
   /**
-   * Barrier polylines: { pts: [[x, z, y], ...], closed, render, kind } (y = foot height).
-   * Main walls also carry idx (the centreline sample of each point) and side (+1 left).
-   * kind: 'main' (track walls incl. the pit wall), 'pit' (lane's outer wall),
-   * 'close' (short walls closing the run-off at the pit entry and exit).
-   */
-  /**
    * A closing wall from a main-wall end m to a pit lane outer-wall end e: straight, unless the
    * straight line bulges in toward the track, nearer its asphalt than CLOSE_CLEAR m and than
    * either end (a long one across the outside of a bend: Silverstone's pit exit, across the Farm
-   * kink, came to 0.2 m of the edge and every car leaving the pits clipped it). Then it bends
+   * kink, came 0.4 m inside the asphalt and every car leaving the pits clipped it). Then it bends
    * round the edge instead, as far off it as that.
    */
   closeWall(m, e) {
@@ -880,6 +874,12 @@ export class TrackPath {
     return bent ? pts : [m, e];
   }
 
+  /**
+   * Barrier polylines: { pts: [[x, z, y], ...], closed, render, kind } (y = foot height).
+   * Main walls also carry idx (the centreline sample of each point) and side (+1 left).
+   * kind: 'main' (track walls incl. the pit wall), 'pit' (lane's outer wall),
+   * 'close' (short walls closing the run-off at the pit entry and exit).
+   */
   buildWallLines() {
     const lines = [];
     const N = this.N;
