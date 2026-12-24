@@ -17,6 +17,7 @@ export const TYRE_WORK = {
   nordschleife: [0.797, 0.935],
   nurburgring: [0.888, 1.177],
   oval: [1.052, 1.069],
+  silverstone: [0.873, 1.097],
   singapore: [0.889, 1.221],
   spa: [0.826, 0.94],
   suzuka: [0.939, 1.137],
