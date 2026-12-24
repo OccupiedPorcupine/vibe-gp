@@ -165,7 +165,7 @@ function learn(def) {
 
 const ids = process.argv.slice(2);
 const defs = ids.length ? TRACKS.filter((t) => ids.includes(t.id)) : TRACKS;
-const out = { ...AI_PACE };
+const out = process.env.OUT ? {} : { ...AI_PACE }; // OUT=file.json: only the learned tracks, as JSON (no write to the profiles file)
 for (const def of defs) {
   const t0 = performance.now();
   if (process.env.CONVERT_ONLY) { // the old profile in the new units, no learning (LEGACY=1)
@@ -184,6 +184,7 @@ for (const def of defs) {
   if (r.seg) out[def.id] = { brake: r.brake, seg: r.seg }; // (uniform 20 m segments: no `edges`)
   console.log(`${def.id.padEnd(12)} brake ${r.brake}  plain ${r.base ? formatTime(r.base) : 'not clean'} -> learned ${r.time ? formatTime(r.time) : 'FAILED (kept old)'}  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
 }
+if (process.env.OUT) { writeFileSync(process.env.OUT, JSON.stringify(out)); process.exit(0); }
 // (a converted brake is printed as the JS number it is: old x 0.7 unrounded)
 const body = Object.keys(out).sort().map((id) => `  ${id}: { brake: ${out[id].brake}, seg: [${out[id].seg.join(', ')}]${out[id].edges ? `, edges: [${out[id].edges.join(', ')}]` : ''} },`).join('\n');
 const header = readFileSync(new URL(PACE_FILE, import.meta.url), 'utf8').split('export const AI_PACE')[0];
