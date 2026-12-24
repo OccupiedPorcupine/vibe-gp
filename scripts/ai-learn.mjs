@@ -26,9 +26,13 @@ globalThis.Path2D ??= class { constructor() {} };
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
-const { racingLine, AIDriver, Entry, LONG_LOOK, AI_SEG } = await import('../src/ai.js');
+const { racingLine, AIDriver, Entry, LONG_LOOK, AI_SEG, LINE } = await import('../src/ai.js');
+// MINCURV=1: the minimum-curvature racing line (#206); the profiles go to src/tracks/aipaceMc.js
+if (process.env.MINCURV) LINE.minCurv = true;
 const { formatTime } = await import('../src/race.js');
-const { AI_PACE } = await import('../src/tracks/aipace.js');
+const MC = !!process.env.MINCURV;
+const PACE_FILE = MC ? '../src/tracks/aipaceMc.js' : '../src/tracks/aipace.js';
+const AI_PACE = MC ? (await import('../src/tracks/aipaceMc.js')).AI_PACE_MC : (await import('../src/tracks/aipace.js')).AI_PACE;
 
 const OFF = new Set(['grass', 'gravel', 'runoff']);
 // LEARN_PACE=0.97 learns a profile that much slower, for a track that races worse than its lone lap
@@ -180,5 +184,5 @@ for (const def of defs) {
 }
 // (a converted brake is printed as the JS number it is: old x 0.7 unrounded)
 const body = Object.keys(out).sort().map((id) => `  ${id}: { brake: ${out[id].brake}, seg: [${out[id].seg.join(', ')}]${out[id].edges ? `, edges: [${out[id].edges.join(', ')}]` : ''} },`).join('\n');
-const header = readFileSync(new URL('../src/tracks/aipace.js', import.meta.url), 'utf8').split('export const AI_PACE')[0];
-writeFileSync(new URL('../src/tracks/aipace.js', import.meta.url), `${header}export const AI_PACE = {\n${body}\n};\n`);
+const header = readFileSync(new URL(PACE_FILE, import.meta.url), 'utf8').split('export const AI_PACE')[0];
+writeFileSync(new URL(PACE_FILE, import.meta.url), `${header}export const ${MC ? 'AI_PACE_MC' : 'AI_PACE'} = {\n${body}\n};\n`);

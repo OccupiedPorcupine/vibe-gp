@@ -41,6 +41,8 @@ import { TYRE, COMPOUNDS, COMPOUND_LIST, tempGrip, wearGrip } from './tyres.js';
 import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
 import { PitStop } from './pitStop.js';
 import { AI_PACE } from './tracks/aipace.js';
+import { AI_PACE_MC } from './tracks/aipaceMc.js';
+import { minCurvatureLine } from './lineSolve.js';
 import { BOXES, HULL, GT_SHAPE, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
 import { roadCarLine } from './safetyCar.js';
 import { DAMAGE } from './damage.js';
@@ -111,7 +113,13 @@ export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs)
  * `learned`: { brake, seg: [scale per AI_SEG m], edges?: [where each segment starts, true m] } from src/tracks/aipace.js (made by
  * scripts/ai-learn.mjs; brake = the share of the physics' full-pedal deceleration the plan uses; seg per AI_SEG true metres, or per `edges` segment); by default the track's own entry, or the plain estimate.
  */
-export function racingLine(P, { gripUse = 1.15, learned = globalThis.__NOPACE ? null : AI_PACE[P.def?.id], iters = 600, latOverride = globalThis.__LAT ?? null } = {}) {
+/**
+ * The racing line (#206): `minCurv` builds it as the minimum-curvature line (src/lineSolve.js) rather than by smoothing, with the
+ * profiles learned on that line (src/tracks/aipaceMc.js). Off by default while the profiles are relearned and the AI re-checked.
+ */
+export const LINE = { minCurv: false };
+
+export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PACE_MC : AI_PACE)[P.def?.id] } = {}) {
   const N = P.N;
   const lat = new Float64Array(N);
   const lo = new Float64Array(N), hi = new Float64Array(N);
@@ -133,8 +141,8 @@ export function racingLine(P, { gripUse = 1.15, learned = globalThis.__NOPACE ? 
   const k = Math.max(1, Math.round(12 / P.ds));
   const lx = (i) => P.leftX(i), lz = (i) => P.leftZ(i);
   const qx = (i) => P.px[i] + lx(i) * lat[i], qz = (i) => P.pz[i] + lz(i) * lat[i];
-  if (latOverride) { const o = latOverride(P, { hi, lo, k }); for (let i = 0; i < N; i++) lat[i] = o[i]; } else
-  for (let it = 0; it < iters; it++) {
+  if (LINE.minCurv) lat.set(minCurvatureLine(P, hi, lo)); else
+  for (let it = 0; it < 600; it++) {
     for (let i = 0; i < N; i++) {
       const a = P.wrap(i - k), b = P.wrap(i + k);
       const mx = (qx(a) + qx(b)) / 2, mz = (qz(a) + qz(b)) / 2;

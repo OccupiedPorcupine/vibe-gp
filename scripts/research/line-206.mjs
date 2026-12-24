@@ -34,6 +34,7 @@ globalThis.qp=(m,iters)=>(P,{hi,lo})=>{
 globalThis.qp1=globalThis.qp(1,+(process.env.QI??20000));
 globalThis.qp2=globalThis.qp(2,+(process.env.QI??20000));
 globalThis.qp3=globalThis.qp(3,+(process.env.QI??20000));
+await import('./line-206-qp.mjs');
 const variants=JSON.parse(process.env.V??'[{"n":"base"},{"n":"it20000","iters":20000}]');
 const ids=(process.argv[2]??'spa,monza,montreal,monaco,suzuka').split(',');
 for(const id of ids){
