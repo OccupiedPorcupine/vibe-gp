@@ -313,11 +313,26 @@ const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives
  * 10 AI cars this is what Race always built. (Both cars of a team are the same Team for now: a driver layer comes with
  * #152.)
  */
-export function fieldTeams(teams, playerTeam, opponents) {
+export function fieldTeams(teams, playerTeam, opponents, pick = 'first', seed = 1) {
   const others = teams.filter((t) => t.id !== playerTeam.id);
-  const out = others.slice(0, opponents);
+  const out = opponents >= others.length ? others.slice() : pickTeams(others, opponents, pick, seed);
   for (let i = 0; out.length < opponents && teams.length; i++) out.push(teams[i % teams.length]);
   return out;
+}
+/**
+ * `k` of the other teams (k < their number), in their own order: 'first' the first k (the front of the field: what
+ * `?ai=n` always took), 'spread' evenly through the whole list (front, middle and back), 'random' any k (from `seed`).
+ */
+function pickTeams(others, k, pick, seed) {
+  const n = others.length;
+  let idx;
+  if (pick === 'spread') idx = Array.from({ length: k }, (_, i) => (k === 1 ? Math.floor(n / 2) : Math.round((i * (n - 1)) / (k - 1))));
+  else if (pick === 'random') {
+    const rand = mulberry32((seed ^ 0x2545f491) >>> 0), all = others.map((_, i) => i);
+    for (let i = n - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+    idx = all.slice(0, k).sort((a, b) => a - b);
+  } else idx = Array.from({ length: k }, (_, i) => i);
+  return idx.map((i) => others[i]);
 }
 const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced'];
 
@@ -1921,7 +1936,7 @@ export function teamPace(index, level = 'normal') {
  * in pace order with the player at the back (or `playerSlot`).
  */
 export class Race {
-  constructor(path, playerTeam, playerPhysics, teams, { opponents = 10, laps = 5, level = 'normal', playerSlot = null, playerSectors = false, seed = (Math.random() * 2 ** 31) | 0, chaos = CHAOS_DEFAULT } = {}) {
+  constructor(path, playerTeam, playerPhysics, teams, { opponents = 10, laps = 5, level = 'normal', playerSlot = null, playerSectors = false, pick = 'first', seed = (Math.random() * 2 ** 31) | 0, chaos = CHAOS_DEFAULT } = {}) {
     this.path = path;
     this.laps = laps;
     this.line = racingLine(path);
@@ -1939,7 +1954,7 @@ export class Race {
     this.time = 0;
     this.sinceGreen = 0;
     this.board = new SectorBoard(); // sector bests of every car (purple)
-    const rivals = fieldTeams(teams, playerTeam, opponents);
+    const rivals = fieldTeams(teams, playerTeam, opponents, pick, seed);
     const n = rivals.length + 1;
     const pSlot = playerSlot ?? n - 1;
     this.teams = teams;
