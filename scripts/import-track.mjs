@@ -25,7 +25,9 @@
 //     Silverstone's "National Pit Straight"), chained into the longest path that leaves and rejoins the
 //     lap, oriented in the racing direction.
 //     Corners tighter than `minRadius` (default 12.5 m) are eased locally: some OSM hairpins
-//     are drawn as a curl tighter than the real kerb-to-kerb line. Parallel sections closer
+//     are drawn as a curl tighter than the real kerb-to-kerb line. `ease: [[lat, lon, radius,
+//     reach]]` eases one corner further, where a street circuit's corner is a curve across a
+//     junction that OSM has as two roads meeting at a point. Parallel sections closer
 //     than the game's road plus a wall each side (e.g. Baku's two carriageways of Neftchilar
 //     Avenue, mapped as lane centrelines) are eased apart to share a median barrier.
 //  6. Points are projected (equirectangular about the circuit) to metres with the start line
@@ -278,7 +280,13 @@ out body;`;
   // densify to ~2 m, light smoothing (closed)
   const dens = densify(pts, 2, true);
   const minR = c.minRadius ?? 12.5;
-  const sm = limitRadius(separate(limitRadius(smoothClosed(dens, c.smooth ?? 2), minR), c.minGap ?? (c.width ?? 14) + 7.5), minR);
+  let sm = limitRadius(separate(limitRadius(smoothClosed(dens, c.smooth ?? 2), minR), c.minGap ?? (c.width ?? 14) + 7.5), minR);
+  // `ease`: [[lat, lon, radius, reach = 60], ...]: the lap within `reach` m of the point eased to at least
+  // `radius`, where the circuit's corner is a curve across a junction that OSM maps as a sharp vertex
+  for (const [la, lo, r, reach = 60] of c.ease ?? []) {
+    const [ex, ey] = proj(la, lo);
+    sm = limitRadius(sm, r, (q) => Math.hypot(q[0] - ex, q[1] - ey) < reach);
+  }
   const L = polyLen(sm, true);
 
   // ---- pit lane
@@ -636,7 +644,7 @@ function smoothOpen(p, sigmaSamples) {
  * Ease corners tighter than minRadius: repeatedly average each too-tight sample (and its
  * neighbours) with its neighbours, so only the curl itself moves, not the whole lap.
  */
-function limitRadius(p, minRadius) {
+function limitRadius(p, minRadius, near = null) {
   const n = p.length;
   let q = p.map((v) => [...v]);
   const curvAt = (i) => {
@@ -647,7 +655,7 @@ function limitRadius(p, minRadius) {
   };
   for (let it = 0; it < 400; it++) {
     const tight = [];
-    for (let i = 0; i < n; i++) if (curvAt(i) > 1 / minRadius) tight.push(i);
+    for (let i = 0; i < n; i++) if (curvAt(i) > 1 / minRadius && (!near || near(q[i]))) tight.push(i);
     if (!tight.length) break;
     const mark = new Uint8Array(n);
     for (const i of tight) for (let k = -4; k <= 4; k++) mark[(i + k + n) % n] = 1;

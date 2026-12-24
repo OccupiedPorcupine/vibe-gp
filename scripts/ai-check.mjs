@@ -142,7 +142,7 @@ for (const s of stats.values()) if (s.pinRun > 1) s.pinnedTime += s.pinRun;
   console.log(`wall contact: ${sum('touch')} frames touching (${sum('wall')} with wallHit > 0.05); pinned ${sum('pinned')} times, ${sum('pinnedTime').toFixed(1)} s (over 1 s touching below 2 m/s)`);
 }
 console.log(`tyre damage: ${tyreDamage.punctures} punctures, ${tyreDamage.wheels} wheels lost`);
-console.log(`car-to-car contacts: ${CONTACTS.touches} (hard, > 5 m/s: ${CONTACTS.hard}), launches: ${CONTACTS.launches}`);
+console.log(`car-to-car contacts: ${CONTACTS.touches} (hard, > 5 m/s: ${CONTACTS.hard}), launches: ${CONTACTS.launches}, rear-end: ${CONTACTS.rear} (hard ${CONTACTS.rearHard})`);
 if (CONTACTS.parts.size) console.log(`  by parts: ${[...CONTACTS.parts].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(', ')}`);
 const rm = metrics.summary();
 {
@@ -150,6 +150,7 @@ const rm = metrics.summary();
   console.log(`passes: ${rm.real} real (clean ${c.clean}, with contact ${c.contact}); not counted as racing: ${c.gift} gifts, ${c.lapped} on lapped cars, ${c.start} in the first 15 s; ${rm.swaps} swaps (a pass and a re-pass within 2 s: counted as neither)`);
   console.log(`  where (real passes): ${rm.where.brake} braking zones, ${rm.where.corner} corners, ${rm.where.straight} straights; most at ${rm.top.join(', ') || '--'}`);
   console.log(`failed attempts: ${rm.failed.clean + rm.failed.contact} (${rm.failed.contact} with contact); defend moves: ${rm.defends.moves} (${rm.defends.braking} in a braking zone), steered toward the attacker: ${rm.defends.steered} (${rm.defends.steeredBraking} in a braking zone); stuck behind a slower car: ${rm.stuckBehindPerCarLap.toFixed(1)} s per car-lap`);
+  { const t = rm.stateTime, all = (t.normal + t.overtake + t.defend) || 1; console.log(`AI states (share of car-time on the track): normal ${(100 * t.normal / all).toFixed(0)}%, overtake ${(100 * t.overtake / all).toFixed(0)}%, defend ${(100 * t.defend / all).toFixed(0)}% (the last two are scored but do nothing yet)`); }
   console.log(`stopped dead (under 5 km/h for over 1 s, on the track): ${rm.stopped.runs} times, ${rm.stopped.time.toFixed(1)} s (${rm.stopped.touching.toFixed(1)} s touching a wall)`);
 }
 {
@@ -186,7 +187,7 @@ for (const e of race.order) {
       track: id, laps, opponents, level, seed: +(process.env.SEED ?? 1), chaos: +(process.env.CHAOS ?? 0.4), digest,
       time: +race.time.toFixed(1), finished: race.entries.filter((e) => e.finished).length, retired: race.entries.filter((e) => e.retired).length,
       wallTouch: sum('touch'), wallHit: sum('wall'), pinned: sum('pinned'), pinnedTime: +sum('pinnedTime').toFixed(1), respawns: sum('respawn'), offTime: +(sum('off') * dt).toFixed(1),
-      touches: CONTACTS.touches, hard: CONTACTS.hard, launches: CONTACTS.launches, punctures: tyreDamage.punctures, wheels: tyreDamage.wheels,
+      touches: CONTACTS.touches, hard: CONTACTS.hard, rear: CONTACTS.rear, rearHard: CONTACTS.rearHard, launches: CONTACTS.launches, punctures: tyreDamage.punctures, wheels: tyreDamage.wheels,
       stops: pits.stops, pitWall: pits.wall, best: best < Infinity ? +best.toFixed(3) : null, yellows: race.flags.stats.yellows, safetyCars: race.flags.stats.safetyCars,
       passes: rm.passes, swaps: rm.swaps, real: rm.real, where: rm.where, failed: rm.failed, defends: rm.defends, stuckBehind: +rm.stuckBehindPerCarLap.toFixed(2), stopped: rm.stopped,
     }));

@@ -60,7 +60,9 @@ const METRICS = [
   ['stuck behind (s per car-lap)', (r) => r.stuckBehind, -1],
   // regression metrics
   ['car-to-car touches', (r) => r.touches, -1, 'contacts'],
+  ['  rear-end touches', (r) => r.rear ?? 0, -1],
   ['hard contacts', (r) => r.hard, -1, null, true],
+  ['  of them rear-end', (r) => r.rearHard ?? 0, -1],
   ['launches', (r) => r.launches, -1, null, true],
   ['wall touch frames', (r) => r.wallTouch, -1, 'walls'],
   ['wall hit frames', (r) => r.wallHit, -1],
@@ -247,6 +249,10 @@ if (mode === 'power') {
     if (OUT) { mkdirSync(dirname(resolve(OUT)), { recursive: true }); writeFileSync(OUT, JSON.stringify({ base: stamp(rows.base, dir), this: stamp(rows.this, root) }) + '\n'); }
     console.log(`base = ${REF} at ${gitSha(dir)}, this = ${gitSha(root)}${execFileSync('git', ['status', '--porcelain', '--untracked-files=no'], { cwd: root, encoding: 'utf8' }).trim() ? ' + uncommitted changes' : ''}`);
     printComparison(rows.base, rows.this, 'base', 'this');
+    // the gate of a refactor: every race the same (ai-check's digest, equal for equal runs of a seed)
+    const bd = new Map(rows.base.map((r) => [`${r.track}|${r.seed}`, r.digest]));
+    const diff = rows.this.filter((r) => bd.has(`${r.track}|${r.seed}`) && bd.get(`${r.track}|${r.seed}`) !== r.digest);
+    console.log(`\ndigests: ${rows.this.length - diff.length} of ${rows.this.length} races identical to base${diff.length ? `; different: ${diff.slice(0, 8).map((r) => `${r.track} seed ${r.seed}`).join(', ')}${diff.length > 8 ? ' ...' : ''}` : ' (bit-identical)'}`);
   } finally {
     execFileSync('git', ['worktree', 'remove', '--force', dir], { cwd: root });
   }

@@ -1,30 +1,86 @@
 # Vibe GP
 
-[![Vibe GP: an orange open-wheel race car on the starting grid of a street circuit](public/og-image.jpg)](https://vibe-gp.ben3d.ca)
+[![Vibe GP: an orange open-wheel race car on the starting grid of a street circuit](public/og-image.jpg)](https://occupiedporcupine.github.io/vibe-gp/)
 
-A small F1-style racing game built with [three.js](https://threejs.org/) using `WebGPURenderer` and node-based (TSL) materials. All track and car geometry is built by hand in code, and all surface detail is procedural (no textures or models).
+Vibe GP is a Formula 1-style racing game that runs in the browser. You drive a current-era open-wheel car round real circuits against ten AI teams, with tyre wear and pit stops, damage, flags and a safety car. It is built with [three.js](https://threejs.org/) using `WebGPURenderer` and node-based (TSL) materials. All track and car geometry is built by hand in code and all surface detail is procedural: there are no textures or models.
 
-**Play it at [vibe-gp.ben3d.ca](https://vibe-gp.ben3d.ca).**
+**Play it at [occupiedporcupine.github.io/vibe-gp](https://occupiedporcupine.github.io/vibe-gp/).**
+
+The project was started by Ben Houston ([bhouston/vibe-gp](https://github.com/bhouston/vibe-gp)) and is now developed in [OccupiedPorcupine/vibe-gp](https://github.com/OccupiedPorcupine/vibe-gp).
+
+What is in it:
+
+- **The grid**: all eleven 2026 teams, each with its own livery, garage and pit box. Pick a car on the menu; your car starts at the back of the grid.
+- **A car model with real behaviour**: four tyres on a Pacejka tyre model with temperature, wear and three compounds, aerodynamic load and drag, an 8-speed gearbox, brake temperature, fuel burn and part-by-part damage. See [Driving physics](#driving-physics) and [Damage](#damage).
+- **AI opponents** that drive the same physics, pass, defend, pit for tyres and make mistakes, at four difficulty levels. See [AI opponents](#ai-opponents).
+- **Race control**: yellow flags, a safety car and standing starts.
+- **Cameras and tools**: chase, far, T-cam, driver and TV views, a free camera with an incident monitor and replays, and a director mode that shows every car's onboard view.
 
 ## Running
 
+You need [Node.js](https://nodejs.org/) and [pnpm](https://pnpm.io/) (the repository has a `pnpm-lock.yaml`; `npm install` also works, without the lock file).
+
 ```sh
 pnpm install
-pnpm dev
+pnpm dev        # dev server (Vite) at http://localhost:5173
+pnpm build      # production build into dist/
+pnpm preview    # serve dist/ at http://localhost:4173
 ```
 
-Then open http://localhost:5173 and pick a circuit: the Test Oval, every circuit on the 2026 Formula 1 calendar, and Imola. A browser with WebGPU support is recommended; three.js falls back to WebGL2 otherwise.
+Open the dev server and pick a circuit. A browser with WebGPU support is recommended; three.js falls back to WebGL2 otherwise. For a plain static build, as the GitHub Pages workflow does (`.github/workflows/pages.yml`), run `GITHUB_PAGES=1 pnpm exec vite build --base=/vibe-gp/`. `pnpm run deploy` runs `cf deploy`, the Cloudflare deployment the original site uses.
+
+### URL parameters
+
+Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race options override the matching setting for that page load only.
+
+| Parameter | Effect |
+| --- | --- |
+| `track=<id>` | Start on that circuit (the ids are in [Circuits](#circuits)) |
+| `team=<id>` | Drive that team's car: `mclaren`, `mercedes`, `redbull`, `ferrari`, `williams`, `racingbulls`, `astonmartin`, `haas`, `audi`, `alpine` or `cadillac` |
+| `ai=<0-10>` | Number of AI opponents (0 for none) |
+| `laps=<n>` | Race length in laps, as given (the *Race length* setting is scaled on very long circuits) |
+| `difficulty=easy\|normal\|hard\|expert` | AI difficulty |
+| `chaos=<0-100>` | AI chaos |
+| `resets=0` | No-resets mode: crashed AI cars are not put back on the track |
+| `quality=full\|mobile` | Force the full or the light scene (see [Quality and settings](#quality-and-settings)) |
+| `webgl=1` | Force the WebGL2 backend instead of WebGPU |
+| `depth=classic` | Use an ordinary depth buffer instead of reversed-Z |
+| `perf=1` | Performance overlay and report ([docs/performance.md](docs/performance.md)) |
+| `post=0` | Turn off the post-processing pipeline (High quality only) |
+| `aa=smaa\|msaa` | Anti-aliasing for post-processing instead of the default TRAA |
+| `bloom=0` | Turn off bloom |
+| `workers=0` | Build the terrain on the main thread, not in workers |
+| `nowarm=1`, `compileyield=<ms>` | Debug switches for the loading screen's shader compile |
+
+`studio.html?team=<id>&view=grid|side|front|rear|top|three|threeRear` shows one car on a grid of fixed views, for comparing the model against photos (a dev tool).
 
 ## Circuits
 
-Every real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile:
+The menu has a test oval and eighteen real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
 
-| | |
-| --- | --- |
-| 2026 calendar | Albert Park, Shanghai, Suzuka, Bahrain*, Jeddah*, Miami, Montreal, Monaco, Barcelona-Catalunya, Red Bull Ring, Silverstone, Spa-Francorchamps, Hungaroring, Zandvoort, Monza, Madring, Baku, Marina Bay, Circuit of the Americas, Hermanos Rodriguez, Interlagos, Las Vegas, Lusail, Yas Marina |
-| Also | Imola (last raced in 2025), the Nürburgring GP-Strecke, and the Nürburgring 24h layout with the Nordschleife (25.4 km) |
+| `track=` id | Circuit | Country | Lap | Notes |
+| --- | --- | --- | --- | --- |
+| `oval` | Test Oval | | 1.3 km | Testing ground |
+| `jeddah` | Jeddah Corniche Circuit | Saudi Arabia | 6.2 km | Night race |
+| `albertpark` | Albert Park | Australia | 5.3 km | Park roads around the lake |
+| `suzuka` | Suzuka | Japan | 5.8 km | Figure of eight, crossing over itself |
+| `montreal` | Circuit Gilles Villeneuve | Canada | 4.4 km | |
+| `monaco` | Circuit de Monaco | Monaco | 3.3 km | Tunnel |
+| `barcelona` | Circuit de Barcelona-Catalunya | Spain | 4.7 km | |
+| `spa` | Spa-Francorchamps | Belgium | 7.0 km | |
+| `hungaroring` | Hungaroring | Hungary | 4.4 km | |
+| `zandvoort` | Zandvoort | Netherlands | 4.3 km | |
+| `monza` | Monza | Italy | 5.8 km | Under the old banking |
+| `singapore` | Marina Bay | Singapore | 4.9 km | Night race, tunnels |
+| `interlagos` | Interlagos | Brazil | 4.3 km | |
+| `lasvegas` | Las Vegas Strip Circuit | United States | 6.2 km | Night race |
+| `yasmarina` | Yas Marina | United Arab Emirates | 5.3 km | Night race |
+| `imola` | Imola | Italy | 4.9 km | |
+| `sepang` | Sepang International Circuit | Malaysia | 5.5 km | |
+| `nurburgring` | Nürburgring | Germany | 5.1 km | GP-Strecke |
+| `nordschleife` | Nürburgring Nordschleife | Germany | 25.4 km | 24h layout |
 
-\* On the published 2026 calendar, but cancelled in March 2026.
+Every circuit has a pit lane with a garage and pit box for each team.
 
 The Nordschleife's 24h layout is the GP-Strecke without the Mercedes-Arena plus the 20.8 km Nordschleife: 12 m wide throughout (the game has one width per track), Armco close to the road almost everywhere, and the Karussell banked. On a lap over 10 km the *Race length* setting counts laps of a ~5 km circuit (1-4 laps of the Nordschleife).
 
@@ -51,7 +107,9 @@ Suzuka's figure of eight crosses over itself: the back straight runs over the se
 
 On a phone or tablet the game shows touch controls (steering pad, gas, brake, menu, camera, reset); phones play in landscape. Tyre and front wing choices are keyboard or desktop HUD only.
 
-Touch devices also get a lighter scene (`src/quality.js`): no crowd, half the trees, no mirror views, smaller shadows and lighter sponsor decal textures. Settings > **Graphics** picks it on any device:
+## Quality and settings
+
+Touch devices also get a lighter scene (`src/quality.js`): no crowd, half the trees, no mirror views, smaller shadows and lighter sponsor decal textures. Settings > Display > Graphics > **Quality** picks it on any device:
 - *Auto* (the default): the full scene, scaled down step by step while frames stutter. Once a second it looks at the slowest tenth of that second's frames: if they take over 1.3× the display's frame time (21.7 ms at 60 Hz) three seconds running, it takes one step down a ladder, cheapest visible change first: each mirror redrawn at 15 Hz instead of 30 (at 60 fps; the two take turns), 85% resolution, a 1024 shadow map, 70% resolution, no mirrors (dark glass), the incident monitor and director tiles at half rate, then AI cars' small parts dropped nearer the camera. The display's frame time is measured during the first 20 s on track (the median of the fastest quarter of frames, snapped to a common refresh rate), so a device held to 30 fps (a 30 Hz screen, a battery saver or Low Power Mode) is judged at 30 Hz and isn't scaled down for its cap; a faster screen is still judged at 60 Hz. When it reads slower than 60 Hz, the game drops to the lowest resolution for 2 s once (a brief soft picture) to tell a cap from a device too slow to reach 60: if frames then come faster, it's judged at 60 Hz and scaled down as usual. It waits those 20 s on track before judging (shaders and textures still loading), 5 s after a step, and 3 s after a pause, a menu, a hidden tab, a long hitch or the phone held upright. It never steps back up until the next track is loaded, and says GRAPHICS SCALED DOWN at most once a minute. No step recompiles a shader.
 - *High*: the full scene at the screen's own resolution (up to 2×), never lowered.
 - *Low*: the light scene at 1× resolution, still scaling down as Auto does (down to 50%), with the full grid of AI cars on a desktop. On Suzuka with a full grid it draws about 1.7 million triangles a frame instead of 5.9 million.
@@ -64,7 +122,32 @@ The renderer uses a reversed-Z depth buffer: a float depth buffer that keeps its
 
 The gear in the top-right corner opens **Settings**: traction control (traction, stability & steering assists), ABS, damage on / off (off also repairs the car), music and sound effects. Settings are saved between sessions.
 
-## Project layout
+## Developing
+
+### Checks and benchmarks
+
+Everything below runs from the repository root. The headless scripts run the real physics and AI in Node with no browser. `collision-check`, `grid-check`, `sc-check`, `sector-check` and `track-hash` exit 1 when a check fails. `scripts/` also holds the importers and data fetchers (`import-track.mjs`, `fetch-*.mjs`, `ai-learn.mjs`, `tyre-work.mjs`, `track-cards.mjs`); each starts with a comment saying what it does.
+
+| Command | What it checks |
+| --- | --- |
+| `node scripts/ai-check.mjs <track> [laps] [opponents] [easy\|normal\|hard\|expert]` | A whole race with every car driven by the AI: best laps, wall and car contacts, time off track, respawns, pit stops, flags. `NORESETS=1`, `SEED=<n>`, `CHAOS=0..1` and `SC=0` change the race; `JSON=1` also prints every metric |
+| `node scripts/ai-compare.mjs [--level hard] [--tracks spa,monaco] [--seeds 12]` | Many seeds and tracks of `ai-check`, this tree against `fork/main` run back to back, with a 95% interval per metric and a verdict (outside the noise or not). `ai-compare.mjs run --out f.json` only runs this tree; `--baseline f.json` compares against a stored run (`ai-baseline/`, see its README) |
+| `node scripts/ai-scenarios.mjs [track ...] [--level hard] [--compare]` | Scripted two-car overtaking trials (braking zone, straight, corner) and how often they end in a clean pass, contact or a car off |
+| `node scripts/collision-check.mjs` | The car-box geometry and scripted crashes: walls, car-to-car contact, launches, landings |
+| `node scripts/grid-check.mjs [track] [seed] [seconds]` | A player who sits on the grid doesn't cause a yellow or a safety car |
+| `node scripts/sc-check.mjs [track] [seed]` | A stopped car brings the safety car out, the field queues behind it, and racing resumes |
+| `node scripts/sector-check.mjs [track ...]` | Sector timing adds up to the lap time, for AI races with a clock on every car |
+| `node scripts/track-check.mjs <track> [outDir]` | A track definition: lap length, tightest corner, sections too close together, an autopilot lap and a pit-lane lap. Writes an SVG map to `track-check/<track>.svg` |
+| `node scripts/physics-report.mjs` | The car's numbers (acceleration, braking, cornering) and the AI's lap times, to compare before and after a physics change |
+| `node scripts/perf-bench.mjs [track ...]` | Frame time, draw calls and triangles of the running game, for each graphics setting ([docs/performance.md](docs/performance.md)) |
+| `node scripts/load-bench.mjs [track ...]` | Where a track's loading time goes, cold and warm |
+| `node scripts/track-hash.mjs [track ...]` | A track builds identically with and without the terrain workers. Exits 1 on any difference |
+
+There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `launch-check`, `debris-check`, `giveback-check`, `road-pit-check`, `brake-check`, `vlim-check`, `carshape-check`); each documents itself in its first lines.
+
+`perf-bench`, `load-bench` and `track-hash` drive a real Chrome. Start a dev server first (`pnpm dev`; they use port 5173 unless `PORT=` or `URL=` says otherwise) and have [playwright-core](https://www.npmjs.com/package/playwright-core) installed somewhere: `PLAYWRIGHT_FROM` is the `node_modules` directory it is loaded from, and `CHROME` is the Chrome executable (the default is the macOS path). Their defaults are set for one developer's machine, so set both. They open a visible window and want a quiet machine, since they measure timing.
+
+### Project layout
 
 - `src/geometry.js`: hand-built geometry helpers (rings, walls, boxes, lofts, tubes, wheels)
 - `src/materials.js`: TSL node materials and the sky
@@ -90,8 +173,20 @@ The gear in the top-right corner opens **Settings**: traction control (traction,
 - `src/damage.js`: collision damage to every part of the car (wings, floor, sidepods, mirrors, suspension, tyres, engine)
 - `src/perf.js`: the `?perf=1` overlay and report (docs/performance.md)
 - `src/camera.js`, `src/race.js`, `src/hud.js`, `src/input.js`: cameras, lap timing, HUD, keyboard input
+- `src/main.js`: the game loop, the menu and the glue between everything else; `src/loading.js` is the loading screen every track load shares
+- `src/ai.js`: the AI drivers, the racing line, the difficulty levels, and the `Race` that runs a whole field (also used headless by the check scripts); `src/tracks/aipace.js` holds each circuit's learned speed profile
+- `src/flags.js`, `src/safetyCar.js`, `src/safetyCarView.js`, `src/gtCar.js`: yellow flags, the safety car's behaviour, and its on-screen body
+- `src/pitStop.js`, `src/pitCrew.js`, `src/pitBoxes.js`, `src/boxMarker.js`: pit stops in the player's own box, the crews, and the garage fronts and box markings
+- `src/sectors.js`: the three timed sectors per lap
+- `src/debris.js`, `src/marshals.js`: parts that break off in a crash, and the crane that removes a retired car
+- `src/terrain.js`, `src/terrainCore.js`, `src/terrainJobs.js`, `src/terrainWorker.js`, `src/land.js`, `src/cityscape.js`, `src/horizon.js`, `src/runoffPlan.js`: the ground, trees, land cover, city blocks, skyline and run-off around a circuit (the terrain's heavy part runs in a Web Worker)
+- `src/staticScene.js`, `src/post.js`, `src/quality.js`: merged static meshes, the post-processing pipeline, and the graphics quality profiles
+- `src/settings.js`, `src/pause.js`, `src/touch.js`: the Settings popup, the pause menu and the touch controls
+- `src/sound.js`, `src/music.js`, `src/engineProfile.js`: synthesised sound effects, music and the engine's spectrum (no sample files)
+- `src/carShape.js`, `src/shapeOverlay.js`: the cars' collision boxes and their debug overlay
+- `src/studio.js` (`studio.html`): the car studio
 
-## Adding a track
+### Adding a track
 
 After adding or changing a track, run `pnpm cards` to regenerate its menu card (`src/tracks/cards.js`).
 
@@ -197,6 +292,7 @@ Measured in the model: about 2 g in slow corners, about 4.5 g at 230 km/h, 0–1
 - Circuit centrelines, pit lanes and surrounding land: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 - Circuit elevation: Mapzen terrain tiles, EU-DEM 25 m and USGS 3DEP / NED 10 m, looked up through the [OpenTopoData](https://www.opentopodata.org) API; Environment Agency LiDAR Composite DTM 1 m (© Environment Agency); NRCan HRDEM Mosaic DTM (Open Government Licence - Canada).
 - Rendering: [three.js](https://threejs.org/).
+- The original game: [bhouston/vibe-gp](https://github.com/bhouston/vibe-gp) by Ben Houston.
 
 ## Disclaimer
 

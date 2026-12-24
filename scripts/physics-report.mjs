@@ -68,6 +68,7 @@ for (let k = 0; k < args.length; k++) {
  * has never had an F1 lap.
  */
 const REAL_POLE = {
+  albertpark: { time: 75.096, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Australian_Grand_Prix' },
   suzuka: { time: 86.983, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Japanese_Grand_Prix' },
   jeddah: { time: 87.294, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Saudi_Arabian_Grand_Prix' },
   montreal: { time: 70.899, who: 'Russell, 2025', src: 'https://en.wikipedia.org/wiki/2025_Canadian_Grand_Prix' },
@@ -77,6 +78,7 @@ const REAL_POLE = {
   spa: { time: 100.562, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Belgian_Grand_Prix' },
   hungaroring: { time: 75.372, who: 'Leclerc, 2025', src: 'https://en.wikipedia.org/wiki/2025_Hungarian_Grand_Prix' },
   zandvoort: { time: 68.662, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Dutch_Grand_Prix' },
+  monza: { time: 78.792, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Italian_Grand_Prix' },
   singapore: { time: 89.158, who: 'Russell, 2025', src: 'https://en.wikipedia.org/wiki/2025_Singapore_Grand_Prix' },
   interlagos: { time: 69.511, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_S%C3%A3o_Paulo_Grand_Prix' },
   // 2025's pole (1:47.934) was set on intermediates in the wet
@@ -96,6 +98,10 @@ const POINTS = {
     { name: 'top of Raidillon', type: 'at', corner: 'Raidillon', after: 363 }, // the crest, s ≈ 1300
     { name: 'end of Kemmel', type: 'max', corner: 'Les Combes' },
     { name: 'La Source', type: 'min', corner: 'La Source' },
+  ],
+  albertpark: [
+    { name: 'into Turn 11', type: 'max', corner: 'Turn 11' },
+    { name: 'Turn 3', type: 'min', corner: 'Turn 3' },
   ],
   suzuka: [
     { name: 'into the chicane', type: 'max', corner: 'Hitachi Automotive Systems Chicane' },
@@ -125,6 +131,10 @@ const POINTS = {
   zandvoort: [
     { name: 'into Tarzan', type: 'max', corner: 'Tarzanbocht' },
     { name: 'Hugenholtz (banked)', type: 'min', corner: 'Hugenholtzbocht' },
+  ],
+  monza: [
+    { name: 'into the Rettifilo', type: 'max', corner: 'Variante del Rettifilo' },
+    { name: 'Parabolica (Curva Alboreto)', type: 'min', corner: 'Curva Alboreto' },
   ],
   singapore: [
     { name: 'Turn 1', type: 'min', corner: 'Turn 1' },

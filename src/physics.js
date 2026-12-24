@@ -398,6 +398,7 @@ export class CarPhysics {
     this.air = 0; // m: the car's reference point above the road (0 on the ground)
     this.vy = 0; // m/s: vertical speed, + = up
     this.airborne = false; // from launch() to touchdown
+    this.tow = 1; // multiplier on the ground drag: < 1 in another car's slipstream (set from outside each step: applyTow in ai.js)
     this.pitchRate = 0; // rad/s, signs as pitch and roll
     this.rollRate = 0;
     this.contacts = 0; // in the air: GROUND points pressing on the road (0 = clear of it)
@@ -933,7 +934,7 @@ export class CarPhysics {
     const aeroF = (downforce * P.aeroBalance * kF) / 2;
     const aeroFL = aeroF * (1 - lossL), aeroFR = aeroF * (1 - lossR);
     const aeroR = downforce * (1 - P.aeroBalance) * da.rear * kR;
-    const drag = qd * P.CdA * da.drag * Math.sign(vx);
+    const drag = qd * P.CdA * da.drag * this.tow * Math.sign(vx); // (tow: the slipstream, set by Race.stepAI, see applyTow)
     this.downforce = aeroR + aeroFL + aeroFR;
 
     // vertical loads: the springs' and dampers' forces (SUSPENSION). Each corner's compression

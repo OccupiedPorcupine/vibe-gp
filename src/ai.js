@@ -228,6 +228,8 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
   const line = {
     lat,
     vlim,
+    /** The deceleration (m/s^2) the profile's braking zones are planned with at speed v (variants: their own). */
+    decel: (v) => current.brake * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v),
     segments: K,
     segOf,
     profile,
@@ -241,7 +243,8 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
         if (variants.size > 300) variants.clear(); // the chaos slider makes many; rebuilt as needed
         const arr = new Float64Array(N);
         profile(current.scale, current.brake * brake, arr, corner);
-        variants.set(key, { ...line, vlim: arr, vAt: (s) => vAtIn(arr, s) });
+        const b = current.brake * brake;
+        variants.set(key, { ...line, vlim: arr, vAt: (s) => vAtIn(arr, s), decel: (v) => b * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v) });
       }
       return variants.get(key);
     },
@@ -337,6 +340,18 @@ function spreadStyle(st, v, quirk = [0, 0, 0]) {
   };
 }
 
+// --- driving states: normal / overtake / defend (see AIDriver.drive) ---
+export const STATE = {
+  look: 0.1, // s between scorings
+  normal: 0.3, // utility of normal driving: overtake and defend need more than this (STATE.base + closing speed) to win
+  stay: 0.15, // bonus on the score of the state it is in, so it doesn't flip with the gap
+  base: 0.4, // utility of a car just closing, before its closing speed adds
+  closing: 20, // m/s of closing that takes the utility from base to full
+  gap: 1.5, // s: only a car within this (at this car's speed, or the other's) counts as ahead or behind
+  range: 120, // m: nor one further than this
+  width: 6, // m across: nor one further than this from its line
+};
+
 // --- pit lane ---
 const PIT_DECIDE = 700; // m before the lane leaves the track: the driver decides whether to stop this lap
 const PIT_STOP_DECEL = 3; // m/s² rolling into the box, so it stops on the marks
@@ -422,6 +437,8 @@ export class AIDriver {
     this.base = line; // the race's line; this.line: its speed profile for this driver and tyres
     this.margin = margin; // the level's braking margin: the share of the plan's braking the driver uses (LEVELS.brake)
     this.line = line.variant ? line.variant(style.corner, style.brake * margin) : line;
+    this.state = 'normal'; // 'normal' | 'overtake' | 'defend' (see drive)
+    this.stateT = 0;
     this.mistake = null; // { from, len, boost }: a braking point missed (see drive)
     this.look = look; // where the speed target is read: { base, perSpeed } (LEVELS)
     this.pace = pace; // share of the line's profile speed this driver carries
@@ -488,8 +505,83 @@ export class AIDriver {
     this.pace = this.basePace * (1 + this.quirk[2] * 0.01 * Math.max(0, v - 1));
   }
 
-  /** Controls for this step. field: every entry in the race. */
+  /**
+   * Controls for this step. field: every entry in the race. The driver is in one of three states
+   * (STATE): `normal` is everything the AI did before there were states (the line, traffic, pit
+   * stops, recovery, the yellow-flag rules); `overtake` and `defend` are scored every STATE.look
+   * seconds but do nothing yet: they fall through to `normal` (so the racecraft in them, #154 and
+   * #158, can be added one at a time without touching today's behaviour).
+   */
   drive(field, sinceGreen, dt) {
+    this.stateT -= dt;
+    if (this.stateT <= 0) {
+      this.stateT += STATE.look;
+      this.updateState(field);
+    }
+    switch (this.state) {
+      case 'overtake': return this.driveOvertake(field, sinceGreen, dt);
+      case 'defend': return this.driveDefend(field, sinceGreen, dt);
+      default: return this.driveNormal(field, sinceGreen, dt);
+    }
+  }
+
+  /** Overtake: no behaviour of its own yet (#154). */
+  driveOvertake(field, sinceGreen, dt) {
+    return this.driveNormal(field, sinceGreen, dt);
+  }
+
+  /** Defend: no behaviour of its own yet (#158). */
+  driveDefend(field, sinceGreen, dt) {
+    return this.driveNormal(field, sinceGreen, dt);
+  }
+
+  /**
+   * Score the three states and move to the best one. The current state gets STATE.stay on its score, so it
+   * doesn't flip back and forth on a changing gap (hysteresis). Reads the race; changes nothing but this.state.
+   */
+  updateState(field) {
+    const u = this.stateScores(field);
+    const bonus = (name) => u[name] + (name === this.state ? STATE.stay : 0);
+    let best = this.state;
+    for (const name of ['normal', 'overtake', 'defend']) if (bonus(name) > bonus(best)) best = name;
+    this.state = best;
+    this.entry.state = best;
+  }
+
+  /**
+   * The utility of each state, 0..1: normal always STATE.normal; overtake rises with how fast this car closes on a
+   * car ahead in its way; defend with how fast a faster car closes from behind. Neither applies (0) where the
+   * racing is off: under a yellow or the safety car (Flags.restricted: the flag rules are the flags' own, and
+   * `Flags.passable` / `owesTo` stay where they are), in the pit lane or bound for it, in recovery or off the track,
+   * and for defend: when lapped (a blue flag) or when the car behind is owed a place.
+   */
+  stateScores(field) {
+    const out = { normal: STATE.normal, overtake: 0, defend: 0 };
+    const e = this.entry, car = e.physics, race = this.race;
+    if (!race || e.finished || e.retired || car.onPitLane || this.pit || this.rec || this.rejoin || this.parking) return out;
+    const P = car.track, L = P.length, flags = race.flags;
+    if (Math.abs(car.lateral) > P.hwNear(car.trackIndex) || flags.restricted(car.trackS)) return out;
+    const v = Math.max(1, car.speed);
+    for (const o of field) {
+      if (o === e || o.finished || o.retired || o.physics.ghost || o.physics.onPitLane) continue;
+      const op = o.physics, d = lapDelta(op.trackS, car.trackS, L);
+      if (Math.abs(op.lateral - car.lateral) > STATE.width || Math.abs(d) > STATE.range) continue;
+      if (d > 0) {
+        // ahead: closing on it?
+        const closing = v - op.speed;
+        if (closing > 0 && d / v < STATE.gap) out.overtake = Math.max(out.overtake, Math.min(1, STATE.base + closing / STATE.closing));
+      } else {
+        // behind: a faster car closing (not one this car is lapping, nor owed a place by us)
+        const closing = op.speed - v, behind = -d;
+        const lapped = Math.abs(o.progress - e.progress) > L / 2 || o.lap > e.lap;
+        if (closing > 0 && behind / Math.max(1, op.speed) < STATE.gap && !lapped && !flags.owesTo(e, o)) out.defend = Math.max(out.defend, Math.min(1, STATE.base + closing / STATE.closing));
+      }
+    }
+    return out;
+  }
+
+  /** The AI as it drove before it had states: see `drive`. */
+  driveNormal(field, sinceGreen, dt) {
     const car = this.entry.physics;
     const P = car.track;
     const L = P.length;
@@ -549,6 +641,27 @@ export class AIDriver {
     // the target a little ahead: the brake pedal takes a moment to come on
     const vLine = this.line.vAt(s + this.look.base + v * this.look.perSpeed);
     let vt = vLine * (this.pace + this.wobble) * massSpeed(car.mass, vLine);
+    // in a slipstream the car can go faster than its plan (the plan's straight speed is a share of the line's
+    // top, not what the car can do: it is held at pace * top). Aim for the speed the less drag gives: v ~ drag^(-1/3)
+    // The braking is planned for the plan's speed, so the extra speed must be shed by braking earlier, with the plan's own
+    // deceleration (it is not braked harder than the level's margin allows): walk the plan's speed ahead, node by node,
+    // each node allowed the plan's speed (plus the extra where the plan is still flat, on the straight) or the speed
+    // from which the plan's braking gets to the next node's. At the first node that is the plan's braking curve carried
+    // on up the straight: the towed car joins it where its extra speed meets it, i.e. earlier by the braking distance
+    // of the extra speed.
+    if (car.tow < 1 && vLine > 1) {
+      const r = vt / vLine, extra = vt * (TOW.plan * (car.tow ** (-1 / 3) - 1)); // r: the plan's share of the line's speed (pace, mass)
+      const s0 = s + this.look.base + v * this.look.perSpeed, n = Math.round(TOW.lookD / TOW.stepD), seg = TOW.stepD;
+      let next = Infinity;
+      for (let k = n; k >= 1; k--) {
+        const plan = this.line.vAt(s0 + k * seg) * r;
+        let allow = plan + (plan >= vt - 1 ? extra : 0);
+        if (next < Infinity) allow = Math.min(allow, Math.sqrt(next * next + 2 * r * r * this.line.decel(next / r) * seg));
+        next = allow;
+      }
+      this.dbgT = { vt0: vt, extra, next, r };
+      vt = Math.max(vt, Math.min(vt + extra, Math.sqrt(next * next + 2 * r * r * this.line.decel(next / r) * seg)));
+    }
     // mistakes: now and then, heading into a braking zone, the driver gets the corner wrong.
     // 'wide': misses the braking point, carries too much speed in and misses the apex
     // (less steering through the corner), running wide, often across the grass or into the
@@ -1288,7 +1401,58 @@ export function marshalLift(e) {
  * is the step its box i last touched another car (for the debug overlay). timing: set it to
  * add up the time collideCars() takes in ms (scripts/collision-perf.mjs).
  */
-export const CONTACTS = { touches: 0, hard: 0, involving: new Map(), parts: new Map(), launches: 0, step: 0, timing: false, ms: 0 };
+/**
+ * Slipstream (#153). A car close behind another on a straight, in its line, has less drag: the
+ * leader makes a wake of slower air. The follower's ground drag is multiplied by (1 - cut), where
+ * cut = max * exp(-gap / decay) * (lateral fade), the leader is not affected, and nothing else
+ * (downforce: dirty air is #162; DRS: #161).
+ *
+ * The figures: wind-tunnel and CFD work on following Grand Prix cars (Newbon, Sims-Williams &
+ * Dominy, SAE 2014-01-0600 / 2017-01-1546, and Newbon's Durham thesis) finds the follower's drag
+ * falling by up to 29% at the shortest spacings, with the drag back to its isolated value once
+ * the car is more than about half a car width off line; broadcast and fan sources put the tow at
+ * 10-15 km/h at the end of a long straight from about a second back. With the car's top speed set
+ * by power against drag (v ~ drag^(-1/3)), a 10-12% cut at 40-50 m gives about 3-4% (8-12 km/h
+ * at 80 m/s) and a 25% cut at a car length (the draft of a close follow) about 9%.
+ *  stepD, lookD: the braking-curve check below looks every stepD m up to lookD m ahead
+ *  plan:   share of the speed the tow could give that the AI's target takes up (0: none, the AI cars then gain nothing)
+ *  max:    drag cut at touching distance
+ *  decay:  m over which the cut falls to 1/e
+ *  range:  m behind the leader past which there is none
+ *  lat0/lat1: sideways offset (m) up to which the cut is full, and from which there is none
+ *  minSpeed: m/s below which there is none (it's for the straights; in a corner the wake isn't behind the car)
+ *  align:  cos of the angle between the two cars' headings, at least
+ */
+export const TOW = { stepD: 20, lookD: 420, plan: 1, max: 0.25, decay: 55, range: 120, lat0: 0.8, lat1: 2.6, minSpeed: 35, align: 0.97 };
+
+/** Set every car's `physics.tow` from the cars ahead of it (once per physics step, before they step). */
+export function applyTow(field) {
+  for (const f of field) f.physics.tow = 1;
+  for (const f of field) {
+    const pf = f.physics;
+    if (pf.ghost || pf.onPitLane || pf.airborne || f.retired || pf.speed < TOW.minSpeed) continue;
+    if (Math.abs(pf.lateral) > pf.track.hwNear(pf.trackIndex) + 0.5) continue; // off the track
+    let cut = 0;
+    for (const l of field) {
+      if (l === f) continue;
+      const pl = l.physics;
+      if (pl.ghost || pl.onPitLane || pl.airborne || pl.speed < TOW.minSpeed) continue;
+      const dx = pf.position.x - pl.position.x, dz = pf.position.z - pl.position.z;
+      if (dx * dx + dz * dz > TOW.range * TOW.range) continue;
+      const fx = Math.sin(pl.yaw), fz = Math.cos(pl.yaw);
+      const back = -(dx * fx + dz * fz); // how far behind the leader's rear (centre to centre, minus nothing)
+      if (back < 0 || back > TOW.range) continue;
+      const lat = Math.abs(dx * fz - dz * fx);
+      if (lat >= TOW.lat1) continue;
+      if (Math.cos(pf.yaw - pl.yaw) < TOW.align) continue;
+      const c = TOW.max * Math.exp(-Math.max(0, back - 4.5) / TOW.decay) * Math.min(1, (TOW.lat1 - lat) / (TOW.lat1 - TOW.lat0));
+      if (c > cut) cut = c;
+    }
+    pf.tow = 1 - cut;
+  }
+}
+
+export const CONTACTS = { touches: 0, hard: 0, involving: new Map(), parts: new Map(), launches: 0, rear: 0, rearHard: 0, step: 0, timing: false, ms: 0 };
 let stepNo = 0;
 
 /** Car-to-car contact for every pair in the field, once per physics step of dt seconds. */
@@ -1303,6 +1467,13 @@ export function collideCars(field, dt = 1 / 120) {
       if (!hit) continue;
       CONTACTS.touches++;
       if (hit > 5) CONTACTS.hard++;
+      // a rear-end touch: heading the same way, and the other car mostly ahead or behind rather than beside
+      const pa = field[a].physics, pb = field[b].physics;
+      const fx = Math.sin(pa.yaw), fz = Math.cos(pa.yaw), dx = pb.position.x - pa.position.x, dz = pb.position.z - pa.position.z;
+      if (Math.cos(pa.yaw - pb.yaw) > 0.7 && Math.abs(dx * fx + dz * fz) > 2 * Math.abs(dx * fz - dz * fx)) {
+        CONTACTS.rear++;
+        if (hit > 5) CONTACTS.rearHard++;
+      }
       for (const e of [field[a], field[b]]) CONTACTS.involving.set(e, (CONTACTS.involving.get(e) ?? 0) + 1);
     }
   }
@@ -1842,6 +2013,8 @@ export class Race {
         e.driver.parking = null;
         e.driver.rejoin = null;
         e.driver.mistake = null;
+        e.driver.state = 'normal';
+        e.driver.stateT = 0;
       }
     }
     this.rank();
@@ -1860,6 +2033,7 @@ export class Race {
   stepAI(holding, dt, settings = {}) {
     this.time += dt;
     if (!holding) this.sinceGreen += dt;
+    applyTow(this.entries); // (the player's car takes it on its next step, in main.js)
     for (const e of this.entries) {
       if (e.isPlayer) continue;
       const p = e.physics;
