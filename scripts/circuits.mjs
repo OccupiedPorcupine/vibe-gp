@@ -290,6 +290,11 @@ export const CIRCUITS = {
     center: [30.1328, -97.6411],
     // the COTA Short Track way shares nodes with the GP lap and offered a hooked detour at T6-T7
     skipWays: [1482931764],
+    // T17-T18: OSM carries the long right-hand sweep as a run of unequal arcs (67 to 1067 m over
+    // 20 m windows; the two ways' nodes are irregular, with a 42 m gap between them), and the AI ran it
+    // on its right limit and off: eased to at least 130 m within 165 m of its middle. The centreline
+    // moves up to 4.5 m (at s 4300, OSM's 67 m arc), the lap 10 m shorter.
+    ease: [[30.133755, -97.63768, 130, 165]],
     about: `Circuit of the Americas, Austin: driven anticlockwise. The steep climb to the T1
       hairpin, the fast esses, the long back straight and the stadium section.`,
     kerbNote: 'red/white kerbs',
