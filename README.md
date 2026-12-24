@@ -56,7 +56,7 @@ Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race 
 
 ## Circuits
 
-The menu has a test oval and eighteen real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
+The menu has a test oval and nineteen real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
 
 | `track=` id | Circuit | Country | Lap | Notes |
 | --- | --- | --- | --- | --- |
@@ -67,6 +67,7 @@ The menu has a test oval and eighteen real circuits. Each real circuit is built 
 | `montreal` | Circuit Gilles Villeneuve | Canada | 4.4 km | |
 | `monaco` | Circuit de Monaco | Monaco | 3.3 km | Tunnel |
 | `barcelona` | Circuit de Barcelona-Catalunya | Spain | 4.7 km | |
+| `silverstone` | Silverstone | United Kingdom | 5.9 km | Black/white kerbs |
 | `spa` | Spa-Francorchamps | Belgium | 7.0 km | |
 | `hungaroring` | Hungaroring | Hungary | 4.4 km | |
 | `zandvoort` | Zandvoort | Netherlands | 4.3 km | |
