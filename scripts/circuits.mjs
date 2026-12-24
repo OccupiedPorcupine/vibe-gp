@@ -190,7 +190,11 @@ export const CIRCUITS = {
     kerbNote: 'black/white kerbs: Silverstone repainted them from the 2016 British GP on (cheaper to maintain)',
     kerb: [0x1b1b1d, WHITE],
     scenery: { trees: 0.16, conifer: 0.1 }, // open farmland with tree lines
-    // elevation: scripts/elevation-sources.mjs (Environment Agency LiDAR, compared with F1's 11.3 m)
+    // F1: 11.3 m, most notably the drop after Stowe down to Vale and Club. EU-DEM 25 m, scaled to it,
+    // because the Environment Agency LiDAR endpoint (SOURCES.silverstone in scripts/elevation-sources.mjs,
+    // the better source for a circuit this flat) answered 429 for hours on 2026-12-23: delete this line
+    // to go back to the LiDAR once it answers.
+    elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 60, tol: 1, range: 11.3 },
   },
   hungaroring: {
     name: 'Hungaroring', country: 'Hungary', realLength: 4381, dir: 'cw',
