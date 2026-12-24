@@ -111,7 +111,7 @@ export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs)
  * `learned`: { brake, seg: [scale per AI_SEG m], edges?: [where each segment starts, true m] } from src/tracks/aipace.js (made by
  * scripts/ai-learn.mjs; brake = the share of the physics' full-pedal deceleration the plan uses; seg per AI_SEG true metres, or per `edges` segment); by default the track's own entry, or the plain estimate.
  */
-export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } = {}) {
+export function racingLine(P, { gripUse = 1.15, learned = globalThis.__NOPACE ? null : AI_PACE[P.def?.id], iters = 600, latOverride = globalThis.__LAT ?? null } = {}) {
   const N = P.N;
   const lat = new Float64Array(N);
   const lo = new Float64Array(N), hi = new Float64Array(N);
@@ -133,7 +133,8 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
   const k = Math.max(1, Math.round(12 / P.ds));
   const lx = (i) => P.leftX(i), lz = (i) => P.leftZ(i);
   const qx = (i) => P.px[i] + lx(i) * lat[i], qz = (i) => P.pz[i] + lz(i) * lat[i];
-  for (let it = 0; it < 600; it++) {
+  if (latOverride) { const o = latOverride(P, { hi, lo, k }); for (let i = 0; i < N; i++) lat[i] = o[i]; } else
+  for (let it = 0; it < iters; it++) {
     for (let i = 0; i < N; i++) {
       const a = P.wrap(i - k), b = P.wrap(i + k);
       const mx = (qx(a) + qx(b)) / 2, mz = (qz(a) + qz(b)) / 2;
