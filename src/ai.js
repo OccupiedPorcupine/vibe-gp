@@ -430,6 +430,9 @@ const PIT_STOP_DECEL = 3; // m/s² rolling into the box, so it stops on the mark
 const PIT_IN = 2.5; // m inside the track edge where the lane counts as having left the track
 const PIT_ROOM = HULL.y1 + 0.5; // m: the car's aim in the lane stays this far inside its garage-side edge
 const PIT_MISS = 15; // m past where the lane should have taken the car (it never got onto it): the stop is off
+// share of the tyres' grip the lane's own speed profile counts on in its bends (laneGuide). 0.8 had cars arrive at
+// Las Vegas's tight entry bend too fast to hold it with a full field's slipstream and run into the wall (#152)
+const PIT_LANE_GRIP = 0.6;
 const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
@@ -468,7 +471,7 @@ function laneGuide(pit) {
   if (g) return g;
   const N = pit.N, hwAtJ = (j) => pit.main.hwI[pit.mainI[j]]; // the track's half width abeam lane sample j
   const v = new Float64Array(N);
-  const grip = (u) => (PARAMS.baseGrip + PARAMS.downforceGrip * u * u) * 0.8;
+  const grip = (u) => (PARAMS.baseGrip + PARAMS.downforceGrip * u * u) * PIT_LANE_GRIP;
   for (let j = 0; j < N; j++) {
     const a = Math.max(0, j - 4), b = Math.min(N - 1, j + 4);
     const k = Math.max(Math.abs(angleDiff(pit.heading[b], pit.heading[a])) / ((b - a) * pit.ds), 1e-5);
