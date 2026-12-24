@@ -115,12 +115,10 @@ export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs)
  */
 /**
  * The racing line (#206): `minCurv` builds it as the minimum-curvature line (src/lineSolve.js) rather than by smoothing, with the
- * profiles learned on that line (src/tracks/aipaceMc.js). Off by default while the profiles are relearned and the AI re-checked.
+ * profiles learned on that line (src/tracks/aipaceMc.js). On by default; `?line=old` (or OLDLINE=1 in the scripts) is the old
+ * smoothed line and its profiles (src/tracks/aipace.js), kept for one release.
  */
-export const LINE = { minCurv: false };
-// On the minimum-curvature line a mistake is more lethal (the exits are faster and run to the far edge), so its severity is scaled
-// back to keep the incidents the chaos setting documents: snapThrottle (1 on the old line), wide: the share of the 'wide' boost.
-export const MISTAKE_MC = { snapThrottle: +(process.env.MSNAP ?? 1), wide: +(process.env.MWIDE ?? 1) };
+export const LINE = { minCurv: !/[?&]line=old\b/.test(globalThis.location?.search ?? '') && !globalThis.process?.env?.OLDLINE };
 
 export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PACE_MC : AI_PACE)[P.def?.id] } = {}) {
   const N = P.N;
@@ -442,6 +440,9 @@ const PIT_STOP_DECEL = 3; // m/s² rolling into the box, so it stops on the mark
 const PIT_IN = 2.5; // m inside the track edge where the lane counts as having left the track
 const PIT_ROOM = HULL.y1 + 0.5; // m: the car's aim in the lane stays this far inside its garage-side edge
 const PIT_MISS = 15; // m past where the lane should have taken the car (it never got onto it): the stop is off
+// share of the tyres' grip the lane's own speed profile counts on in its bends (laneGuide). 0.8 had cars arrive at
+// Las Vegas's tight entry bend too fast to hold it with a full field's slipstream and run into the wall (#152)
+const PIT_LANE_GRIP = 0.6;
 const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
@@ -480,7 +481,7 @@ function laneGuide(pit) {
   if (g) return g;
   const N = pit.N, hwAtJ = (j) => pit.main.hwI[pit.mainI[j]]; // the track's half width abeam lane sample j
   const v = new Float64Array(N);
-  const grip = (u) => (PARAMS.baseGrip + PARAMS.downforceGrip * u * u) * 0.8;
+  const grip = (u) => (PARAMS.baseGrip + PARAMS.downforceGrip * u * u) * PIT_LANE_GRIP;
   for (let j = 0; j < N; j++) {
     const a = Math.max(0, j - 4), b = Math.min(N - 1, j + 4);
     const k = Math.max(Math.abs(angleDiff(pit.heading[b], pit.heading[a])) / ((b - a) * pit.ds), 1e-5);
@@ -756,7 +757,7 @@ export class AIDriver {
       if (lapDelta(s, this.mistake.from, L) > this.mistake.len) this.mistake = null;
     } else if (v > 30 && sinceGreen > 10 && !this.pit && this.line.vAt(s + 30 + v * 0.6) < v - 12) {
       // about a third of a lap is braking zones, hence the 3
-      if (!globalThis.__NOMIST && this.rand() < st.mistakes * 3 * (v * dt) / 1000) {
+      if (this.rand() < st.mistakes * 3 * (v * dt) / 1000) {
         // from here through the braking zone to the slowest point of the corner
         let len = 0, vmin = Infinity;
         for (let d = 0; d < 350; d += 5) {
@@ -766,7 +767,7 @@ export class AIDriver {
         const snap = this.rand() < st.snap;
         this.mistake = snap
           ? { kind: 'snap', from: s, apex: len, len: len + 30 + this.rand() * 25 }
-          : { kind: 'wide', from: s, apex: len, len: len + 70, boost: 1 + (0.04 + this.rand() * 0.09) * (LINE.minCurv ? MISTAKE_MC.wide : 1), under: 0.35 + this.rand() * 0.25 };
+          : { kind: 'wide', from: s, apex: len, len: len + 70, boost: 1.04 + this.rand() * 0.09, under: 0.35 + this.rand() * 0.25 };
         this.mistakes = (this.mistakes ?? 0) + 1;
       }
     }
@@ -1014,7 +1015,7 @@ export class AIDriver {
     }
     if (m?.kind === 'snap' && into > m.apex - 5) {
       this.tcOff = true;
-      return { steer: Math.max(-1, Math.min(1, err * 3.5)), throttle: LINE.minCurv ? MISTAKE_MC.snapThrottle : 1, brake: 0, tc: false };
+      return { steer: Math.max(-1, Math.min(1, err * 3.5)), throttle: 1, brake: 0, tc: false };
     }
     const gain = m?.kind === 'wide' && into > m.apex * 0.6 ? 3.5 * m.under : 3.5;
     const steer = Math.max(-1, Math.min(1, err * gain));
@@ -1124,6 +1125,13 @@ export class AIDriver {
     e.pitStop.nextWing = plan.wing;
   }
 
+  /** The teammate (sharing the pit box) is in the lane, or has a stop planned this lap. */
+  mateBusy() {
+    const m = this.entry.mate;
+    if (!m || m.retired) return false;
+    return !!m.driver?.pit || (m.pitStop && m.pitStop.state !== 'idle') || m.physics.onPitLane;
+  }
+
   /** { compound, wing } for a stop this lap, or null to stay out. dOff: m to the pit lane. */
   pitPlan(dOff) {
     const e = this.entry, car = e.physics, st = this.style, L = car.track.length;
@@ -1144,6 +1152,9 @@ export class AIDriver {
     const pitWear = st.pitWear + this.tyreBias, endWear = st.endWear + this.tyreBias;
     const tyres = wear + rate * (dOff + left) > endWear && wear + rate * (dOff + L) > pitWear;
     if (!tyres && !wing && !flat) return null;
+    // the teammate is in, or just decided to come in, and the shared box has room for one: wait a lap
+    // if these tyres will last one more before the wear it never goes past (the stops spread out)
+    if (!wing && !flat && this.mateBusy() && wear + rate * (dOff + L) < endWear) return null;
     // the compound for the rest of the race: one that needs the fewest stops from here
     // (wear rates in proportion to the compounds' on this track), chosen between those by
     // the style's taste in tyres. A rookie sometimes gets it wrong.
@@ -2014,6 +2025,8 @@ export class Race {
     const bounds = sectorBounds(path.def?.id, path.length);
     for (const e of this.entries) if (!e.isPlayer || playerSectors) e.sec = new SectorClock(this.board, path.length, bounds);
     this.deal(seed);
+    // a team's two cars (#152): each knows the other, which shares its pit box
+    for (const e of this.entries) e.mate = this.entries.find((o) => o !== e && o.team.id === e.team.id) ?? null;
     this.finishOrder = [];
     this.flags = new Flags(this); // yellow flags (src/flags.js)
     this.setChaos(chaos);

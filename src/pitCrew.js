@@ -30,6 +30,7 @@ const CORNERS = [
 const JITTER = [0, 0.025, 0.04, 0.015]; // the four corners don't work in lock-step
 const LEG = 0.45; // thigh and shin length
 const PEOPLE = 18; // per crew
+const STOP_RANK = { service: 4, inBox: 3, done: 2, approach: 1 }; // which of two cars sharing a box the crew works
 // front wing change (seconds into the stop; see WING_CHANGE in pitStop.js)
 const WING = { z: 2.62, y: 0.13, carryY: 0.5, floorY: 0.11, reach: 0.75, halfSpan: 0.7 }; // car frame, wing centre
 const W_OFF = 1.5, W_LIFT = 2.2, W_AWAY = 3.4, W_DOWN = 4.0; // old wing: unclipped, lifted clear, at the garage, on the floor
@@ -289,12 +290,22 @@ export class PitCrews {
     this.wingProps.old = this.wingProps.fresh = null;
     if (!this.crews.length) return;
     for (const crew of this.crews) {
-      const player = crew.k === playerK;
-      const stop = player ? { pitStop, car } : others.find((o) => o.k === crew.k);
+      // two cars share a box (a team's pair): the crew works the one furthest into its stop
+      let stop = null, player = false, best = -1;
+      for (const o of crew.k === playerK ? [{ pitStop, car, player: true }, ...others.filter((o) => o.k === crew.k)] : others.filter((o) => o.k === crew.k)) {
+        const rank = STOP_RANK[o.pitStop.state] ?? 0;
+        if (rank > best) { best = rank; stop = o; player = !!o.player; }
+      }
+      if (stop && crew.stopCar !== stop.car) { // (a different car now: the last one's stop is over)
+        if (crew.svc) this.trackStop(crew, 0, { state: 'idle' }, crew.stopCar, crew.out ?? {}, crew.stopPlayer);
+        crew.stopCar = stop.car;
+        crew.stopPlayer = player;
+      }
       const out = (crew.out ??= { lift: 0, wheelOn: [true, true, true, true], compound: null });
       out.lift = 0;
       out.wheelOn.fill(true);
       out.compound = null;
+      out.who = stop?.car ?? null; // (the car these say how to draw: the one in the box)
       if (stop) this.trackStop(crew, dt, stop.pitStop, stop.car, out, player);
       else crew.svc = crew.post = null;
       const ps = stop?.pitStop;
@@ -314,9 +325,10 @@ export class PitCrews {
     this.draw(time);
   }
 
-  /** How to draw garage k's car this frame: { lift, wheelOn, compound } (null: as it is). */
-  out(k) {
-    return this.crews.find((c) => c.k === k)?.out ?? null;
+  /** How to draw garage k's car `car` this frame: { lift, wheelOn, compound } (null: as it is, or not the one in the box). */
+  out(k, car) {
+    const out = this.crews.find((c) => c.k === k)?.out;
+    return out && out.who === car ? out : null;
   }
 
   /**

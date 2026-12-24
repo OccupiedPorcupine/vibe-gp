@@ -27,10 +27,10 @@ const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
 const { racingLine, AIDriver, Entry, LONG_LOOK, AI_SEG, LINE } = await import('../src/ai.js');
-// MINCURV=1: the minimum-curvature racing line (#206); the profiles go to src/tracks/aipaceMc.js
-if (process.env.MINCURV && LINE) LINE.minCurv = true;
+// OLDLINE=1: the old smoothed racing line (#206), its profiles in src/tracks/aipace.js; otherwise the minimum-curvature line, profiles in aipaceMc.js
+if (process.env.OLDLINE && LINE) LINE.minCurv = false; // the old smoothed line and its profiles (#206)
 const { formatTime } = await import('../src/race.js');
-const MC = !!process.env.MINCURV;
+const MC = !process.env.OLDLINE;
 const PACE_FILE = MC ? '../src/tracks/aipaceMc.js' : '../src/tracks/aipace.js';
 const AI_PACE = MC ? (await import('../src/tracks/aipaceMc.js')).AI_PACE_MC : (await import('../src/tracks/aipace.js')).AI_PACE;
 

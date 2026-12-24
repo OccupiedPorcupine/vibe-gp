@@ -14,6 +14,7 @@
 //    (requestAnimationFrame wrapped in an init script), which is the game's whole frame of work
 //  - render CPU (time inside renderer.render), GPU time, draw calls and triangles, from the
 //    ?perf=1 report (src/perf.js), averaged over the seconds recorded
+// AI=21 races 22 cars (the game's FIELD_MAX raised locally, #152). PHONE=1 THROTTLE=4: a phone in landscape (844x390, touch) with the CPU 4x slower.
 // CAPPED=1 leaves Chrome's frame cap on (to see that the GPU time doesn't depend on it).
 // On Auto the quality governor steps down (mirrors off, lower resolution...) if frames stutter, e.g. while
 // something else is using the machine; such a run is flagged and isn't comparable.
@@ -31,6 +32,9 @@ const DUR = +(process.env.DUR ?? 20), SETTLE = +(process.env.SETTLE ?? 10);
 const base = process.env.URL ?? `http://localhost:${process.env.PORT ?? 5173}/`;
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const profile = '/tmp/vibegp-perf-bench-profile';
+const AI = +(process.env.AI ?? 10); // opponents (AI=21: the 22-car field, which needs the game's FIELD_MAX raised, #152)
+// PHONE=1: a phone in landscape (844x390 at 3x, touch: the game's phone profile and layout), THROTTLE=4: the CPU run 4x slower (CDP)
+const PHONE = !!process.env.PHONE, THROTTLE = +(process.env.THROTTLE ?? 1);
 
 const pct = (a, q) => (a.length ? a[Math.min(a.length - 1, Math.floor(q * a.length))] : 0);
 const mean = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
@@ -40,12 +44,13 @@ const f2 = (x) => (x == null ? '-' : x.toFixed(2));
 async function run(track, quality) {
   rmSync(profile, { recursive: true, force: true });
   const browser = await chromium.launchPersistentContext(profile, {
-    executablePath: CHROME, headless: false, viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2,
+    executablePath: CHROME, headless: false, ...(PHONE ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }),
     args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', ...(process.env.CAPPED ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']),
       '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
   });
   try {
     const page = browser.pages()[0] ?? (await browser.newPage());
+    if (THROTTLE > 1) await (await browser.newCDPSession(page)).send('Emulation.setCPUThrottlingRate', { rate: THROTTLE });
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     await page.addInitScript(() => {
@@ -59,7 +64,7 @@ async function run(track, quality) {
       });
     });
     const q = (quality === 'high' ? '&quality=full' : '') + (process.env.EXTRA ?? ''); // EXTRA=&bundles=0: more URL switches
-    await page.goto(`${base}?track=${track}&ai=10&perf=1${q}`);
+    await page.goto(`${base}?track=${track}&ai=${AI}&perf=1${q}`);
     await page.waitForFunction(() => window.__game?.race && window.__perfReport, null, { timeout: 240000 });
     await page.waitForTimeout(SETTLE * 1000);
     // pin the camera at the player's grid slot (driver's eye, looking down the straight), so every
