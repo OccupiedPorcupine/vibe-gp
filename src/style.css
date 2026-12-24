@@ -463,8 +463,8 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 .wing-ind i { border-radius: 2px; background: #3fa34d; }
 .wing-ind i.lost { background: transparent; outline: 1px dashed #ff2a2a; outline-offset: -1px; }
 /* brake temperature, one bar per axle, between that axle's tyres */
-.brake { position: absolute; left: 49px; top: 9px; width: 8px; height: 30px; border-radius: 3px; background: #4c8dff; }
-.brake.rear { top: 43px; }
+.tyre-grid .brake { position: absolute; left: 49px; top: 9px; width: 8px; height: 30px; border-radius: 3px; background: #4c8dff; }
+.tyre-grid .brake.rear { top: 43px; }
 .tyre.slide { border-color: #fff; }
 .tyre.kerb { box-shadow: 0 0 0 2px #e10600; }
 .tyre.grass { box-shadow: 0 0 0 2px #3fa34d; }
@@ -634,7 +634,8 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
   .timing, .dash, .damage-map { right: auto; bottom: auto; transform-origin: top left; }
   .timing { top: 8px; left: max(8px, env(safe-area-inset-left)); transform: scale(0.6); }
   .dash { top: 8px; left: calc(max(8px, env(safe-area-inset-left)) + 134px); transform: scale(0.6); }
-  .damage-map { top: 84px; left: max(8px, env(safe-area-inset-left)); transform: scale(0.45); }
+  /* (beside the speed panel, not under the timing: that one runs down to the standings' top) */
+  .damage-map { top: 8px; left: calc(max(8px, env(safe-area-inset-left)) + 296px); transform: scale(0.45); }
   .map { top: 60px; right: max(8px, env(safe-area-inset-right)); transform: scale(0.45); transform-origin: top right; }
   #map-next { font-size: 22px; } /* the panel is shown at 0.45: ~10 px */
   .pause-btn kbd, .pause-hint { display: none; }
