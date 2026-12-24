@@ -97,7 +97,7 @@ const FAR = {
 
 // The circuits' landmark files (src/landmarks.js has the format), each its own small chunk
 const LANDMARKS = {
-  jeddah: () => import('./landmarks/jeddah.js'),
+  monaco: () => import('./landmarks/monaco.js'), jeddah: () => import('./landmarks/jeddah.js'),
 };
 
 export const TRACKS = [
