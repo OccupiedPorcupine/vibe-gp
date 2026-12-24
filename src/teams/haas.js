@@ -3,7 +3,7 @@
 // slashes, a huge black HAAS on the sidepods and the GR badge across the engine cover;
 // red rear wing, red-tipped black front wing.
 import { positionLocal, abs } from 'three/tsl';
-import { above, below, band, around, paint, noseNumber, logo } from './livery.js';
+import { above, below, band, around, paint, noseNumber, logo, RACE_NUMBER } from './livery.js';
 
 const HAS = { white: 0xf2f2f2, black: 0x121314, red: 0xe0001b };
 const W = HAS.white;
@@ -91,7 +91,7 @@ export default {
         [HAS.black, below(v, 0).mul(top)],
         // red flash on the chassis flank ahead of the sidepod
         [HAS.red, band(p.y.sub(p.z.mul(0.12)), 0.5, 0.535).mul(band(p.z, 0.62, 1.25)).mul(below(s, 0.6))],
-        [HAS.black, noseNumber('31', 1.45)],
+        [HAS.black, noseNumber(RACE_NUMBER, 1.45)],
       ]);
     }
     if (part === 'sidepod') {

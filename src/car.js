@@ -9,6 +9,8 @@ import {
   tyreGeometry, quadGeometry,
 } from './carGeometry.js';
 import { applyDecals } from './decals.js';
+import { withRaceNumber } from './teams/livery.js';
+import { racerOf } from './drivers.js';
 import {
   liveryMaterial, paintMaterial, carbonMaterial, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint,
 } from './materials.js';
@@ -228,7 +230,8 @@ export class Car {
       this.textures.push(...textures);
       return out;
     };
-    const livery = (part) => liveryMaterial(decorate(team.body(part), part), team.finish);
+    const raceNumber = racerOf(team, seat).number; // (the liveries draw it with uniforms: one shader for every number)
+    const livery = (part) => liveryMaterial(decorate(withRaceNumber(raceNumber, () => team.body(part)), part), team.finish);
     // solid team paint; null means bare carbon
     // parts without sponsor decals share one material per colour (the wing elements are
     // often all the same colour)
