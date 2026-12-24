@@ -279,7 +279,7 @@ export class IncidentMonitor {
 
   label() {
     const s = this.shown;
-    const who = s.entry.isPlayer ? 'YOUR CAR' : s.entry.team.name.toUpperCase();
+    const who = s.entry.isPlayer ? 'YOUR CAR' : s.entry.racer.surname.toUpperCase();
     const tag = s.replay ? '<i class="replay">⟲ REPLAY</i>' : '<i class="live">● LIVE</i>';
     this.caption.innerHTML = `${tag}<b>${KINDS[s.kind].label}</b> · ${who}<small>CLICK TO WATCH</small>`;
     this.el.classList.toggle('replaying', !!s.replay);

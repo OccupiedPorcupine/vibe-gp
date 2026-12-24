@@ -95,7 +95,7 @@ export default {
       return paint(AUD.ti, [
         [AUD.dark, below(s, -0.35, 0.03)], // dark underside
         [AUD.dark, below(p.z, -0.8, 0.01)], // gearbox under the black engine cover
-        [AUD.dark, noseNumber('27')],
+        [AUD.dark, noseNumber()],
       ]);
     }
     if (part === 'sidepod') {

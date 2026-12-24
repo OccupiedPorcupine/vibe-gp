@@ -90,7 +90,7 @@ export default {
         [ALP.light, band(s, -0.35, 0.25, 0.15).mul(above(p.z, 0.6, 0.1))],
         [ALP.dark, below(s, -0.55, 0.05)],
         [ALP.pink, top],
-        [ALP.navy, noseNumber('10')],
+        [ALP.navy, noseNumber()],
       ]);
     }
     if (part === 'sidepod') {

@@ -4,7 +4,7 @@
 // lower flanks and black carbon wings. Downwash sidepods with a small high inlet and a
 // deep undercut, a tall engine cover hump and no shark fin.
 import { positionLocal, sign } from 'three/tsl';
-import { above, below, band, around, paint, noseNumber, numberMask, logo } from './livery.js';
+import { above, below, band, around, paint, noseNumber, numberMask, logo, RACE_NUMBER } from './livery.js';
 
 const RB = {
   blue: 0x1c2966, // gloss heritage blue
@@ -115,7 +115,7 @@ export default {
         [RB.carbon, below(s, -0.55, 0.04).mul(below(p.z, 1.6, 0.05))],
         [RB.orange, tip],
         [RB.yellow, tip.mul(tipColor)],
-        [RB.red, noseNumber('3')],
+        [RB.red, noseNumber()],
       ]);
     }
     if (part === 'sidepod') {
@@ -129,7 +129,7 @@ export default {
         [RB.carbon, below(s, -0.4, 0.05)],
         [RB.orange, box],
         [RB.yellow, box.mul(above(p.z, -0.45, 0.08))],
-        [RB.red, flankNumber('3', -1.5, 0.72, 0.15)],
+        [RB.red, flankNumber(RACE_NUMBER, -1.5, 0.72, 0.15)],
       ]);
     }
     return paint(RB.blue, [[RB.red, band(p.y, 0.9, 2)]]); // fin (none on this car)

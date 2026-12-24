@@ -74,6 +74,7 @@ const REAL_POLE = {
   montreal: { time: 70.899, who: 'Russell, 2025', src: 'https://en.wikipedia.org/wiki/2025_Canadian_Grand_Prix' },
   monaco: { time: 69.954, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Monaco_Grand_Prix' },
   barcelona: { time: 71.546, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Spanish_Grand_Prix' },
+  silverstone: { time: 84.892, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_British_Grand_Prix' },
   spa: { time: 100.562, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Belgian_Grand_Prix' },
   hungaroring: { time: 75.372, who: 'Leclerc, 2025', src: 'https://en.wikipedia.org/wiki/2025_Hungarian_Grand_Prix' },
   zandvoort: { time: 68.662, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Dutch_Grand_Prix' },
@@ -118,6 +119,11 @@ const POINTS = {
   barcelona: [
     { name: 'into T1', type: 'max', corner: 'Elf (T1)' },
     { name: 'La Caixa (T10)', type: 'min', corner: 'La Caixa (T10)' },
+  ],
+  silverstone: [
+    { name: 'end of the Hangar Straight', type: 'max', corner: 'Stowe' },
+    { name: 'Copse', type: 'min', corner: 'Copse' },
+    { name: 'Luffield', type: 'min', corner: 'Luffield' },
   ],
   hungaroring: [
     { name: 'into T1', type: 'max', corner: 'Turn 1' },

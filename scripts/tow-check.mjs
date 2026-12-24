@@ -92,7 +92,7 @@ for (const id of ids) {
       if (brake && along(A) > len - 120) brakingAt ??= t;
       if (!firstBrake && along(B) > 100 && B.physics.speed < vmaxAll - 3) firstBrake = along(B); vmaxAll = Math.max(vmaxAll, B.physics.speed); // (the braking has begun: 3 m/s below the top speed)
       for (const q of PROBES) if (!(q in probe) && along(B) >= len + q) probe[q] = B.physics.speed;
-      if (flag('zone') && along(B) > len - 260 && Math.round(t * 120) % 12 === 0) console.log(`    B ${along(B).toFixed(0) - len} v ${B.physics.speed.toFixed(1)} brake ${ctlB.brake.toFixed(2)} thr ${ctlB.throttle.toFixed(2)} tow ${B.physics.tow.toFixed(2)} | A v ${A.physics.speed.toFixed(1)} ${JSON.stringify(B.driver.dbgT)} s ${B.physics.trackS.toFixed(0)}`);
+      if (flag('zone') && along(B) > len - 260 && Math.round(t * 120) % 12 === 0) console.log(`    B ${along(B).toFixed(0) - len} v ${B.physics.speed.toFixed(1)} brake ${ctlB.brake.toFixed(2)} thr ${ctlB.throttle.toFixed(2)} tow ${B.physics.tow.toFixed(2)} | A v ${A.physics.speed.toFixed(1)} state ${B.state} lat ${B.physics.lateral.toFixed(1)}/${A.physics.lateral.toFixed(1)} d ${(along(A) - along(B)).toFixed(0)}`);
       if (!atZone && along(B) >= len + 20) atZone = B.physics.speed;
       B.physics.step(ctlB, dt);
       race.stepAI(false, dt, { resets: false, safetyCar: false });

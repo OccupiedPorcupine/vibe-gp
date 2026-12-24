@@ -9,6 +9,8 @@ import {
   tyreGeometry, quadGeometry,
 } from './carGeometry.js';
 import { applyDecals } from './decals.js';
+import { withRaceNumber } from './teams/livery.js';
+import { racerOf } from './drivers.js';
 import {
   liveryMaterial, paintMaterial, carbonMaterial, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint,
 } from './materials.js';
@@ -196,13 +198,23 @@ function aiTyreMaterials() {
   return aiTyres;
 }
 
+// The second driver's helmet: a plain one in the team's primary colour (the lead's own, if that is already what the lead wears)
+const helmetColor = (team, seat) => {
+  if (!seat) return team.helmet;
+  const hex = (c) => parseInt(c.slice(1), 16);
+  const p = hex(team.ui.primary);
+  return p === team.helmet ? hex(team.ui.secondary) : p;
+};
+
 export class Car {
   /**
    * @param team an entry from TEAMS (src/teams.js)
+   * @param seat 0 the team's lead driver, 1 the second (a different helmet)
    * @param ai an AI car: no working mirrors, and tyres shared with the other AI cars
    */
-  constructor(team, { ai = false } = {}) {
+  constructor(team, { ai = false, seat = 0 } = {}) {
     this.team = team;
+    this.seat = seat;
     this.ai = ai;
     this.common = commonMaterials();
     this.shape = { ...DEFAULT_SHAPE, ...(team.shape ?? {}) };
@@ -228,7 +240,8 @@ export class Car {
       this.textures.push(...textures);
       return out;
     };
-    const livery = (part) => liveryMaterial(decorate(team.body(part), part), team.finish);
+    const raceNumber = racerOf(team, seat).number; // (the liveries draw it with uniforms: one shader for every number)
+    const livery = (part) => liveryMaterial(decorate(withRaceNumber(raceNumber, () => team.body(part)), part), team.finish);
     // solid team paint; null means bare carbon
     // parts without sponsor decals share one material per colour (the wing elements are
     // often all the same colour)
@@ -268,7 +281,7 @@ export class Car {
     this.floor(carbon);
     this.frontWing(carbon, wings);
     this.rearWing(carbon, wings);
-    this.cockpit(black, carbon, paintMaterial(team.helmet), paint(team.colors.tcam));
+    this.cockpit(black, carbon, paintMaterial(helmetColor(team, seat)), paint(team.colors.tcam));
     this.add(this.body, this.halo(), paint(team.colors.halo));
 
     this.wheels = [];

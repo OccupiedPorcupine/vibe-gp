@@ -37,7 +37,8 @@ Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race 
 | --- | --- |
 | `track=<id>` | Start on that circuit (the ids are in [Circuits](#circuits)) |
 | `team=<id>` | Drive that team's car: `mclaren`, `mercedes`, `redbull`, `ferrari`, `williams`, `racingbulls`, `astonmartin`, `haas`, `audi`, `alpine` or `cadillac` |
-| `ai=<0-10>` | Number of AI opponents (0 for none) |
+| `ai=<0-10>` | Number of AI opponents (0 for none, at most 10 for now); which teams is `pick` if given, else the *Which teams* setting (spread by default) |
+| `pick=first\|spread\|random` | With fewer than ten opponents, which teams: the first n (the front of the field), spread evenly through the field, or random. The *Which teams* setting is spread by default |
 | `laps=<n>` | Race length in laps, as given (the *Race length* setting is scaled on very long circuits) |
 | `difficulty=easy\|normal\|hard\|expert` | AI difficulty |
 | `chaos=<0-100>` | AI chaos |
@@ -56,7 +57,7 @@ Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race 
 
 ## Circuits
 
-The menu has a test oval and eighteen real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
+The menu has a test oval and nineteen real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
 
 | `track=` id | Circuit | Country | Lap | Notes |
 | --- | --- | --- | --- | --- |
@@ -67,6 +68,7 @@ The menu has a test oval and eighteen real circuits. Each real circuit is built 
 | `montreal` | Circuit Gilles Villeneuve | Canada | 4.4 km | |
 | `monaco` | Circuit de Monaco | Monaco | 3.3 km | Tunnel |
 | `barcelona` | Circuit de Barcelona-Catalunya | Spain | 4.7 km | |
+| `silverstone` | Silverstone | United Kingdom | 5.9 km | Black/white kerbs |
 | `spa` | Spa-Francorchamps | Belgium | 7.0 km | |
 | `hungaroring` | Hungaroring | Hungary | 4.4 km | |
 | `zandvoort` | Zandvoort | Netherlands | 4.3 km | |
@@ -215,7 +217,7 @@ Each team has its own garage and pit box, in `TEAMS` order from the pit entry (`
 
 ## AI opponents
 
-By default you race the other ten teams (five on touch devices) over 5 laps, starting from the back of the grid (`src/ai.js`). The AI cars drive the same physics as yours:
+By default you race the other ten teams (five on touch devices) over 5 laps; the *AI opponents* setting picks the field: Off, 3, 5 or 10 cars (at most 5 on phones and tablets), and *Which teams* says which teams race when it is fewer than ten (spread through the field by default, random, or the top teams). Changing either restarts the race. You start from the back of the grid (`src/ai.js`). The AI cars drive the same physics as yours:
 
 - **Racing line**: a minimum-curvature line inside the asphalt and clear of any walls that squeeze into it, found by repeatedly smoothing a lateral offset per centreline sample.
 - **Speed profile**: corner speeds start from the tyre grip summary in `PARAMS`, and braking zones are worked backwards using the grip there is at each speed (with downforce, about three times as much at 300 km/h as at walking pace). Each circuit's profile is then learned (`src/tracks/aipace.js`, made by `node scripts/ai-learn.mjs`). A lone AI car runs a standing start and a flying lap at 102% pace again and again. Every 20 m segment where it got to its target speed without sliding is raised; a segment where it left the track, touched a wall or ran wide is lowered, with the way into it. A segment never goes back above just under where it caused trouble. The quickest clean stint is kept, so the profile sits close to the car's limit while even the quickest AI keeps a margin. Regenerate it after changing the car physics or a track.
@@ -230,7 +232,7 @@ By default you race the other ten teams (five on touch devices) over 5 laps, sta
 
 **No resets** (Settings, or `?resets=0`): a crashed AI car is never put back. It gets itself going: it backs away from whatever it hit, steering so the nose swings towards the line, then drives off. Facing the wrong way, that becomes a three-point turn. A car whose tries get it nowhere six times in a row retires. So does a car with broken suspension or a dead engine (it can't pit for repairs): it coasts to just off the asphalt and stops. Retired cars stay where they stopped with the brakes on (shoved if another car hits them, their locked tyres scrubbing them to a stop within a few metres), the other cars drive round them, and the timing tower shows them as OUT.
 
-The HUD shows your position and laps, and a timing tower with gaps to the leader. Settings has *AI opponents* on / off, *AI difficulty* (easy / normal / hard / expert), *Race length* (3, 5, 10 or 20 laps; on the Nordschleife 1, 1, 2 or 4) and *No resets*. URL overrides: `?ai=<0-10>` opponents, `?laps=<n>`, `?difficulty=easy|normal|hard|expert`, `?resets=0`.
+The HUD shows your position and laps, and a timing tower with gaps to the leader. Settings has *AI opponents* (Off, 3, 5, 10) and *Which teams*, *AI difficulty* (easy / normal / hard / expert), *Race length* (3, 5, 10 or 20 laps; on the Nordschleife 1, 1, 2 or 4) and *No resets*. URL overrides: `?ai=<0-10>` opponents, `?pick=first|spread|random`, `?laps=<n>`, `?difficulty=easy|normal|hard|expert`, `?resets=0`.
 
 `node scripts/ai-check.mjs <track> [laps] [opponents] [level]` runs a whole race headless (every car AI-driven) and prints the result, each car's style and tyres (every stint's compound and the lap it pitted on), best laps, wall contacts, time off track, respawns, mistakes and car-to-car contacts (`NORESETS=1` for no-resets mode, `SEED=<n>` for another deal of styles and tyres, `CHAOS=0..1` for the chaos setting).
 
@@ -296,4 +298,4 @@ Measured in the model: about 2 g in slow corners, about 4.5 g at 230 km/h, 0–1
 
 ## Disclaimer
 
-Vibe GP is an unofficial, non-commercial fan project. It is not affiliated with, endorsed by, sponsored by or otherwise connected to Formula 1, the FIA, or any team, driver, car maker, sponsor, circuit or other brand mentioned in this project or shown in the game. All names and trademarks belong to their respective owners and are used only to identify them. Team and sponsor logos in the game are hand-drawn stand-ins, not official artwork.
+Vibe GP is an unofficial, non-commercial fan project. It is not affiliated with, endorsed by, sponsored by or otherwise connected to Formula 1, the FIA, or any team, driver, car maker, sponsor, circuit or other brand mentioned in this project or shown in the game. Driver names, three-letter codes and race numbers (src/drivers.js) are text only, used to identify the drivers; there are no faces or likenesses, and the helmets are generic in team colours. All names and trademarks belong to their respective owners and are used only to identify them. Team and sponsor logos in the game are hand-drawn stand-ins, not official artwork.

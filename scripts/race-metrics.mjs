@@ -58,6 +58,8 @@ export class RaceMetrics {
     this.stateTime = { normal: 0, overtake: 0, defend: 0 }; // car-seconds in each AI driving state (#157)
     this.pending = new Map(); // pair key -> a flip waiting to hold
     this.failed = { clean: 0, contact: 0 };
+    this.byStyle = {}; // per style of the car that went for it (the passer, the attacker): real passes, failed attempts, those with contact
+
     this.defends = { moves: 0, braking: 0, steered: 0, steeredBraking: 0 };
     this.stuckBehind = 0;
     this.stopped = { runs: 0, time: 0, touching: 0 };
@@ -139,7 +141,7 @@ export class RaceMetrics {
       const alongside = Math.abs(d) < ALONG_LONG && Math.abs(pa.lateral - pb.lateral) < ALONG_LAT;
       let ep = this.along.get(k);
       if (alongside) {
-        if (!ep) this.along.set(k, (ep = { t: 0, flipped: false, contact: false, left: 0 }));
+        if (!ep) this.along.set(k, (ep = { t: 0, flipped: false, contact: false, left: 0, by: behind }));
         ep.t += dt;
         ep.left = 0;
         if (touched(a, 1) || touched(b, 1)) ep.contact = true;
@@ -220,6 +222,7 @@ export class RaceMetrics {
     this.along.delete(k);
     if (ep.t < ALONG_MIN || ep.flipped) return;
     this.failed[ep.contact ? 'contact' : 'clean']++;
+    this.style(ep.by)[ep.contact ? 'failedContact' : 'failedClean']++;
   }
 
   /** The class of a pass by `by` on `of`, and where it happens, as it happens. */
@@ -234,12 +237,20 @@ export class RaceMetrics {
     else cls = 'clean';
     const s = by.physics.trackS, v = race.line.vAt(s);
     const kind = race.line.vAt(s + 40) < v * 0.93 ? 'brake' : v < 0.75 * this.vMax ? 'corner' : 'straight';
-    return { cls, kind, s };
+    return { cls, kind, s, by };
   }
 
-  commit({ cls, kind, s }) {
+  style(e) {
+    const n = e?.style?.name?.toLowerCase() ?? 'player';
+    return (this.byStyle[n] ??= { real: 0, failedClean: 0, failedContact: 0, passContact: 0 });
+  }
+
+  commit({ cls, kind, s, by }) {
     this.passes[cls]++;
     if (cls === 'clean' || cls === 'contact') {
+      const st = this.style(by);
+      st.real++;
+      if (cls === 'contact') st.passContact++;
       this.where[kind]++;
       const b = Math.floor((((s % this.L) + this.L) % this.L) / 100);
       this.spots.set(b, (this.spots.get(b) ?? 0) + 1);
@@ -256,6 +267,7 @@ export class RaceMetrics {
       where: { ...this.where },
       top,
       failed: { ...this.failed },
+      byStyle: JSON.parse(JSON.stringify(this.byStyle)),
       defends: { ...this.defends },
       stuckBehind: this.stuckBehind,
       stuckBehindPerCarLap: this.stuckBehind / (this.n * laps),

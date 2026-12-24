@@ -38,6 +38,7 @@ export const WALL_THICKNESS = 0.6;
 export const DEFAULT_RUNOFF = 14;
 const KERB_RADIUS = 320; // corners tighter than this get kerbs (m)
 export const TYRE_DEPTH = 2.1; // depth of a tyre barrier stacked against the wall (m)
+const CLOSE_CLEAR = 3; // m: the least a pit entry or exit closing wall keeps off the track's asphalt (TrackPath.closeWall)
 const TYRE_RADIUS = 300; // corners tighter than this get tyre barriers on the outside (m)
 // Sections further apart in height than this cross on a bridge (Suzuka's figure of eight):
 // they don't squeeze each other's walls, and their walls don't collide with each other.
@@ -46,6 +47,9 @@ const BRIDGE_WALL = 3.5; // run-off (m) beside each road where the two cross
 // sausage kerb: a raised yellow strip behind the painted kerb, its inner edge `gap` past
 // the kerb's outer edge (m)
 export const SAUSAGE = { gap: 0.15, width: 0.45, height: 0.11 };
+
+/** The most cars on a grid: 11 teams of two (gridPose / gridS go back 8 m a slot; the painted boxes cover them all). */
+export const GRID_SLOTS = 22;
 
 export const PIT = {
   hw: 3.5, // half width of the pit lane's fast lane (m)
@@ -854,6 +858,31 @@ export class TrackPath {
    * kind: 'main' (track walls incl. the pit wall), 'pit' (lane's outer wall),
    * 'close' (short walls closing the run-off at the pit entry and exit).
    */
+  /**
+   * A closing wall from a main-wall end m to a pit lane outer-wall end e: straight, unless the
+   * straight line bulges in toward the track, nearer its asphalt than CLOSE_CLEAR m and than
+   * either end (a long one across the outside of a bend: Silverstone's pit exit, across the Farm
+   * kink, came to 0.2 m of the edge and every car leaving the pits clipped it). Then it bends
+   * round the edge instead, as far off it as that.
+   */
+  closeWall(m, e) {
+    const len = Math.hypot(e[0] - m[0], e[1] - m[1]), n = Math.max(1, Math.ceil(len / 4));
+    const pts = [m];
+    let bent = false;
+    // no nearer the track than either end is (where the ends are themselves closer than CLOSE_CLEAR)
+    const ends = Math.min(Math.abs(this.query(m[0], m[1]).lateral), Math.abs(this.query(e[0], e[1]).lateral));
+    for (let k = 1; k < n; k++) {
+      const t = k / n, x = m[0] + (e[0] - m[0]) * t, z = m[1] + (e[1] - m[1]) * t;
+      const q = this.query(x, z), need = Math.min(this.hwI[q.i] + CLOSE_CLEAR, ends) - 0.5; // (a bulge of under 0.5 m stays straight)
+      if (Math.abs(q.lateral) >= need) { pts.push([x, z, m[2] + (e[2] - m[2]) * t]); continue; }
+      const lat = (Math.sign(q.lateral) || this.pit.side) * need;
+      bent = true;
+      pts.push([this.px[q.i] + this.leftX(q.i) * lat, this.pz[q.i] + this.leftZ(q.i) * lat, this.roadY(q.i, lat)]);
+    }
+    pts.push(e);
+    return bent ? pts : [m, e];
+  }
+
   buildWallLines() {
     const lines = [];
     const N = this.N;
@@ -926,7 +955,7 @@ export class TrackPath {
             best = e;
           }
         }
-        if (best) lines.push({ pts: [m, best], closed: false, render: true, kind: 'close' });
+        if (best) lines.push({ pts: this.closeWall(m, best), closed: false, render: true, kind: 'close' });
       }
     }
     this.walls = lines;

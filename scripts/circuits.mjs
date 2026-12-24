@@ -178,6 +178,24 @@ export const CIRCUITS = {
     // F1: 63.5 m; the circuit quotes a 12% maximum incline (the climb from T1 to T3) and 9.3% maximum decline
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, range: 63.5 },
   },
+  silverstone: {
+    name: 'Silverstone', country: 'United Kingdom', realLength: 5891, dir: 'cw', width: 14,
+    center: [52.0717, -1.0167],
+    // "National Pit Straight" (Woodcote to Copse) is a lap way, not a pit lane, whatever its name says
+    lapWays: [3571477],
+    about: `Silverstone, United Kingdom: the "Arena" Grand Prix layout used since 2011, driven
+      clockwise. Start/finish on the Hamilton Straight between Club and Abbey, then Abbey, Farm,
+      Village, The Loop, Aintree, the Wellington Straight, Brooklands, Luffield, Woodcote, the
+      National pit straight, Copse, Maggotts-Becketts-Chapel, the Hangar Straight, Stowe, Vale and Club.`,
+    kerbNote: 'black/white kerbs: Silverstone repainted them from the 2016 British GP on (cheaper to maintain)',
+    kerb: [0x1b1b1d, WHITE],
+    scenery: { trees: 0.16, conifer: 0.1 }, // open farmland with tree lines
+    // F1: 11.3 m, most notably the drop after Stowe down to Vale and Club. EU-DEM 25 m, scaled to it,
+    // because the Environment Agency LiDAR endpoint (SOURCES.silverstone in scripts/elevation-sources.mjs,
+    // the better source for a circuit this flat) answered 429 for hours on 2026-12-23: delete this line
+    // to go back to the LiDAR once it answers.
+    elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 60, tol: 1, range: 11.3 },
+  },
   hungaroring: {
     name: 'Hungaroring', country: 'Hungary', realLength: 4381, dir: 'cw',
     center: [47.5789, 19.2486],

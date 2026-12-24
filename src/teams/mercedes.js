@@ -3,7 +3,7 @@
 // chassis, a Petronas-teal pinstripe and swoosh along the flanks, silver "rhombus"
 // chevrons on the sidepod tops and engine cover, and a teal 63 on the fin.
 import { positionLocal, normalLocal, fract, abs, sign } from 'three/tsl';
-import { above, below, band, around, paint, noseNumber, numberMask, logo } from './livery.js';
+import { above, below, band, around, paint, noseNumber, numberMask, logo, RACE_NUMBER } from './livery.js';
 
 const MER = { silver: 0xb9bec4, black: 0x0f1012, teal: 0x00c9b0, white: 0xf4f4f4 };
 
@@ -101,7 +101,7 @@ export default {
         [MER.silver, spine],
         [MER.silver, above(p.z, 2.72, 0.02).mul(above(s, 0.2, 0.05))], // silver tip
         [MER.teal, pin],
-        [MER.black, noseNumber('63').mul(0.85)],
+        [MER.black, noseNumber().mul(0.85)],
       ]);
     }
     if (part === 'sidepod') {
@@ -119,7 +119,7 @@ export default {
     }
     // fin: teal 63, readable on both sides
     const sx = sign(normalLocal.x);
-    const num = numberMask(p.z.add(1.95).mul(sx).negate(), p.y, '63', 0, 0.8, 0.16);
+    const num = numberMask(p.z.add(1.95).mul(sx).negate(), p.y, RACE_NUMBER, 0, 0.8, 0.16);
     return paint(MER.black, [[MER.teal, num], [MER.teal, above(p.y, 0.945, 0.004)]]);
   },
 };

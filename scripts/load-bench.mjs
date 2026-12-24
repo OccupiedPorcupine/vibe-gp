@@ -40,7 +40,9 @@ async function load(page, track) {
     const st = window.__steps, steps = {};
     for (let k = 0; k + 1 < st.length; k++) steps[st[k][0]] = Math.round(st[k + 1][1] - st[k][1]);
     const lt = window.__long;
-    return { timings: window.__game?.track.timings ?? [], // (a production build has no window.__game: build steps are then not listed)
+    const pl = window.__game?.renderer?._pipelines; // (dev only) the GPU pipelines built so far: render + compute
+    const pipelines = pl ? { render: [...(pl.caches?.values() ?? [])].filter((c) => c?.isRenderPipeline || c?.stageVertex).length || null, all: pl.caches?.size ?? null } : null;
+    return { pipelines, timings: window.__game?.track.timings ?? [], // (a production build has no window.__game: build steps are then not listed)
       steps, startup: Math.round(st[0][1]), labels: st.slice(0, -1).map(([l], k) => `${l} ${Math.round(st[k + 1][1] - st[k][1])}`), long: { n: lt.length, max: Math.round(Math.max(0, ...lt)), sum: Math.round(lt.reduce((a, b) => a + b, 0)), over100: lt.filter((d) => d >= 100).length } };
   });
   return { total, ...r };
@@ -80,7 +82,7 @@ for (const track of tracks) for (let rep = 1; rep <= REPS; rep++) {
       const r = await load(page, track);
       const tm = r.timings.map(([l, ms]) => `${short(l)} ${ms}`).join(', ');
       const st = (k) => r.steps[k] ?? '?';
-      console.log(`${track.padEnd(13)} #${rep} ${run === 0 ? 'cold' : 'warm'}  total ${r.total.toFixed(1)} s | map data ${st('Loading map data')} ms, shader compile ${st('Compiling shaders')} ms | long tasks: ${r.long.n} (>=100 ms: ${r.long.over100}), longest ${r.long.max} ms, total ${r.long.sum} ms`);
+      console.log(`${track.padEnd(13)} #${rep} ${run === 0 ? 'cold' : 'warm'}  total ${r.total.toFixed(1)} s | map data ${st('Loading map data')} ms, shader compile ${st('Compiling shaders')} ms | pipelines ${r.pipelines ? `${r.pipelines.all}` : '?'} | long tasks: ${r.long.n} (>=100 ms: ${r.long.over100}), longest ${r.long.max} ms, total ${r.long.sum} ms`);
       console.log(`${' '.repeat(22)}start-up (navigation to the first label) ${r.startup} ms; loading-screen labels (ms): ${r.labels.join(', ')}`);
       console.log(`${' '.repeat(22)}build steps (ms): ${tm}`);
     }
