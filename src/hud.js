@@ -267,15 +267,16 @@ export class Hud {
     this.towerAt = -1;
     if (!race || !this.mapCar) return;
     for (const e of race.ai) {
+      const ring = e.seat ? e.team.ui.secondary : e.team.ui.accent; // (a team's second car wears the secondary colour on its dot)
       const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
       c.classList.add('map-ai');
       c.setAttribute('r', (this.mapSw * 0.95).toFixed(1));
       c.setAttribute('fill', e.team.ui.primary);
-      c.setAttribute('stroke', e.team.ui.accent);
+      c.setAttribute('stroke', ring);
       c.setAttribute('stroke-width', (this.mapSw * 0.3).toFixed(1));
       this.mapCar.before(c); // the player's dot stays on top
       // zoomed views: the same dot on the screen layer, a fixed size whatever the zoom
-      const g = svgEl('circle', { class: 'gps-ai', r: 4.2, fill: e.team.ui.primary, stroke: e.team.ui.accent, 'stroke-width': 1.4 });
+      const g = svgEl('circle', { class: 'gps-ai', r: 4.2, fill: e.team.ui.primary, stroke: ring, 'stroke-width': 1.4 });
       (this.gpsBox ?? this.gpsCar).before(g); // under the pit box and the player's arrow
       this.aiDots.push({ e, c, g });
     }
@@ -314,12 +315,12 @@ export class Hud {
         const down = Math.floor((leader.progress - e.progress) / L);
         gap = down >= 1 ? `+${down} LAP${down > 1 ? 'S' : ''}` : `+${race.gapTo(e, leader).toFixed(1)}`;
       }
-      const name = e.isPlayer ? 'YOU' : e.team.name;
+      const name = e.isPlayer ? 'YOU' : e.racer.code;
       // the tyre each car is on, in its sidewall colour (and the AI's driving style on hover)
       const c = e.physics.compound;
       const tyre = c ? `<b class="tyre" style="color:${c.css};border-color:${c.css}">${c.letter}</b>` : '<b></b>';
       const stops = e.stops ? `${e.stops} stop${e.stops > 1 ? 's' : ''}` : 'no stops';
-      const title = ` title="${e.style ? `${e.style.name} driver · ` : ''}${c ? `${c.name.toLowerCase()}s · ` : ''}${stops}"`;
+      const title = ` title="${e.isPlayer ? '' : `${e.racer.name} · ${e.team.name} · `}${e.style ? `${e.style.name} driver · ` : ''}${c ? `${c.name.toLowerCase()}s · ` : ''}${stops}"`;
       const pit = gap === 'PIT' ? ' pit' : '';
       const watch = e === this.watching ? ' watch' : '';
       return `<li data-i="${race.entries.indexOf(e)}"${title} class="${e.isPlayer ? 'me' : ''}${e.finished ? ' done' : ''}${e.retired ? ' out' : ''}${pit}${watch}"><span class="p">${e.position}</span><i style="background:${e.team.ui.primary}"></i><span>${name}</span>${tyre}<span class="gap">${gap}${e.penalty && !e.retired ? `<small class="pen" title="Time penalty (overtaking or speeding under yellow)">+${e.penalty}s</small>` : ''}</span></li>`;
@@ -346,7 +347,7 @@ export class Hud {
     el.box.hidden = z < 0 && !owe && !sc;
     el.box.classList.toggle('sc', !!sc);
     if (el.box.hidden) return;
-    const other = owe && (owe.to.isSC ? 'THE SAFETY CAR' : owe.to.isPlayer ? 'YOUR CAR' : owe.to.team.name.toUpperCase());
+    const other = owe && (owe.to.isSC ? 'THE SAFETY CAR' : owe.to.isPlayer ? 'YOUR CAR' : owe.to.racer.surname.toUpperCase());
     setText(el.title, owe ? 'GIVE IT BACK' : sc ? { out: 'SAFETY CAR', in: 'SC IN THIS LAP', restart: 'RESTART' }[sc] : 'YELLOW');
     setText(el.text, owe ? `LET ${other} BY` + (owe.until > f.time ? ` · ${Math.ceil(owe.until - f.time)} S` : '') : sc ? (sc === 'restart' ? 'NO OVERTAKING UNTIL THE LINE' : 'NO OVERTAKING · CLOSE UP TO THE QUEUE') : `SECTOR ${z + 1} · SLOW DOWN · NO OVERTAKING`);
     const limited = z >= 0 || !!sc;

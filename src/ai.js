@@ -35,6 +35,7 @@
 //   rejoins. A badly damaged front wing or a puncture brings it in too.
 // - Race: the whole field (player + AI): grid, progress along the lap, positions, laps and
 //   the chequered flag.
+import { racerOf } from './drivers.js';
 import { CarPhysics, PARAMS, BRAKE_FIT, raceFuel } from './physics.js';
 import { TYRE, COMPOUNDS, COMPOUND_LIST, tempGrip, wearGrip } from './tyres.js';
 import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
@@ -1843,8 +1844,10 @@ export function putBack(car, line, field = [], entry = null) {
 
 /** One car in the race: the player's or an AI's. */
 export class Entry {
-  constructor({ team, physics, isPlayer = false, gridS = 0 }) {
+  constructor({ team, physics, isPlayer = false, gridS = 0, seat = 0 }) {
     this.team = team;
+    this.seat = seat; // 0 the team's lead driver, 1 its second (src/drivers.js)
+    this.racer = racerOf(team, seat); // { name, surname, code, number }
     this.physics = physics;
     this.isPlayer = isPlayer;
     this.driver = null; // AIDriver for AI cars
@@ -1946,6 +1949,7 @@ export class Race {
     this.level = level;
     this.entries = [];
     let k = 0;
+    const seats = new Map([[playerTeam.id, 1]]); // the next free seat of each team (the player is in seat 0 of theirs)
     for (let slot = 0; slot < n; slot++) {
       if (slot === pSlot) {
         this.player = new Entry({ team: playerTeam, physics: playerPhysics, isPlayer: true });
@@ -1955,7 +1959,9 @@ export class Race {
       }
       const team = rivals[k++];
       const physics = new CarPhysics(path, path.gridPose(slot));
-      const e = new Entry({ team, physics });
+      const seat = seats.get(team.id) ?? 0;
+      seats.set(team.id, seat + 1);
+      const e = new Entry({ team, physics, seat });
       e.slot = slot;
       physics.wearScale = this.wearScale;
       Object.assign(physics, this.fuel);
