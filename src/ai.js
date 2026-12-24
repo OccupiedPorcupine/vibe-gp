@@ -304,6 +304,7 @@ const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the 
 // it explicitly, LEVELS.brake: the share of the plan's braking they use (Hard 0.8, Expert 0.85).
 export const SHORT_LOOK = { base: 1.5, perSpeed: 0.04 };
 export const LONG_LOOK = { base: 3, perSpeed: 0.08 };
+export const TIGHT_LOOK = { k: 1.2, base: 2, perSpeed: 0.3 }; // m: the steering aim point's cap in a tight corner (see drive)
 const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 3, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
@@ -929,7 +930,14 @@ export class AIDriver {
     this.offset += Math.max(-rate, Math.min(rate, this.offsetTarget - this.offset));
 
     // --- steering: pure pursuit on the (offset) line ---
-    const look = 7 + v * 0.28;
+    // The aim point is steered for with a gain that is right for the line's own arc, so the car settles inside the line by
+    // about 0.13 L^2 / R: a metre at R 15 and 10 m (#199). In a tight corner the point is nearer: L <= TIGHT_LOOK.k sqrt(R), at least
+    // base + perSpeed v (the cut is then under 0.3 m; faster, where R is large, the 7 + 0.28 v look is unchanged).
+    let look = 7 + v * 0.28;
+    if (look > TIGHT_LOOK.base + TIGHT_LOOK.perSpeed * v) {
+      const kmax = this.line.curvAt(s, look);
+      if (kmax > 1e-3) look = Math.min(look, Math.max(TIGHT_LOOK.k / Math.sqrt(kmax), TIGHT_LOOK.base + TIGHT_LOOK.perSpeed * v));
+    }
     const ahead = squeezing ? { right: sq.lo + HALF_W, left: sq.hi - HALF_W } : this.line.limits(s + look);
     const tLat = Math.max(ahead.right, Math.min(ahead.left, this.line.latAt(s + look) + this.offset));
     const tgt = P.poseAt(s + look, tLat);
