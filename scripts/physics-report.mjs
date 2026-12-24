@@ -81,6 +81,7 @@ const REAL_POLE = {
   monza: { time: 78.792, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Italian_Grand_Prix' },
   baku: { time: 101.117, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Azerbaijan_Grand_Prix' },
   singapore: { time: 89.158, who: 'Russell, 2025', src: 'https://en.wikipedia.org/wiki/2025_Singapore_Grand_Prix' },
+  bahrain: { time: 89.841, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Bahrain_Grand_Prix' },
   mexico: { time: 75.586, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Mexico_City_Grand_Prix' },
   cota: { time: 92.51, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_United_States_Grand_Prix' },
   interlagos: { time: 69.511, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_S%C3%A3o_Paulo_Grand_Prix' },
@@ -146,6 +147,10 @@ const POINTS = {
   singapore: [
     { name: 'Turn 1', type: 'min', corner: 'Turn 1' },
     { name: 'Bay', type: 'min', corner: 'Bay' },
+  ],
+  bahrain: [
+    { name: 'into the T1 hairpin', type: 'max', corner: 'Turn 1' },
+    { name: 'Turn 9 hairpin', type: 'min', corner: 'Turn 9' },
   ],
   mexico: [
     { name: 'into Turn 1', type: 'max', corner: 'Turn 1' },
