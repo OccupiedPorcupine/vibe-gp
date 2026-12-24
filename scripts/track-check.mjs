@@ -192,6 +192,20 @@ if (pit) {
   if (P.pitConflicts.length) problems.push(`the pit lane's outer wall comes within a wall of the track at ${P.pitConflicts.length} samples`);
   const closes = P.walls.filter((w) => w.kind === 'close').length;
   if (closes < 2) problems.push(`expected run-off closing walls at the pit entry and exit, found ${closes}`);
+  // a closing wall mustn't cut in toward the track: a straight one across the outside of a bend
+  // came to 0.4 m inside Silverstone's asphalt at the pit exit, and every car leaving the pits hit it
+  for (const w of P.walls.filter((w) => w.kind === 'close')) {
+    let worst = Infinity, at = 0;
+    for (let k = 1; k < w.pts.length; k++) {
+      const a = w.pts[k - 1], c = w.pts[k], n = Math.max(1, Math.ceil(Math.hypot(c[0] - a[0], c[1] - a[1])));
+      for (let t = 0; t <= n; t++) {
+        const q = P.query(a[0] + ((c[0] - a[0]) * t) / n, a[1] + ((c[1] - a[1]) * t) / n);
+        const clear = Math.abs(q.lateral) - P.hwI[q.i];
+        if (clear < worst) [worst, at] = [clear, q.s];
+      }
+    }
+    if (worst < 1.2) problems.push(`a pit closing wall comes within ${worst.toFixed(1)} m of the track's asphalt (s=${at.toFixed(0)})`);
+  }
 }
 
 // --- autopilot laps ---

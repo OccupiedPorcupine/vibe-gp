@@ -68,11 +68,13 @@ for (let k = 0; k < args.length; k++) {
  * has never had an F1 lap.
  */
 const REAL_POLE = {
+  albertpark: { time: 75.096, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Australian_Grand_Prix' },
   suzuka: { time: 86.983, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Japanese_Grand_Prix' },
   jeddah: { time: 87.294, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Saudi_Arabian_Grand_Prix' },
   montreal: { time: 70.899, who: 'Russell, 2025', src: 'https://en.wikipedia.org/wiki/2025_Canadian_Grand_Prix' },
   monaco: { time: 69.954, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Monaco_Grand_Prix' },
   barcelona: { time: 71.546, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Spanish_Grand_Prix' },
+  silverstone: { time: 84.892, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_British_Grand_Prix' },
   spa: { time: 100.562, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Belgian_Grand_Prix' },
   hungaroring: { time: 75.372, who: 'Leclerc, 2025', src: 'https://en.wikipedia.org/wiki/2025_Hungarian_Grand_Prix' },
   zandvoort: { time: 68.662, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Dutch_Grand_Prix' },
@@ -98,6 +100,10 @@ const POINTS = {
     { name: 'end of Kemmel', type: 'max', corner: 'Les Combes' },
     { name: 'La Source', type: 'min', corner: 'La Source' },
   ],
+  albertpark: [
+    { name: 'into Turn 11', type: 'max', corner: 'Turn 11' },
+    { name: 'Turn 3', type: 'min', corner: 'Turn 3' },
+  ],
   suzuka: [
     { name: 'into the chicane', type: 'max', corner: 'Hitachi Automotive Systems Chicane' },
     { name: 'Spoon', type: 'min', corner: 'Spoon Curve' },
@@ -113,6 +119,11 @@ const POINTS = {
   barcelona: [
     { name: 'into T1', type: 'max', corner: 'Elf (T1)' },
     { name: 'La Caixa (T10)', type: 'min', corner: 'La Caixa (T10)' },
+  ],
+  silverstone: [
+    { name: 'end of the Hangar Straight', type: 'max', corner: 'Stowe' },
+    { name: 'Copse', type: 'min', corner: 'Copse' },
+    { name: 'Luffield', type: 'min', corner: 'Luffield' },
   ],
   hungaroring: [
     { name: 'into T1', type: 'max', corner: 'Turn 1' },
