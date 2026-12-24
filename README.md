@@ -37,7 +37,7 @@ Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race 
 | --- | --- |
 | `track=<id>` | Start on that circuit (the ids are in [Circuits](#circuits)) |
 | `team=<id>` | Drive that team's car: `mclaren`, `mercedes`, `redbull`, `ferrari`, `williams`, `racingbulls`, `astonmartin`, `haas`, `audi`, `alpine` or `cadillac` |
-| `ai=<0-10>` | Number of AI opponents (0 for none); the first n teams, or see `pick` |
+| `ai=<0-10>` | Number of AI opponents (0 for none, at most 10 for now); which teams is `pick` if given, else the *Which teams* setting (spread by default) |
 | `pick=first\|spread\|random` | With fewer than ten opponents, which teams: the first n (the front of the field), spread evenly through the field, or random. The *Which teams* setting is spread by default |
 | `laps=<n>` | Race length in laps, as given (the *Race length* setting is scaled on very long circuits) |
 | `difficulty=easy\|normal\|hard\|expert` | AI difficulty |
@@ -298,4 +298,4 @@ Measured in the model: about 2 g in slow corners, about 4.5 g at 230 km/h, 0–1
 
 ## Disclaimer
 
-Vibe GP is an unofficial, non-commercial fan project. It is not affiliated with, endorsed by, sponsored by or otherwise connected to Formula 1, the FIA, or any team, driver, car maker, sponsor, circuit or other brand mentioned in this project or shown in the game. All names and trademarks belong to their respective owners and are used only to identify them. Team and sponsor logos in the game are hand-drawn stand-ins, not official artwork.
+Vibe GP is an unofficial, non-commercial fan project. It is not affiliated with, endorsed by, sponsored by or otherwise connected to Formula 1, the FIA, or any team, driver, car maker, sponsor, circuit or other brand mentioned in this project or shown in the game. Driver names, three-letter codes and race numbers (src/drivers.js) are text only, used to identify the drivers; there are no faces or likenesses, and the helmets are generic in team colours. All names and trademarks belong to their respective owners and are used only to identify them. Team and sponsor logos in the game are hand-drawn stand-ins, not official artwork.
