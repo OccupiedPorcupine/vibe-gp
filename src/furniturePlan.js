@@ -203,7 +203,9 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
   const inTunnel = (i) => P.tunnels.some(([a, b]) => i * P.ds >= a - 20 && i * P.ds <= b + 20);
   const spans = (P.def.land?.bridges ?? []).map((e) => P.anchorIndex(Array.isArray(e) ? e[0] : e)).filter((i) => i >= 0);
   const underSpan = (i) => spans.some((k) => Math.abs(((i - k + P.N * 1.5) % P.N) - P.N / 2) * P.ds < 12);
-  const unusable = (i) => nearBridge(i) || inTunnel(i) || underSpan(i);
+  // the start gantry's posts stand on the wall lines at the line (src/track.js gantry)
+  const atGantry = (i) => Math.min(i, P.N - i) * P.ds < 6;
+  const unusable = (i) => nearBridge(i) || inTunnel(i) || underSpan(i) || atGantry(i);
 
   /** An item at lap sample i on `side`, its near edge `back` m beyond the barrier's back face. */
   const atLap = (i, side, back, hw, hd, face) => {

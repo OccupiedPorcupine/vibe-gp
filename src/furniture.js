@@ -222,13 +222,22 @@ function frame(x, y, z, fx, fz) {
   return { R, U, F, at: (r, u, f) => [x + R[0] * r + F[0] * f, y + u, z + R[2] * r + F[2] * f] };
 }
 
+/**
+ * The shading normal of a board's face: square to it, bent FACE_TILT up. Under a night race's
+ * near-vertical floodlight a truly vertical face gets almost none of it and reads black, where
+ * the real boards are lit well enough to brake by; bent up it takes the light the way a matt
+ * face tilted back a little would. Still only lit, never self-lit.
+ */
+const FACE_TILT = (25 * Math.PI) / 180;
+const faceNormal = (f) => [f.F[0] * Math.cos(FACE_TILT), Math.sin(FACE_TILT), f.F[2] * Math.cos(FACE_TILT)];
+
 /** A board or sign: a face on a back plate on two legs. road: the road height it is set against, ground: the ground under it. */
 function addBoard(b, it, road, ground, cellKey) {
   const w = it.hw * 2, h = BOARD.h, d = BOARD.depth;
   const f = frame(it.x, road, it.z, it.fx, it.fz);
   const y0 = BOARD.bottom, yc = y0 + h / 2;
   b.box(f, 0, yc, 0, w, h, d, solidUv('back'));
-  b.quad(f.at(0, yc, d / 2 + 0.004), [f.R[0] * w / 2, 0, f.R[2] * w / 2], [0, h / 2, 0], f.F, rectUv(CELLS[cellKey]));
+  b.quad(f.at(0, yc, d / 2 + 0.004), [f.R[0] * w / 2, 0, f.R[2] * w / 2], [0, h / 2, 0], faceNormal(f), rectUv(CELLS[cellKey]));
   const low = ground - road - SINK, top = y0 + h * 0.8;
   for (const lx of [-1, 1]) b.box(f, lx * (w / 2 - 0.22), (low + top) / 2, -d / 2 - 0.04, 0.09, top - low, 0.07, solidUv('steel'));
 }
