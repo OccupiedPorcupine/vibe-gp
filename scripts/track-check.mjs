@@ -121,6 +121,14 @@ console.log(`tightest radius:  ${tight.radius.toFixed(1)} m at s=${tight.s.toFix
     const d = Math.hypot(g[a].x - g[b].x, g[a].z - g[b].z);
     if (d < min) { min = d; at = `${a + 1} and ${b + 1}`; }
   }
+  // every slot is on the asphalt, clear of the walls, and not in the pit lane (a car put there and stepped once)
+  const off = [];
+  for (let k = 0; k < FIELD; k++) {
+    const c = new CarPhysics(P, P.gridPose(k));
+    c.step({ steer: 0, throttle: 0, brake: 1, hold: true }, 1 / 120);
+    if (c.onPitLane || c.surface !== 'asphalt' || c.wallTouch) off.push(`${k + 1}:${c.onPitLane ? 'pit lane' : c.surface}${c.wallTouch ? ' on a wall' : ''}`);
+  }
+  if (off.length) problems.push(`grid slots off the road: ${off.join(', ')}`);
   console.log(`grid:             ${FIELD} slots, closest ${min.toFixed(1)} m apart (slots ${at})`);
   if (min < 7) problems.push(`grid slots ${at} are ${min.toFixed(1)} m apart (less than 7 m: the cars overlap on the grid)`);
 }
