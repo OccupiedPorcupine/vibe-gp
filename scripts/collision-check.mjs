@@ -1167,7 +1167,7 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
 {
   console.log('\npit boxes (first, middle, last)');
   const dt = 1 / 120;
-  for (const id of ['suzuka', 'monaco', 'montreal', 'lasvegas', 'zandvoort', 'singapore', 'monza', 'albertpark']) {
+  for (const id of ['suzuka', 'monaco', 'montreal', 'lasvegas', 'zandvoort', 'singapore', 'monza', 'albertpark', 'baku']) {
     const T = new TrackPath(TRACKS.find((t) => t.id === id));
     const n = T.pit.garageCount, L = T.length;
     for (const k of [0, Math.floor(n / 2), n - 1]) {
