@@ -426,7 +426,7 @@ async function start() {
     physics.abs = settings.get('abs');
     physics.damageOn = settings.get('damage');
   };
-  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', graphics: 'GRAPHICS', glow: 'GLOW', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
+  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiPick: 'AI TEAMS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', graphics: 'GRAPHICS', glow: 'GLOW', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
   settings.onChange = (id, on) => {
     if (id === 'glow') applyGlow();
     if (id === 'map') hud.setMapMode(on);
@@ -447,7 +447,7 @@ async function start() {
       }
     }
     // a new field (or none) means a fresh start from the grid
-    if (id === 'ai' || id === 'aiLevel' || id === 'laps') resetCar();
+    if (id === 'ai' || id === 'aiPick' || id === 'aiLevel' || id === 'laps') resetCar();
     if (id === 'chaos') race?.setChaos(raceOptions().chaos); // live, mid-race too
     // the graphics profile is read as the game starts (the scenery is built for it)
     if (id === 'graphics') setTimeout(() => location.reload(), 400);
@@ -459,16 +459,19 @@ async function start() {
   // ?chaos=0..100 and ?resets=0 (no-resets mode) override Settings ----
   const query = new URLSearchParams(location.search);
   function raceOptions() {
-    const opponents = query.has('ai') ? Math.max(0, Math.min(10, +query.get('ai') || 0)) : settings.get('ai') ? (TOUCH && MOBILE ? 5 : 10) : 0;
+    // (?ai= is the count asked for, up to the device's field cap; the setting is Off, 3, 5 or 10, also capped: phones and tablets race at most 5)
+    const cap = TOUCH && MOBILE ? 5 : 10;
+    const opponents = query.has('ai') ? Math.max(0, Math.min(10, +query.get('ai') || 0)) : Math.min(cap, +settings.get('ai') || 0);
+    const pick = query.has('pick') ? query.get('pick') : settings.get('aiPick') === 'top' ? 'first' : settings.get('aiPick');
     // ?laps= is laps as given; the setting is scaled on a very long lap (raceLaps)
     const laps = query.has('laps') ? Math.max(1, +query.get('laps') || 5) : raceLaps(+settings.get('laps') || 5, track?.path.length ?? 0);
     const level = query.get('difficulty') ?? settings.get('aiLevel');
     const chaos = Math.max(0, Math.min(100, +(query.get('chaos') ?? settings.get('chaos')) || 0)) / 100;
-    return { opponents, laps, level: AI_LEVELS[level] ? level : 'normal', chaos };
+    return { opponents, pick, laps, level: AI_LEVELS[level] ? level : 'normal', chaos };
   }
   // no-resets mode: crashed AI cars aren't put back on the track (applies at once, mid-race too)
   const aiResets = () => (query.has('resets') ? query.get('resets') !== '0' : !settings.get('noResets'));
-  const raceKey = (o) => `${track.def.id}|${car.team.id}|${o.opponents}|${o.laps}|${o.level}`;
+  const raceKey = (o) => `${track.def.id}|${car.team.id}|${o.opponents}|${o.pick}|${o.laps}|${o.level}`;
 
   // AI cars by team, kept between races: a car doesn't depend on the track, and building
   // one means building its shaders again (most of the extra load time of a full grid)
