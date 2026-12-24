@@ -363,7 +363,7 @@ export const OVERTAKE = {
  * Pickier, not less racecraft: the higher levels attempt less often but make more of what they attempt. Per level: share
  * added to the style's following gap (a little less close), its commit distance times, and m/s added to the margin it
  * must want over the car ahead, and `enter`: the closing speed (m/s, counting what it wants) it needs for the overtake state at all
- * (rarer attempts). Normal (and Easy) are the style table as it stands.
+ * (rarer attempts); `off`: the state does nothing at this level (it is still scored). Normal (and Easy) are the style table as it stands.
  */
 const knobCache = new Map();
 /** The OVERTAKE knobs of a style at a level (the table and the level's pickiness together; cached, not rebuilt per step). */
@@ -372,7 +372,8 @@ function overtakeKnobs(style, level) {
   let k = knobCache.get(key);
   if (!k) {
     const base = OVERTAKE[style] ?? OVERTAKE.balanced, lvl = OVERTAKE_LEVEL[level] ?? OVERTAKE_LEVEL.normal;
-    knobCache.set(key, (k = { gap: base.gap + lvl.gap, commit: base.commit * lvl.commit, margin: base.margin + lvl.margin, pass: base.pass }));
+    if (lvl.off) k = null;
+    else knobCache.set(key, (k = { gap: base.gap + lvl.gap, commit: base.commit * lvl.commit, margin: base.margin + lvl.margin, pass: base.pass }));
   }
   return k;
 }
@@ -380,7 +381,7 @@ export const OVERTAKE_LEVEL = {
   easy: { gap: 0, commit: 1, margin: 0, enter: 0 },
   normal: { gap: 0, commit: 1, margin: 0, enter: 0 },
   hard: { gap: 0.05, commit: 0.9, margin: 0.4, enter: 0 },
-  expert: { gap: 0.15, commit: 0.8, margin: 1.8, enter: 1.5 },
+  expert: { off: true, gap: 0, commit: 1, margin: 0, enter: 0 }, // off: two tuning rounds did not get Expert contact-flat (failed-with-contact +32% / +38%): it keeps the tow, the state is scored and does nothing
 };
 export const STATE = {
   look: 0.1, // s between scorings
