@@ -57,7 +57,7 @@ Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race 
 
 ## Circuits
 
-The menu has a test oval and nineteen real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
+The menu has a test oval and twenty real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
 
 | `track=` id | Circuit | Country | Lap | Notes |
 | --- | --- | --- | --- | --- |
@@ -73,6 +73,7 @@ The menu has a test oval and nineteen real circuits. Each real circuit is built 
 | `hungaroring` | Hungaroring | Hungary | 4.4 km | |
 | `zandvoort` | Zandvoort | Netherlands | 4.3 km | |
 | `monza` | Monza | Italy | 5.8 km | Under the old banking |
+| `baku` | Baku City Circuit | Azerbaijan | 5.9 km | Street circuit, the castle section |
 | `singapore` | Marina Bay | Singapore | 4.9 km | Night race, tunnels |
 | `interlagos` | Interlagos | Brazil | 4.3 km | |
 | `lasvegas` | Las Vegas Strip Circuit | United States | 6.2 km | Night race |
