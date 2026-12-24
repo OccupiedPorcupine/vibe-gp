@@ -118,6 +118,9 @@ export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs)
  * profiles learned on that line (src/tracks/aipaceMc.js). Off by default while the profiles are relearned and the AI re-checked.
  */
 export const LINE = { minCurv: false };
+// On the minimum-curvature line a mistake is more lethal (the exits are faster and run to the far edge), so its severity is scaled
+// back to keep the incidents the chaos setting documents: snapThrottle (1 on the old line), wide: the share of the 'wide' boost.
+export const MISTAKE_MC = { snapThrottle: +(process.env.MSNAP ?? 1), wide: +(process.env.MWIDE ?? 1) };
 
 export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PACE_MC : AI_PACE)[P.def?.id] } = {}) {
   const N = P.N;
@@ -753,7 +756,7 @@ export class AIDriver {
       if (lapDelta(s, this.mistake.from, L) > this.mistake.len) this.mistake = null;
     } else if (v > 30 && sinceGreen > 10 && !this.pit && this.line.vAt(s + 30 + v * 0.6) < v - 12) {
       // about a third of a lap is braking zones, hence the 3
-      if (this.rand() < st.mistakes * 3 * (v * dt) / 1000) {
+      if (!globalThis.__NOMIST && this.rand() < st.mistakes * 3 * (v * dt) / 1000) {
         // from here through the braking zone to the slowest point of the corner
         let len = 0, vmin = Infinity;
         for (let d = 0; d < 350; d += 5) {
@@ -763,7 +766,7 @@ export class AIDriver {
         const snap = this.rand() < st.snap;
         this.mistake = snap
           ? { kind: 'snap', from: s, apex: len, len: len + 30 + this.rand() * 25 }
-          : { kind: 'wide', from: s, apex: len, len: len + 70, boost: 1.04 + this.rand() * 0.09, under: 0.35 + this.rand() * 0.25 };
+          : { kind: 'wide', from: s, apex: len, len: len + 70, boost: 1 + (0.04 + this.rand() * 0.09) * (LINE.minCurv ? MISTAKE_MC.wide : 1), under: 0.35 + this.rand() * 0.25 };
         this.mistakes = (this.mistakes ?? 0) + 1;
       }
     }
@@ -1011,7 +1014,7 @@ export class AIDriver {
     }
     if (m?.kind === 'snap' && into > m.apex - 5) {
       this.tcOff = true;
-      return { steer: Math.max(-1, Math.min(1, err * 3.5)), throttle: 1, brake: 0, tc: false };
+      return { steer: Math.max(-1, Math.min(1, err * 3.5)), throttle: LINE.minCurv ? MISTAKE_MC.snapThrottle : 1, brake: 0, tc: false };
     }
     const gain = m?.kind === 'wide' && into > m.apex * 0.6 ? 3.5 * m.under : 3.5;
     const steer = Math.max(-1, Math.min(1, err * gain));
