@@ -8,6 +8,7 @@ import albertpark from './albertpark.js';
 import montreal from './montreal.js';
 import monaco from './monaco.js';
 import barcelona from './barcelona.js';
+import silverstone from './silverstone.js';
 import spa from './spa.js';
 import hungaroring from './hungaroring.js';
 import zandvoort from './zandvoort.js';
@@ -27,6 +28,7 @@ import albertparkLand from './land/albertpark.js';
 import montrealLand from './land/montreal.js';
 import monacoLand from './land/monaco.js';
 import barcelonaLand from './land/barcelona.js';
+import silverstoneLand from './land/silverstone.js';
 import spaLand from './land/spa.js';
 import hungaroringLand from './land/hungaroring.js';
 import zandvoortLand from './land/zandvoort.js';
@@ -82,13 +84,14 @@ const FAR = {
   nordschleife: () => import('./land/osm/nordschleife-far.js'), barcelona: () => import('./land/osm/barcelona-far.js'),
   singapore: () => import('./land/osm/singapore-far.js'),
   monza: () => import('./land/osm/monza-far.js'), albertpark: () => import('./land/osm/albertpark-far.js'),
+  silverstone: () => import('./land/osm/silverstone-far.js'),
 };
 
 export const TRACKS = [
   oval, ...[
     [jeddah, jeddahLand, () => import('./land/osm/jeddah.js')], [albertpark, albertparkLand, () => import('./land/osm/albertpark.js')], [suzuka, suzukaLand, () => import('./land/osm/suzuka.js')],
     [montreal, montrealLand, () => import('./land/osm/montreal.js')], [monaco, monacoLand, () => import('./land/osm/monaco.js')],
-    [barcelona, barcelonaLand, () => import('./land/osm/barcelona.js')], [spa, spaLand, () => import('./land/osm/spa.js')], [hungaroring, hungaroringLand, () => import('./land/osm/hungaroring.js')], [zandvoort, zandvoortLand, () => import('./land/osm/zandvoort.js')],
+    [barcelona, barcelonaLand, () => import('./land/osm/barcelona.js')], [silverstone, silverstoneLand, () => import('./land/osm/silverstone.js')], [spa, spaLand, () => import('./land/osm/spa.js')], [hungaroring, hungaroringLand, () => import('./land/osm/hungaroring.js')], [zandvoort, zandvoortLand, () => import('./land/osm/zandvoort.js')],
     [monza, monzaLand, () => import('./land/osm/monza.js')],
     [singapore, singaporeLand, () => import('./land/osm/singapore.js')],
     [interlagos, interlagosLand, () => import('./land/osm/interlagos.js')], [lasvegas, lasvegasLand, () => import('./land/osm/lasvegas.js')], [yasmarina, yasmarinaLand, () => import('./land/osm/yasmarina.js')], [imola, imolaLand, () => import('./land/osm/imola.js')],
