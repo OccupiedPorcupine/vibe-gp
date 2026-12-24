@@ -39,7 +39,7 @@ for (const id of tracks) {
   for (const n of fields) {
     const P = new TrackPath(TRACKS.find((t) => t.id === id));
     const player = new CarPhysics(P, P.gridPose(0));
-    const teams = n > TEAMS.length ? Array.from({ length: n }, (_, i) => TEAMS[i % TEAMS.length]) : TEAMS;
+    const teams = TEAMS; // (Race deals a second car per team past 10 opponents)
     const playerTeam = TEAMS[TEAMS.length - 1];
     const race = new Race(P, playerTeam, player, teams, { opponents: n - 1, laps: 20, seed: 1 });
     player.reset(race.playerGrid());
