@@ -335,7 +335,8 @@ export class Hud {
     const list = document.getElementById('standings-list');
     const tower = document.getElementById('standings');
     const rowH = list.firstElementChild?.getBoundingClientRect().height || 0; // (as drawn: the phones' tower is scaled)
-    const room = rowH ? Math.floor((innerHeight - list.getBoundingClientRect().top - 10) / rowH) : race.order.length;
+    // (a touch screen keeps the lower left for the steering pad)
+    const room = rowH ? Math.floor((innerHeight - list.getBoundingClientRect().top - (matchMedia('(pointer: coarse)').matches ? 120 : 10)) / rowH) : race.order.length;
     const shownRows = towerRows(race.order, room, [race.player, this.watching]);
     tower.classList.toggle('trimmed', shownRows.length < race.order.length);
     const rows = shownRows.map((e) => {
