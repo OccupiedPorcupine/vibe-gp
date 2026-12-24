@@ -17,7 +17,7 @@
 import { PIT, WALL_THICKNESS, KERB_WIDTH, cellKey } from './trackPath.js';
 import { PARAMS, ENGINE } from './physics.js';
 
-const MAJOR_DROP = 80 / 3.6; // m/s: a stop that sheds more than this gets boards (the brief's "over ~80 km/h")
+const MAJOR_DROP = 80 / 3.6; // m/s: a stop that sheds more than this gets boards (#187: "a speed drop of over ~80 km/h")
 const CORNER_SHARE = 0.08; // the corner starts where all but this share of the stop's speed drop is shed
 const CHICANE_RISE = 10 / 3.6; // m/s: a stop after a rise smaller than this is the same stop (a chicane's second part)
 export const BOARD_DISTS = [300, 200, 100, 50]; // m before the corner
@@ -44,7 +44,8 @@ const NUDGE = [0, 4, -4, 8, -8]; // m a board may stand off its distance where i
 // estimate for placing boards only; the races never see it.
 const POWER = (ENGINE.icePower + ENGINE.ersPower) * PARAMS.drivetrainEff;
 const TRACTION = 12; // m/s²: what the rear tyres put down out of a slow corner (about 1.2 g)
-const accel = (v) => Math.min(TRACTION, POWER / (PARAMS.mass * Math.max(v, 5))) - (0.5 * 1.2 * PARAMS.CdA * v * v) / PARAMS.mass;
+const RHO = 1.2; // kg/m³: air
+const accel = (v) => Math.min(TRACTION, POWER / (PARAMS.mass * Math.max(v, 5))) - (0.5 * RHO * PARAMS.CdA * v * v) / PARAMS.mass;
 
 /**
  * The speed the AI plans to carry round the lap (m/s per sample): the line's limits (vlim),
@@ -83,7 +84,7 @@ export function brakingZones(P, line) {
   const merged = [];
   for (const s of stops) {
     const prev = merged[merged.length - 1];
-    if (prev && v[s.top] - v[prev.low] < CHICANE_RISE) { if (v[s.low] < v[prev.low]) prev.low = s.low; prev.tail = true; continue; }
+    if (prev && v[s.top] - v[prev.low] < CHICANE_RISE) { if (v[s.low] < v[prev.low]) prev.low = s.low; continue; }
     merged.push({ ...s });
   }
   if (merged.length > 1) {
@@ -134,7 +135,7 @@ export class Clearance {
 
   /** Least distance beyond a barrier's back face or the pit lane (negative: inside one). */
   gap(x, z) {
-    const P = this.P, pit = P.pit, c = this.cell, n = Math.ceil(this.reach / c);
+    const c = this.cell, n = Math.ceil(this.reach / c);
     const gx = Math.floor(x / c), gz = Math.floor(z / c);
     let best = Infinity;
     for (let a = gx - n; a <= gx + n; a++) {
