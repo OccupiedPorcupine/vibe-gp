@@ -13,7 +13,7 @@ import { buildGarageFronts } from './pitBoxes.js';
 import { buildBarriers, slopeNormal } from './barriers.js';
 import { buildGrandstands } from './grandstands.js';
 import { color, float, uv, mix, step, abs, fract, positionWorld, mx_noise_float, mx_fractal_noise_float } from 'three/tsl';
-import { TrackPath, KERB_WIDTH, PIT, SAUSAGE, angleDiff } from './trackPath.js';
+import { TrackPath, KERB_WIDTH, PIT, SAUSAGE, GRID_SLOTS, angleDiff } from './trackPath.js';
 import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips } from './night.js';
 import { buildCityscape, buildCityWalls, buildTunnels } from './cityscape.js';
 import { LandMap, buildWater } from './land.js';
@@ -753,15 +753,18 @@ export class Track {
     return g;
   }
 
+  /** The painted grid boxes: one for each of the 22 slots (the biggest field), as one mesh. */
   gridSlots() {
     const g = new THREE.Group();
     const paint = layered(simpleMaterial(0xf0f0f0, 0.6), 3);
-    for (let i = 0; i < 6; i++) {
+    const geos = [];
+    for (let i = 0; i < GRID_SLOTS; i++) {
       const p = this.path.gridPose(i);
       // the bar across the front of the slot, and a line down each side
-      g.add(this.mesh(this.roadPaint(p, -1.2, 3.075, 1.2, 3.325), paint));
-      for (const sx of [-1.2, 1.2]) g.add(this.mesh(this.roadPaint(p, sx - 0.1, 1.9, sx + 0.1, 3.3), paint));
+      geos.push(this.roadPaint(p, -1.2, 3.075, 1.2, 3.325));
+      for (const sx of [-1.2, 1.2]) geos.push(this.roadPaint(p, sx - 0.1, 1.9, sx + 0.1, 3.3));
     }
+    g.add(this.mesh(mergeGeometries(geos), paint));
     return g;
   }
 
