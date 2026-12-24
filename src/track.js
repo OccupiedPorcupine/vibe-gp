@@ -21,6 +21,10 @@ import { nextFrame } from './loading.js';
 import { TerrainField, terrainGeometry, terrainGeometryFrom, buildTrees, plantTrees, buildStandIns, buildCity, TERRAIN_DROP, VERGE, SKIRT } from './terrain.js';
 import { placeTrees, terrainData } from './terrainCore.js';
 import { TerrainJobs } from './terrainJobs.js';
+import { racingLine } from './ai.js';
+import { planFurniture, POST_EVERY } from './furniturePlan.js';
+import { buildFurniture } from './furniture.js';
+import { MOBILE } from './quality.js';
 
 // Night look for scenery.illuminated circuits: towers every `spacing` m, the dark beyond
 // the floodlights only `floor` deep and reached over `falloff` m, stronger point lights,
@@ -240,14 +244,18 @@ export class Track {
     this.floodHeads = [];
     // (scenery.illuminated: lit like Jeddah, denser towers, far more light spilling beyond
     // the walls, and LED strips along the wall tops)
+    const masts = [];
     if (this.def.night) {
       const lit = sc.illuminated ? ILLUMINATED : {};
-      this.floodHeads = buildFloodlights(P, this.field, this.stands, g, lit.spacing);
+      this.floodHeads = buildFloodlights(P, this.field, this.stands, g, lit.spacing, masts);
       this.floodMask = buildFloodMask(P, this.stands, lit);
       this.floodStrength = lit.strength;
       if (sc.illuminated) buildLedStrips(P, g, ILLUMINATED.led);
-      applyFloodMask(g);
     }
+    // braking boards, marshal posts and pit-lane signs (#187), clear of the stands, buildings
+    // and floodlight masts (the light profile: half the marshal posts, and no shadows)
+    this.furniture = this.buildFurniture(masts);
+    if (this.def.night) applyFloodMask(g);
 
     g.traverse((o) => {
       if (o.isMesh && o !== ground) o.receiveShadow = true;
@@ -257,6 +265,23 @@ export class Track {
     // updates (src/staticScene.js; the start lamps change material, not place)
     this.merged = mergeStatic(g);
     freezeStatic(g);
+  }
+
+  /**
+   * The trackside furniture (src/furniturePlan.js, src/furniture.js), placed from the AI's speed
+   * plan. Returns the plan (items and braking zones), for scripts and the free camera.
+   */
+  buildFurniture(masts = []) {
+    const P = this.path, stands = this.stands ?? [];
+    const onStand = (x, z, r) => stands.some((f) => {
+      const a = (x - f.ox) * f.ax + (z - f.oz) * f.az, d = (x - f.ox) * f.dx + (z - f.oz) * f.dz;
+      return Math.abs(a) < f.L / 2 + r + 1 && d > -r - 1 && d < f.depth + r + 1;
+    });
+    const blocked = (x, z, r) => onStand(x, z, r) || (this.city?.roofAt(x, z, r + 0.3) ?? null) !== null ||
+      masts.some((m) => Math.hypot(m.x - x, m.z - z) < r + 0.8); // (a mast is 0.55 m square)
+    const plan = planFurniture(P, racingLine(P), { postEvery: MOBILE ? POST_EVERY * 2 : POST_EVERY, blocked });
+    buildFurniture(P, plan, this.group, { groundAt: (x, z) => this.field.sample(x, z).y, shadows: !MOBILE });
+    return plan;
   }
 
   /**
