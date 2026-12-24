@@ -362,7 +362,8 @@ export const OVERTAKE = {
 /**
  * Pickier, not less racecraft: the higher levels attempt less often but make more of what they attempt. Per level: share
  * added to the style's following gap (a little less close), its commit distance times, and m/s added to the margin it
- * must want over the car ahead. Normal (and Easy) are the style table as it stands.
+ * must want over the car ahead, and `enter`: the closing speed (m/s, counting what it wants) it needs for the overtake state at all
+ * (rarer attempts). Normal (and Easy) are the style table as it stands.
  */
 const knobCache = new Map();
 /** The OVERTAKE knobs of a style at a level (the table and the level's pickiness together; cached, not rebuilt per step). */
@@ -376,10 +377,10 @@ function overtakeKnobs(style, level) {
   return k;
 }
 export const OVERTAKE_LEVEL = {
-  easy: { gap: 0, commit: 1, margin: 0 },
-  normal: { gap: 0, commit: 1, margin: 0 },
-  hard: { gap: 0.05, commit: 0.9, margin: 0.4 },
-  expert: { gap: 0.15, commit: 0.8, margin: 0.8 },
+  easy: { gap: 0, commit: 1, margin: 0, enter: 0 },
+  normal: { gap: 0, commit: 1, margin: 0, enter: 0 },
+  hard: { gap: 0.05, commit: 0.9, margin: 0.4, enter: 0 },
+  expert: { gap: 0.15, commit: 0.8, margin: 1.8, enter: 1.5 },
 };
 export const STATE = {
   look: 0.1, // s between scorings
@@ -603,6 +604,7 @@ export class AIDriver {
     const P = car.track, L = P.length, flags = race.flags;
     if (Math.abs(car.lateral) > P.hwNear(car.trackIndex) || flags.restricted(car.trackS)) return out;
     const v = Math.max(1, car.speed);
+    const enter = (OVERTAKE_LEVEL[race.level] ?? OVERTAKE_LEVEL.normal).enter; // (the closing speed it needs to go for a car: higher levels are pickier)
     for (const o of field) {
       if (o === e || o.finished || o.retired || o.physics.ghost || o.physics.onPitLane) continue;
       const op = o.physics, d = lapDelta(op.trackS, car.trackS, L);
@@ -611,7 +613,7 @@ export class AIDriver {
         // ahead: closing on it?
         // (a car held at the speed of the one ahead has no closing speed: count what it would drive, up to STATE.want faster)
         const closing = Math.min(this.vWant ?? v, v + STATE.want) - op.speed;
-        if (closing > 0 && d / v < STATE.gap) out.overtake = Math.max(out.overtake, Math.min(1, STATE.base + closing / STATE.closing));
+        if (closing > enter && d / v < STATE.gap) out.overtake = Math.max(out.overtake, Math.min(1, STATE.base + closing / STATE.closing));
       } else {
         // behind: a faster car closing (not one this car is lapping, nor owed a place by us)
         const closing = op.speed - v, behind = -d;
