@@ -307,6 +307,18 @@ export const LONG_LOOK = { base: 3, perSpeed: 0.08 };
 const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 3, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
+/**
+ * The teams of the AI cars, in grid order: the other teams first (the first `opponents` of them, as ever), then, for a
+ * bigger field, a second car from every team in turn, the player's own team included (a teammate of the player). Up to
+ * 10 AI cars this is what Race always built. (Both cars of a team are the same Team for now: a driver layer comes with
+ * #152.)
+ */
+export function fieldTeams(teams, playerTeam, opponents) {
+  const others = teams.filter((t) => t.id !== playerTeam.id);
+  const out = others.slice(0, opponents);
+  for (let i = 0; out.length < opponents && teams.length; i++) out.push(teams[i % teams.length]);
+  return out;
+}
 const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced'];
 
 /**
@@ -1927,7 +1939,7 @@ export class Race {
     this.time = 0;
     this.sinceGreen = 0;
     this.board = new SectorBoard(); // sector bests of every car (purple)
-    const rivals = teams.filter((t) => t.id !== playerTeam.id).slice(0, opponents);
+    const rivals = fieldTeams(teams, playerTeam, opponents);
     const n = rivals.length + 1;
     const pSlot = playerSlot ?? n - 1;
     this.teams = teams;
@@ -1980,7 +1992,7 @@ export class Race {
     // (reactions from a stream of their own: the styles and tyres a seed deals are as they were)
     const react = mulberry32(seed ^ 0x5bd1e995);
     const ai = this.ai;
-    const deck = STYLE_DECK.slice(0, ai.length);
+    const deck = Array.from({ length: ai.length }, (_, i) => STYLE_DECK[i % STYLE_DECK.length]); // (a bigger field than the deck: dealt round again)
     for (let i = deck.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
       [deck[i], deck[j]] = [deck[j], deck[i]];
@@ -2014,7 +2026,9 @@ export class Race {
   }
 
   get ai() {
-    return this.entries.filter((e) => !e.isPlayer);
+    // (cached: read every frame by main.js and the HUD; entries are fixed once the race is built)
+    if (this._ai?.length !== this.entries.length - 1) this._ai = this.entries.filter((e) => !e.isPlayer);
+    return this._ai;
   }
 
   /** Back to the grid. The player's physics is reset by the caller. */
