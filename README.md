@@ -37,7 +37,7 @@ Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race 
 | --- | --- |
 | `track=<id>` | Start on that circuit (the ids are in [Circuits](#circuits)) |
 | `team=<id>` | Drive that team's car: `mclaren`, `mercedes`, `redbull`, `ferrari`, `williams`, `racingbulls`, `astonmartin`, `haas`, `audi`, `alpine` or `cadillac` |
-| `ai=<0-10>` | Number of AI opponents (0 for none); the first n teams, or see `pick` |
+| `ai=<0-10>` | Number of AI opponents (0 for none, at most 10 for now); which teams is `pick` if given, else the *Which teams* setting (spread by default) |
 | `pick=first\|spread\|random` | With fewer than ten opponents, which teams: the first n (the front of the field), spread evenly through the field, or random. The *Which teams* setting is spread by default |
 | `laps=<n>` | Race length in laps, as given (the *Race length* setting is scaled on very long circuits) |
 | `difficulty=easy\|normal\|hard\|expert` | AI difficulty |

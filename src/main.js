@@ -459,7 +459,7 @@ async function start() {
   // ?chaos=0..100 and ?resets=0 (no-resets mode) override Settings ----
   const query = new URLSearchParams(location.search);
   function raceOptions() {
-    // (?ai= is the count asked for, up to the device's field cap; the setting is Off, 3, 5 or 10, also capped: phones and tablets race at most 5)
+    // (?ai= is the count asked for, at most 10 for now, whatever the device; the setting is Off, 3, 5 or 10, capped at 5 on phones and tablets. The per-device caps for a bigger field come later)
     const cap = TOUCH && MOBILE ? 5 : 10;
     const opponents = query.has('ai') ? Math.max(0, Math.min(10, +query.get('ai') || 0)) : Math.min(cap, +settings.get('ai') || 0);
     const pick = query.has('pick') ? query.get('pick') : settings.get('aiPick') === 'top' ? 'first' : settings.get('aiPick');
