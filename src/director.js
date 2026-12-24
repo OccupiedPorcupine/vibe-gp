@@ -86,7 +86,13 @@ export class Director {
    */
   update(race, time, focus, view = '') {
     if (!this.on) return;
-    const order = race ? race.order : [];
+    // the front of the field, one monitor per car; in a bigger field than the strip's, the last monitors go to
+    // this car and the one in the main view, when they're not up there already
+    const order = race ? race.order.slice(0, TILES) : [];
+    if (race && race.order.length > TILES) {
+      let k = TILES - 1;
+      for (const pin of [focus, race.player]) if (pin && !order.includes(pin) && race.order.includes(pin)) order[k--] = pin;
+    }
     this.tiles.forEach((t, i) => {
       t.entry = order[i] ?? null;
       if (t.el.hidden !== !t.entry) {

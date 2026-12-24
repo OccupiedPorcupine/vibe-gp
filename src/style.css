@@ -757,3 +757,8 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 #director-label { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: baseline; padding: 6px 14px; border-radius: 999px; background: color-mix(in srgb, var(--team, #333) 55%, rgba(8, 10, 14, 0.8)); color: #fff; font-size: 14px; white-space: nowrap; letter-spacing: 0.04em; }
 #director-label[hidden] { display: none; }
 #director-label small { color: rgba(255, 255, 255, 0.7); font-size: 11px; letter-spacing: 0.08em; }
+
+/* a tower with places left out (src/hud.js towerRows): the separator row */
+.standings li.gap { cursor: default; color: #9aa3b5; line-height: 1; }
+.standings li.gap:hover { background: none; }
+.standings li.gap .p { grid-column: 1 / -1; text-align: center; letter-spacing: 0.3em; }
