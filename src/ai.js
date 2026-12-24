@@ -1112,6 +1112,13 @@ export class AIDriver {
     e.pitStop.nextWing = plan.wing;
   }
 
+  /** The teammate (sharing the pit box) is in the lane, or has a stop planned this lap. */
+  mateBusy() {
+    const m = this.entry.mate;
+    if (!m || m.retired) return false;
+    return !!m.driver?.pit || (m.pitStop && m.pitStop.state !== 'idle') || m.physics.onPitLane;
+  }
+
   /** { compound, wing } for a stop this lap, or null to stay out. dOff: m to the pit lane. */
   pitPlan(dOff) {
     const e = this.entry, car = e.physics, st = this.style, L = car.track.length;
@@ -1132,6 +1139,9 @@ export class AIDriver {
     const pitWear = st.pitWear + this.tyreBias, endWear = st.endWear + this.tyreBias;
     const tyres = wear + rate * (dOff + left) > endWear && wear + rate * (dOff + L) > pitWear;
     if (!tyres && !wing && !flat) return null;
+    // the teammate is in, or just decided to come in, and the shared box has room for one: wait a lap
+    // if these tyres will last one more before the wear it never goes past (the stops spread out)
+    if (!wing && !flat && this.mateBusy() && wear + rate * (dOff + L) < endWear) return null;
     // the compound for the rest of the race: one that needs the fewest stops from here
     // (wear rates in proportion to the compounds' on this track), chosen between those by
     // the style's taste in tyres. A rookie sometimes gets it wrong.
@@ -2002,6 +2012,8 @@ export class Race {
     const bounds = sectorBounds(path.def?.id, path.length);
     for (const e of this.entries) if (!e.isPlayer || playerSectors) e.sec = new SectorClock(this.board, path.length, bounds);
     this.deal(seed);
+    // a team's two cars (#152): each knows the other, which shares its pit box
+    for (const e of this.entries) e.mate = this.entries.find((o) => o !== e && o.team.id === e.team.id) ?? null;
     this.finishOrder = [];
     this.flags = new Flags(this); // yellow flags (src/flags.js)
     this.setChaos(chaos);

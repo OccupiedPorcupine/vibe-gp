@@ -16,7 +16,7 @@ const { Race, AIDriver, teamPace } = await import('../src/ai.js');
 const id = process.argv[2] || 'monaco', seed = +(process.argv[3] ?? 1), restarts = +(process.argv[4] ?? 3);
 const P = new TrackPath(TRACKS.find((t) => t.id === id));
 const player = new CarPhysics(P, P.gridPose(0));
-const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: 10, laps: 5, seed });
+const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: +(process.env.OPP ?? 10), laps: 5, seed });
 const playerDriver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1), seed: 99 });
 playerDriver.race = race;
 
