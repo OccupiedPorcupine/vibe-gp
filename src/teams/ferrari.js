@@ -2,7 +2,7 @@
 // 2026 SF-26: gloss red with a white cockpit surround and engine-cover top (a nod to the
 // 312T), outlined by a thin white pinstripe; bare carbon wings, floor and undercut.
 import { positionLocal, sign } from 'three/tsl';
-import { above, below, band, around, paint, noseNumber, numberMask, logo } from './livery.js';
+import { above, below, band, around, paint, noseNumber, numberMask, logo, RACE_NUMBER } from './livery.js';
 
 const SF = { red: 0xd40018, white: 0xf4f4f2, black: 0x141414 };
 
@@ -113,7 +113,7 @@ export default {
         [SF.white, below(front, 0).mul(above(top, 0))],
         [SF.white, band(front, 0.03, 0.045).mul(above(top, 0.03))],
         [SF.white, below(front, 0.03).mul(band(top, -0.045, -0.03))],
-        [SF.white, noseNumber('16', 1.44)],
+        [SF.white, noseNumber(RACE_NUMBER, 1.44)],
       ]);
     }
     if (part === 'sidepod') {
@@ -125,7 +125,7 @@ export default {
       // white top panel: its edge rises from shoulder level towards the rear, then
       // closes to a point behind the rear axle; pinstripe below, race number on the red
       const panel = p.y.sub(p.z.negate().mul(0.15).add(0.66)).sub(p.z.add(1.25).negate().max(0).mul(1.1));
-      const num = numberMask(p.z.sub(-1.62).negate().mul(sign(p.x)), p.y, '16', 0, 0.6, 0.14);
+      const num = numberMask(p.z.sub(-1.62).negate().mul(sign(p.x)), p.y, RACE_NUMBER, 0, 0.6, 0.14);
       return paint(SF.red, [
         [SF.white, above(panel, 0)],
         [SF.white, band(panel, -0.05, -0.035)],

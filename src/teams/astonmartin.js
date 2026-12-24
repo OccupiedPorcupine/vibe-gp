@@ -3,7 +3,7 @@
 // along the chassis and the sidepod shoulder, lime halftone on the sidepod top, black
 // engine-cover spine; high, narrow, deeply undercut sidepods with a small high inlet.
 import { positionLocal, abs, fract, vec2 } from 'three/tsl';
-import { above, below, band, around, paint, numberMask, sides, logo, slots, W } from './livery.js';
+import { above, below, band, around, paint, numberMask, sides, logo, slots, W, RACE_NUMBER } from './livery.js';
 
 const AM = { green: 0x006b5d, black: 0x0c0f0f, lime: 0xcde000, blue: 0x35a8e0 };
 
@@ -78,7 +78,7 @@ export default {
     if (part === 'monocoque') {
       const d = p.y.sub(stripeY(p.z));
       // number 14 in lime on the nose top, readable from in front of the car
-      const num = numberMask(p.x, p.z.negate(), '14', 0, -1.6, 0.17).mul(above(s, 0.4, 0.05));
+      const num = numberMask(p.x, p.z.negate(), RACE_NUMBER, 0, -1.6, 0.17).mul(above(s, 0.4, 0.05));
       return paint(AM.green, [
         [AM.black, below(s, -0.4, 0.03)], // carbon underside
         [AM.black, below(d, -0.012, 0.004).mul(below(s, 0.45, 0.05)).mul(below(p.z, 0.75, 0.1))], // into the black lower body

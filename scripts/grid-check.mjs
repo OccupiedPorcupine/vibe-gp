@@ -19,7 +19,7 @@ const { SC, YELLOW } = await import('../src/flags.js');
 const id = process.argv[2] || 'monaco', seed = +(process.argv[3] ?? 1), holdFor = +(process.argv[4] ?? 30);
 const P = new TrackPath(TRACKS.find((t) => t.id === id));
 const player = new CarPhysics(P, P.gridPose(0));
-const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: 10, laps: raceLaps(5, P.length), seed });
+const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: +(process.env.OPP ?? 10), laps: raceLaps(5, P.length), seed });
 player.reset(race.playerGrid());
 race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1), seed: 99 });
 race.player.driver.race = race;

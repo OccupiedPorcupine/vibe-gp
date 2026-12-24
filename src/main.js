@@ -331,7 +331,7 @@ async function start() {
     const p = watching.physics;
     if (on) {
       if (watching.retired || watching.finished) {
-        timer.flash = { text: `${watching.team.name.toUpperCase()} IS ${watching.retired ? 'OUT' : 'FINISHED'}`, until: timer.time + 1.5, warn: true };
+        timer.flash = { text: `${watching.racer.surname.toUpperCase()} IS ${watching.retired ? 'OUT' : 'FINISHED'}`, until: timer.time + 1.5, warn: true };
         return;
       }
       aidsKept = { tc: p.tc, abs: p.abs };
@@ -343,8 +343,8 @@ async function start() {
     }
     driving = on;
     timer.flash = on
-      ? { text: `YOU'RE DRIVING THE ${watching.team.name.toUpperCase()} · G HANDS IT BACK`, until: timer.time + 3 }
-      : { text: `${watching.team.name.toUpperCase()} BACK TO ITS DRIVER`, until: timer.time + 1.5 };
+      ? { text: `YOU'RE DRIVING ${watching.racer.surname.toUpperCase()}'S ${watching.team.name.toUpperCase()} · G HANDS IT BACK`, until: timer.time + 3 }
+      : { text: `BACK TO ${watching.racer.surname.toUpperCase()}`, until: timer.time + 1.5 };
   }
   /** Watch race entry e (null or the player's own entry: back to your car). */
   function watch(e) {
@@ -359,7 +359,7 @@ async function start() {
     }
     watching = hud.watching = e;
     freecam.stop();
-    timer.flash = { text: `WATCHING ${e.team.name.toUpperCase()} · G TO DRIVE IT`, until: timer.time + 3 };
+    timer.flash = { text: `WATCHING ${e.racer.surname.toUpperCase()} · G TO DRIVE IT`, until: timer.time + 3 };
   }
   /** [ / ]: watch the car one place ahead (-1) or behind (+1) of the one being watched. */
   function watchNext(step) {
@@ -426,7 +426,7 @@ async function start() {
     physics.abs = settings.get('abs');
     physics.damageOn = settings.get('damage');
   };
-  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', graphics: 'GRAPHICS', glow: 'GLOW', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
+  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiPick: 'AI TEAMS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', graphics: 'GRAPHICS', glow: 'GLOW', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
   settings.onChange = (id, on) => {
     if (id === 'glow') applyGlow();
     if (id === 'map') hud.setMapMode(on);
@@ -447,7 +447,7 @@ async function start() {
       }
     }
     // a new field (or none) means a fresh start from the grid
-    if (id === 'ai' || id === 'aiLevel' || id === 'laps') resetCar();
+    if (id === 'ai' || id === 'aiPick' || id === 'aiLevel' || id === 'laps') resetCar();
     if (id === 'chaos') race?.setChaos(raceOptions().chaos); // live, mid-race too
     // the graphics profile is read as the game starts (the scenery is built for it)
     if (id === 'graphics') setTimeout(() => location.reload(), 400);
@@ -459,23 +459,27 @@ async function start() {
   // ?chaos=0..100 and ?resets=0 (no-resets mode) override Settings ----
   const query = new URLSearchParams(location.search);
   function raceOptions() {
-    const opponents = query.has('ai') ? Math.max(0, Math.min(10, +query.get('ai') || 0)) : settings.get('ai') ? (TOUCH && MOBILE ? 5 : 10) : 0;
+    // (?ai= is the count asked for, at most 10 for now, whatever the device; the setting is Off, 3, 5 or 10, capped at 5 on phones and tablets. The per-device caps for a bigger field come later)
+    const cap = TOUCH && MOBILE ? 5 : 10;
+    const opponents = query.has('ai') ? Math.max(0, Math.min(10, +query.get('ai') || 0)) : Math.min(cap, +settings.get('ai') || 0);
+    const pick = query.has('pick') ? query.get('pick') : settings.get('aiPick') === 'top' ? 'first' : settings.get('aiPick');
     // ?laps= is laps as given; the setting is scaled on a very long lap (raceLaps)
     const laps = query.has('laps') ? Math.max(1, +query.get('laps') || 5) : raceLaps(+settings.get('laps') || 5, track?.path.length ?? 0);
     const level = query.get('difficulty') ?? settings.get('aiLevel');
     const chaos = Math.max(0, Math.min(100, +(query.get('chaos') ?? settings.get('chaos')) || 0)) / 100;
-    return { opponents, laps, level: AI_LEVELS[level] ? level : 'normal', chaos };
+    return { opponents, pick, laps, level: AI_LEVELS[level] ? level : 'normal', chaos };
   }
   // no-resets mode: crashed AI cars aren't put back on the track (applies at once, mid-race too)
   const aiResets = () => (query.has('resets') ? query.get('resets') !== '0' : !settings.get('noResets'));
-  const raceKey = (o) => `${track.def.id}|${car.team.id}|${o.opponents}|${o.laps}|${o.level}`;
+  const raceKey = (o) => `${track.def.id}|${car.team.id}|${o.opponents}|${o.pick}|${o.laps}|${o.level}`;
 
   // AI cars by team, kept between races: a car doesn't depend on the track, and building
   // one means building its shaders again (most of the extra load time of a full grid)
   const aiCars = new Map();
-  const aiCar = (team) => {
-    if (!aiCars.has(team.id)) aiCars.set(team.id, new Car(team, { ai: true }));
-    return aiCars.get(team.id);
+  const aiCar = (team, seat = 0) => {
+    const k = `${team.id}.${seat}`;
+    if (!aiCars.has(k)) aiCars.set(k, new Car(team, { ai: true, seat }));
+    return aiCars.get(k);
   };
 
   // three's compileAsync works 8 ms and then waits for the next frame, so a compile behind the
@@ -561,7 +565,7 @@ async function start() {
       timer.attach(race.board); // the player's sectors are judged against the AI's
       race.pitStops = race.ai.filter((e) => e.pitStop.box).map((e) => ({ k: e.pitStop.box.k, pitStop: e.pitStop, car: e.physics }));
       for (const e of race.ai) {
-        e.car = aiCar(e.team);
+        e.car = aiCar(e.team, e.seat);
         scene.add(e.car.group, e.car.debris);
       }
       race.onFinish = (e, place) => {
@@ -570,7 +574,7 @@ async function start() {
           // (a place still owed under yellow at the flag is a penalty too)
           const pen = (e.penalty ?? 0) + race.flags.debtsOf(e).length * YELLOW.penalty;
           if (pen) timer.flash = { text: `P${place} ON THE ROAD · +${pen} S PENALTY`, until: timer.time + 6, warn: true };
-        } else if (place === 1 && !race.player.finished) timer.flash = { text: `CHEQUERED FLAG · ${e.team.name.toUpperCase()} WINS`, until: timer.time + 3 };
+        } else if (place === 1 && !race.player.finished) timer.flash = { text: `CHEQUERED FLAG · ${e.racer.surname.toUpperCase()} WINS`, until: timer.time + 3 };
       };
       race.onResult = (e, place) => {
         if (e.isPlayer) timer.flash = { text: place === 1 ? 'YOU WIN!' : `FINISHED P${place}`, until: timer.time + 6, best: place === 1 };
@@ -584,7 +588,7 @@ async function start() {
           return;
         }
         if (e !== (driving ? watching : race.player)) return;
-        const other = info.other ? (info.other.isSC ? 'THE SAFETY CAR' : info.other.isPlayer ? 'YOUR CAR' : info.other.team.name.toUpperCase()) : '';
+        const other = info.other ? (info.other.isSC ? 'THE SAFETY CAR' : info.other.isPlayer ? 'YOUR CAR' : info.other.racer.surname.toUpperCase()) : '';
         // (under the safety car or a local yellow: as it was when the place was taken)
         const under = info.sc ?? race.flags.underSC ? 'THE SAFETY CAR' : 'YELLOW';
         const text = {
@@ -597,7 +601,7 @@ async function start() {
       };
       race.onRetire = (e) => {
         monitor.retired(e, freecam.active);
-        timer.flash = { text: `${e.team.name.toUpperCase()} RETIRES`, until: timer.time + 2.5, warn: true };
+        timer.flash = { text: `${e.racer.surname.toUpperCase()} RETIRES`, until: timer.time + 2.5, warn: true };
       };
     }
     physics.wearScale = race?.wearScale ?? 1; // tyre wear for the race distance; alone, the track's normal rate
@@ -1067,7 +1071,7 @@ async function start() {
 
     boxMarker.update(dt, pitStop, !menu.visible && !driving);
     if (shapes.on) shapes.update(race ? race.entries.map((e) => e.physics) : [physics]);
-    const label = watching ? `${camMode} · ${watching.team.name}${driving ? ' · YOU' : ''}` : camMode;
+    const label = watching ? `${camMode} · ${watching.racer.surname}${driving ? ' · YOU' : ''}` : camMode;
     hud.update(viewed, timer, label, driving ? watching.pitStop : watching ? null : pitStop, paused ? 0 : dt);
     hud.updateRace(now / 1000);
     hud.updateFlag(race, driving ? watching : watching ? null : race?.player);

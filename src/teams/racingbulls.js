@@ -3,7 +3,7 @@
 // blue swoosh dropping across the sidepods, the Red Bull family yellow-orange nose tip and
 // yellow airbox with the charging bull, carbon lower flanks and black carbon wings.
 import { positionLocal, sign } from 'three/tsl';
-import { above, below, band, around, paint, noseNumber, numberMask, logo } from './livery.js';
+import { above, below, band, around, paint, noseNumber, numberMask, logo, RACE_NUMBER } from './livery.js';
 
 const VCA = {
   white: 0xf2f4f8,
@@ -110,7 +110,7 @@ export default {
         [VCA.blue, band(s, -0.05, 0.12, 0.02).mul(chassis)],
         [VCA.orange, tip],
         [VCA.yellow, tip.mul(above(p.z, 2.3, 0.15))],
-        [VCA.navy, noseNumber('30')],
+        [VCA.navy, noseNumber()],
       ]);
     }
     if (part === 'sidepod') {
@@ -131,7 +131,7 @@ export default {
         [VCA.carbon, below(s, -0.45, 0.04)],
         [VCA.orange, box],
         [VCA.yellow, box.mul(above(p.z, -0.45, 0.08))],
-        [VCA.red, flankNumber('30', -1.4, 0.74, 0.12)],
+        [VCA.red, flankNumber(RACE_NUMBER, -1.4, 0.74, 0.12)],
       ]);
     }
     return paint(VCA.white, []); // fin (none on this car)

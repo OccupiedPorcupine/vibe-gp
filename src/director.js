@@ -103,14 +103,14 @@ export class Director {
       if (!e) continue;
       const kmh = Math.round(Math.abs(e.physics.speed) * 3.6);
       const state = e.retired ? 'OUT' : e.finished ? 'FIN' : e.physics.onPitLane ? 'PIT' : `${kmh}`;
-      t.caption.innerHTML = `<b>P${e.position}</b><span>${e.isPlayer ? 'YOU' : e.team.name}</span><em>${state}</em>`;
+      t.caption.innerHTML = `<b>P${e.position}</b><span>${e.isPlayer ? 'YOU' : e.racer.code}</span><em>${state}</em>`;
       t.el.style.setProperty('--team', e.team.ui.primary);
       t.el.classList.toggle('out', e.retired);
     }
     if (focus) {
       const kmh = Math.round(Math.abs(focus.physics.speed) * 3.6);
       const state = focus.retired ? 'OUT' : focus.physics.onPitLane ? 'IN THE PITS' : `${kmh} km/h`;
-      this.label.innerHTML = `<b>P${focus.position}</b><span>${focus.isPlayer ? 'YOUR CAR' : focus.team.name.toUpperCase()}</span><span>${state}</span><small>${view.toUpperCase()} · C: VIEWS · CLICK A MONITOR TO SWITCH</small>`;
+      this.label.innerHTML = `<b>P${focus.position}</b><span>${focus.isPlayer ? 'YOUR CAR' : focus.racer.surname.toUpperCase()}</span><span>${state}</span><small>${view.toUpperCase()} · C: VIEWS · CLICK A MONITOR TO SWITCH</small>`;
       this.label.style.setProperty('--team', focus.team.ui.primary);
     }
   }

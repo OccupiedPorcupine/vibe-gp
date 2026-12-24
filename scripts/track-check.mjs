@@ -25,6 +25,7 @@ const road = await import('./road-measure.mjs');
 const id = process.argv[2];
 const outDir = process.argv[3] || 'track-check';
 const def = TRACKS.find((t) => t.id === id);
+const FIELD = +(process.env.FIELD ?? 11); // cars on the grid (the player and FIELD - 1 AI)
 if (!def) {
   console.error(`Unknown track "${id}". Known: ${TRACKS.map((t) => t.id).join(', ')}`);
   process.exit(1);
@@ -110,17 +111,25 @@ console.log(`tightest radius:  ${tight.radius.toFixed(1)} m at s=${tight.s.toFix
   console.log(`run-off:          gravel ${m(P.gravelOutL, P.gravelOutR)} m of track side, sausage kerbs ${m(P.sausageL, P.sausageR)} m`);
   for (const w of P.runoffWarnings) problems.push(`run-off (src/tracks/runoff.js): ${w}`);
 }
-// the starting grid: 11 slots, no two closer than a car length (7 m, centre to centre; nominally
+// the starting grid: FIELD (default 11; FIELD=22 for #152) slots, no two closer than a car length (7 m, centre to centre; nominally
 // 8 m apart in a staggered line, 16 m within a column). gridPose steps back in real metres:
 // in lap metres a corner just before the line bunched Singapore's back slots up (#133)
 {
-  const g = Array.from({ length: 11 }, (_, k) => P.gridPose(k));
+  const g = Array.from({ length: FIELD }, (_, k) => P.gridPose(k));
   let min = Infinity, at = '';
   for (let a = 0; a < g.length; a++) for (let b = a + 1; b < g.length; b++) {
     const d = Math.hypot(g[a].x - g[b].x, g[a].z - g[b].z);
     if (d < min) { min = d; at = `${a + 1} and ${b + 1}`; }
   }
-  console.log(`grid:             11 slots, closest ${min.toFixed(1)} m apart (slots ${at})`);
+  // every slot is on the asphalt, clear of the walls, and not in the pit lane (a car put there and stepped once)
+  const off = [];
+  for (let k = 0; k < FIELD; k++) {
+    const c = new CarPhysics(P, P.gridPose(k));
+    c.step({ steer: 0, throttle: 0, brake: 1, hold: true }, 1 / 120);
+    if (c.onPitLane || c.surface !== 'asphalt' || c.wallTouch) off.push(`${k + 1}:${c.onPitLane ? 'pit lane' : c.surface}${c.wallTouch ? ' on a wall' : ''}`);
+  }
+  if (off.length) problems.push(`grid slots off the road: ${off.join(', ')}`);
+  console.log(`grid:             ${FIELD} slots, closest ${min.toFixed(1)} m apart (slots ${at})`);
   if (min < 7) problems.push(`grid slots ${at} are ${min.toFixed(1)} m apart (less than 7 m: the cars overlap on the grid)`);
 }
 // Race.reset starts each entry's progress where its car sits on the grid (the car's trackS, signed:
@@ -129,7 +138,7 @@ console.log(`tightest radius:  ${tight.radius.toFixed(1)} m at s=${tight.s.toFix
 {
   const { Race } = await import('../src/ai.js');
   const team = TEAMS[TEAMS.length - 1];
-  const race = new Race(P, team, new CarPhysics(P, P.gridPose(0)), TEAMS, { opponents: 10, laps: 1, level: 'normal', seed: 1, chaos: 0 });
+  const race = new Race(P, team, new CarPhysics(P, P.gridPose(0)), TEAMS, { opponents: FIELD - 1, laps: 1, level: 'normal', seed: 1, chaos: 0 });
   race.reset();
   let worst = 0, at = 0;
   for (const e of race.entries) {

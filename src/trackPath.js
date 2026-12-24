@@ -48,6 +48,9 @@ const BRIDGE_WALL = 3.5; // run-off (m) beside each road where the two cross
 // the kerb's outer edge (m)
 export const SAUSAGE = { gap: 0.15, width: 0.45, height: 0.11 };
 
+/** The most cars on a grid: 11 teams of two (gridPose / gridS go back 8 m a slot; the painted boxes cover them all). */
+export const GRID_SLOTS = 22;
+
 export const PIT = {
   hw: 3.5, // half width of the pit lane's fast lane (m)
   apron: 5, // working lane in front of the garages (m)
