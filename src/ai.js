@@ -378,10 +378,10 @@ function overtakeKnobs(style, level) {
   return k;
 }
 export const OVERTAKE_LEVEL = {
-  easy: { gap: 0, commit: 1, margin: 0, enter: 0 },
+  easy: { off: true, gap: 0, commit: 1, margin: 0, enter: 0 }, // (not measured at Easy: off)
   normal: { gap: 0, commit: 1, margin: 0, enter: 0 },
-  hard: { gap: 0.05, commit: 0.9, margin: 0.4, enter: 0 },
-  expert: { off: true, gap: 0, commit: 1, margin: 0, enter: 0 }, // off: two tuning rounds did not get Expert contact-flat (failed-with-contact +32% / +38%): it keeps the tow, the state is scored and does nothing
+  hard: { off: true, gap: 0, commit: 1, margin: 0, enter: 0 }, // off: scenarios 'contact (no pass)' 1% -> 3% (z 3.0) with round-2 values (+0.05 gap, x0.9 commit, +0.4 margin), races failed-with-contact +21%
+  expert: { off: true, gap: 0, commit: 1, margin: 0, enter: 0 }, // off: two rounds (margin +0.8, then +1.8 with 1.5 m/s to enter) did not get Expert contact-flat (failed-with-contact +32% / +38%): it keeps the tow, the state is scored and does nothing
 };
 export const STATE = {
   look: 0.1, // s between scorings
