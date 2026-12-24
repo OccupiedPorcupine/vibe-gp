@@ -7,6 +7,7 @@ import bahrain from './bahrain.js';
 import jeddah from './jeddah.js';
 import albertpark from './albertpark.js';
 import montreal from './montreal.js';
+import miami from './miami.js';
 import monaco from './monaco.js';
 import barcelona from './barcelona.js';
 import silverstone from './silverstone.js';
@@ -30,6 +31,7 @@ import bahrainLand from './land/bahrain.js';
 import jeddahLand from './land/jeddah.js';
 import albertparkLand from './land/albertpark.js';
 import montrealLand from './land/montreal.js';
+import miamiLand from './land/miami.js';
 import monacoLand from './land/monaco.js';
 import barcelonaLand from './land/barcelona.js';
 import silverstoneLand from './land/silverstone.js';
@@ -94,12 +96,13 @@ const FAR = {
   baku: () => import('./land/osm/baku-far.js'),
   cota: () => import('./land/osm/cota-far.js'),
   bahrain: () => import('./land/osm/bahrain-far.js'),
+  miami: () => import('./land/osm/miami-far.js'),
 };
 
 export const TRACKS = [
   oval, ...[
     [bahrain, bahrainLand, () => import('./land/osm/bahrain.js')], [jeddah, jeddahLand, () => import('./land/osm/jeddah.js')], [albertpark, albertparkLand, () => import('./land/osm/albertpark.js')], [suzuka, suzukaLand, () => import('./land/osm/suzuka.js')],
-    [montreal, montrealLand, () => import('./land/osm/montreal.js')], [monaco, monacoLand, () => import('./land/osm/monaco.js')],
+    [montreal, montrealLand, () => import('./land/osm/montreal.js')], [miami, miamiLand, () => import('./land/osm/miami.js')], [monaco, monacoLand, () => import('./land/osm/monaco.js')],
     [barcelona, barcelonaLand, () => import('./land/osm/barcelona.js')], [silverstone, silverstoneLand, () => import('./land/osm/silverstone.js')], [spa, spaLand, () => import('./land/osm/spa.js')], [hungaroring, hungaroringLand, () => import('./land/osm/hungaroring.js')], [zandvoort, zandvoortLand, () => import('./land/osm/zandvoort.js')],
     [monza, monzaLand, () => import('./land/osm/monza.js')],
     [baku, bakuLand, () => import('./land/osm/baku.js')],
