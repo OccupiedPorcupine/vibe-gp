@@ -26,7 +26,9 @@ globalThis.Path2D ??= class { constructor() {} };
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
-const { racingLine, AIDriver, Entry, LONG_LOOK, AI_SEG } = await import('../src/ai.js');
+const { racingLine, AIDriver, Entry, LONG_LOOK, SHORT_LOOK, AI_SEG } = await import('../src/ai.js');
+// LOOK=short learns with the short look-ahead the Normal/Hard/Expert drivers use; MARGIN=0.8 with the braking margin of a level (Hard)
+const LOOK = process.env.LOOK === 'short' ? SHORT_LOOK : LONG_LOOK, MARGIN = +(process.env.MARGIN ?? 1);
 const { formatTime } = await import('../src/race.js');
 const { AI_PACE } = await import('../src/tracks/aipace.js');
 
@@ -53,7 +55,7 @@ function lap(P, line, scale, brake) {
   // (laps up to 10 km are unchanged)
   car.wearScale = Math.min(1, 10000 / L);
   const e = new Entry({ physics: car, gridS: -11 });
-  e.driver = new AIDriver(e, line, { pace: LEARN_PACE, reaction: 0, look: LONG_LOOK }); // the look the profiles were learned with (#135)
+  e.driver = new AIDriver(e, line, { pace: LEARN_PACE, reaction: 0, look: LOOK, margin: MARGIN }); // the look the profiles were learned with (#135)
   e.driver.rand = () => 0.5; // no pace wobble
   const trouble = new Uint8Array(K), headroom = new Uint8Array(K).fill(1), reached = new Uint8Array(K);
   let t = 0, tStart = null, wall = false;
@@ -159,7 +161,7 @@ function learn(def) {
 
 const ids = process.argv.slice(2);
 const defs = ids.length ? TRACKS.filter((t) => ids.includes(t.id)) : TRACKS;
-const out = { ...AI_PACE };
+const out = process.env.OUT ? {} : { ...AI_PACE }; // OUT=file.json: only the learned tracks, as JSON, no aipace.js write
 for (const def of defs) {
   const t0 = performance.now();
   if (process.env.CONVERT_ONLY) { // the old profile in the new units, no learning (LEGACY=1)
@@ -178,6 +180,7 @@ for (const def of defs) {
   if (r.seg) out[def.id] = { brake: r.brake, seg: r.seg }; // (uniform 20 m segments: no `edges`)
   console.log(`${def.id.padEnd(12)} brake ${r.brake}  plain ${r.base ? formatTime(r.base) : 'not clean'} -> learned ${r.time ? formatTime(r.time) : 'FAILED (kept old)'}  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
 }
+if (process.env.OUT) { writeFileSync(process.env.OUT, JSON.stringify(out)); process.exit(0); }
 // (a converted brake is printed as the JS number it is: old x 0.7 unrounded)
 const body = Object.keys(out).sort().map((id) => `  ${id}: { brake: ${out[id].brake}, seg: [${out[id].seg.join(', ')}]${out[id].edges ? `, edges: [${out[id].edges.join(', ')}]` : ''} },`).join('\n');
 const header = readFileSync(new URL('../src/tracks/aipace.js', import.meta.url), 'utf8').split('export const AI_PACE')[0];
