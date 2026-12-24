@@ -3,6 +3,7 @@
 // circuits that are not on it: Imola, Sepang, the Nürburgring and its 24h layout with the Nordschleife.
 import oval from './oval.js';
 import suzuka from './suzuka.js';
+import bahrain from './bahrain.js';
 import jeddah from './jeddah.js';
 import albertpark from './albertpark.js';
 import montreal from './montreal.js';
@@ -26,6 +27,7 @@ import nurburgring from './nurburgring.js';
 import nordschleife from './nordschleife.js';
 
 import suzukaLand from './land/suzuka.js';
+import bahrainLand from './land/bahrain.js';
 import jeddahLand from './land/jeddah.js';
 import albertparkLand from './land/albertpark.js';
 import montrealLand from './land/montreal.js';
@@ -93,12 +95,13 @@ const FAR = {
   silverstone: () => import('./land/osm/silverstone-far.js'),
   baku: () => import('./land/osm/baku-far.js'),
   cota: () => import('./land/osm/cota-far.js'),
+  bahrain: () => import('./land/osm/bahrain-far.js'),
   miami: () => import('./land/osm/miami-far.js'),
 };
 
 export const TRACKS = [
   oval, ...[
-    [jeddah, jeddahLand, () => import('./land/osm/jeddah.js')], [albertpark, albertparkLand, () => import('./land/osm/albertpark.js')], [suzuka, suzukaLand, () => import('./land/osm/suzuka.js')],
+    [bahrain, bahrainLand, () => import('./land/osm/bahrain.js')], [jeddah, jeddahLand, () => import('./land/osm/jeddah.js')], [albertpark, albertparkLand, () => import('./land/osm/albertpark.js')], [suzuka, suzukaLand, () => import('./land/osm/suzuka.js')],
     [montreal, montrealLand, () => import('./land/osm/montreal.js')], [miami, miamiLand, () => import('./land/osm/miami.js')], [monaco, monacoLand, () => import('./land/osm/monaco.js')],
     [barcelona, barcelonaLand, () => import('./land/osm/barcelona.js')], [silverstone, silverstoneLand, () => import('./land/osm/silverstone.js')], [spa, spaLand, () => import('./land/osm/spa.js')], [hungaroring, hungaroringLand, () => import('./land/osm/hungaroring.js')], [zandvoort, zandvoortLand, () => import('./land/osm/zandvoort.js')],
     [monza, monzaLand, () => import('./land/osm/monza.js')],

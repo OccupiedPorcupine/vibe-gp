@@ -87,6 +87,13 @@ export const CIRCUITS = {
     kerb: [RED, WHITE],
     night: 'raced under floodlights since 2014', // floodlit night race
     scenery: { trees: 0.0, desert: true },
+    // the tight points of the imported lap, in racing order (the T11-T13 sweep is two corners here)
+    corners: [
+      ['Turn 1', 26.03686, 50.51076], ['Turn 2', 26.03635, 50.51155], ['Turn 3', 26.0366, 50.51257], ['Turn 4', 26.03565, 50.51828],
+      ['Turn 5', 26.03314, 50.51614], ['Turn 6', 26.03309, 50.51492], ['Turn 7', 26.03149, 50.51324], ['Turn 8', 26.03473, 50.51347],
+      ['Turn 9', 26.03527, 50.51281], ['Turn 10', 26.02885, 50.51242], ['Turn 11', 26.03028, 50.5145], ['Turn 12', 26.03074, 50.5152],
+      ['Turn 13', 26.02964, 50.51747], ['Turn 14', 26.02609, 50.51068], ['Turn 15', 26.02687, 50.51026],
+    ],
     // F1: 16.9 m, highest at T4, the main straight ~15 m lower.
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 60, tol: 1, range: 16.9 },
   },
