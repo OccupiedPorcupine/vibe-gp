@@ -26,9 +26,13 @@ globalThis.Path2D ??= class { constructor() {} };
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
-const { racingLine, AIDriver, Entry, LONG_LOOK, AI_SEG } = await import('../src/ai.js');
+const { racingLine, AIDriver, Entry, LONG_LOOK, AI_SEG, LINE } = await import('../src/ai.js');
+// OLDLINE=1: the old smoothed racing line (#206), its profiles in src/tracks/aipace.js; otherwise the minimum-curvature line, profiles in aipaceMc.js
+if (process.env.OLDLINE && LINE) LINE.minCurv = false; // the old smoothed line and its profiles (#206)
 const { formatTime } = await import('../src/race.js');
-const { AI_PACE } = await import('../src/tracks/aipace.js');
+const MC = !process.env.OLDLINE;
+const PACE_FILE = MC ? '../src/tracks/aipaceMc.js' : '../src/tracks/aipace.js';
+const AI_PACE = MC ? (await import('../src/tracks/aipaceMc.js')).AI_PACE_MC : (await import('../src/tracks/aipace.js')).AI_PACE;
 
 const OFF = new Set(['grass', 'gravel', 'runoff']);
 // LEARN_PACE=0.97 learns a profile that much slower, for a track that races worse than its lone lap
@@ -72,6 +76,8 @@ function lap(P, line, scale, brake) {
     // ran wide: off the edge of the asphalt (kerbs are fine) or close to a wall
     const i = car.trackIndex;
     const wide = car.lateral > Math.min(P.hwI[i] + WIDE_EDGE, P.wallL[i] - 1.4) || car.lateral < -Math.min(P.hwI[i] + WIDE_EDGE, P.wallR[i] - 1.4);
+    // WHY=1: say what first made each segment trouble (surface, wall hit, wide of the edge or a wall, stuck)
+    if (process.env.WHY && !trouble[k] && (OFF.has(car.surface) || car.wallHit > 0.05 || wide || e.driver.stuck > 1)) console.log('trouble seg', k, 's', car.trackS.toFixed(0), 'v', (v * 3.6).toFixed(0), 'surface', OFF.has(car.surface), 'wall', car.wallHit > 0.05, 'wide', wide, 'lat', car.lateral.toFixed(2), 'hw', P.hwI[i].toFixed(2), 'wallL', P.wallL[i].toFixed(2), 'wallR', P.wallR[i].toFixed(2), 'stuck', e.driver.stuck > 1);
     if (OFF.has(car.surface) || car.wallHit > 0.05 || wide || e.driver.stuck > 1) trouble[k] = 1;
     if (car.wallHit > 0.05) wall = true;
     if (slide > 1.6) headroom[k] = 0; // a real slide (the steering assist runs the fronts a little past peak anyway)
@@ -159,7 +165,7 @@ function learn(def) {
 
 const ids = process.argv.slice(2);
 const defs = ids.length ? TRACKS.filter((t) => ids.includes(t.id)) : TRACKS;
-const out = { ...AI_PACE };
+const out = process.env.OUT ? {} : { ...AI_PACE }; // OUT=file.json: only the learned tracks, as JSON (no write to the profiles file)
 for (const def of defs) {
   const t0 = performance.now();
   if (process.env.CONVERT_ONLY) { // the old profile in the new units, no learning (LEGACY=1)
@@ -178,7 +184,8 @@ for (const def of defs) {
   if (r.seg) out[def.id] = { brake: r.brake, seg: r.seg }; // (uniform 20 m segments: no `edges`)
   console.log(`${def.id.padEnd(12)} brake ${r.brake}  plain ${r.base ? formatTime(r.base) : 'not clean'} -> learned ${r.time ? formatTime(r.time) : 'FAILED (kept old)'}  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
 }
+if (process.env.OUT) { writeFileSync(process.env.OUT, JSON.stringify(out)); process.exit(0); }
 // (a converted brake is printed as the JS number it is: old x 0.7 unrounded)
 const body = Object.keys(out).sort().map((id) => `  ${id}: { brake: ${out[id].brake}, seg: [${out[id].seg.join(', ')}]${out[id].edges ? `, edges: [${out[id].edges.join(', ')}]` : ''} },`).join('\n');
-const header = readFileSync(new URL('../src/tracks/aipace.js', import.meta.url), 'utf8').split('export const AI_PACE')[0];
-writeFileSync(new URL('../src/tracks/aipace.js', import.meta.url), `${header}export const AI_PACE = {\n${body}\n};\n`);
+const header = readFileSync(new URL(PACE_FILE, import.meta.url), 'utf8').split('export const AI_PACE')[0];
+writeFileSync(new URL(PACE_FILE, import.meta.url), `${header}export const ${MC ? 'AI_PACE_MC' : 'AI_PACE'} = {\n${body}\n};\n`);

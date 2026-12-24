@@ -41,6 +41,8 @@ import { TYRE, COMPOUNDS, COMPOUND_LIST, tempGrip, wearGrip } from './tyres.js';
 import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
 import { PitStop } from './pitStop.js';
 import { AI_PACE } from './tracks/aipace.js';
+import { AI_PACE_MC } from './tracks/aipaceMc.js';
+import { minCurvatureLine } from './lineSolve.js';
 import { BOXES, HULL, GT_SHAPE, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
 import { roadCarLine } from './safetyCar.js';
 import { DAMAGE } from './damage.js';
@@ -79,7 +81,7 @@ const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
  * own way out (recover).
  */
 const GIVE_ROOM = 0.5; // m: a car giving a place back keeps this far inside the line's limits
-const SQUEEZE = { still: 3, askew: 0.5, crawl: 8, start: 8, stillFor: 1, range: 160, cluster: 9, edge: 0.35, open: 1.5, margin: 0.5, v0: 4, perM: 7, wait: 20 };
+const SQUEEZE = { still: 3, askew: 0.5, crawl: 8, start: 8, stillFor: 1, range: 160, cluster: 9, edge: 0.35, open: 1.5, margin: 0.5, v0: 4, perM: 7, wait: 20, sticky: { apart: 1.5, cost: 3 }, walled: 0.8 };
 const HALF_W = Math.max(HULL.y1, -HULL.y0); // the car's half width (m)
 
 /**
@@ -111,7 +113,14 @@ export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs)
  * `learned`: { brake, seg: [scale per AI_SEG m], edges?: [where each segment starts, true m] } from src/tracks/aipace.js (made by
  * scripts/ai-learn.mjs; brake = the share of the physics' full-pedal deceleration the plan uses; seg per AI_SEG true metres, or per `edges` segment); by default the track's own entry, or the plain estimate.
  */
-export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } = {}) {
+/**
+ * The racing line (#206): `minCurv` builds it as the minimum-curvature line (src/lineSolve.js) rather than by smoothing, with the
+ * profiles learned on that line (src/tracks/aipaceMc.js). On by default; `?line=old` (or OLDLINE=1 in the scripts) is the old
+ * smoothed line and its profiles (src/tracks/aipace.js), kept for one release.
+ */
+export const LINE = { minCurv: !/[?&]line=old\b/.test(globalThis.location?.search ?? '') && !globalThis.process?.env?.OLDLINE };
+
+export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PACE_MC : AI_PACE)[P.def?.id] } = {}) {
   const N = P.N;
   const lat = new Float64Array(N);
   const lo = new Float64Array(N), hi = new Float64Array(N);
@@ -133,6 +142,7 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
   const k = Math.max(1, Math.round(12 / P.ds));
   const lx = (i) => P.leftX(i), lz = (i) => P.leftZ(i);
   const qx = (i) => P.px[i] + lx(i) * lat[i], qz = (i) => P.pz[i] + lz(i) * lat[i];
+  if (LINE.minCurv) lat.set(minCurvatureLine(P, hi, lo)); else
   for (let it = 0; it < 600; it++) {
     for (let i = 0; i < N; i++) {
       const a = P.wrap(i - k), b = P.wrap(i + k);
@@ -1076,23 +1086,30 @@ export class AIDriver {
     let left = Infinity, right = Infinity;
     for (let d = from; d <= to; d += P.ds) {
       const i = P.wrap(Math.round((s + d) / P.ds));
-      left = Math.min(left, P.openL[i] ? P.hwI[i] + KERB_WIDTH + SQUEEZE.open : P.wallL[i] - SQUEEZE.edge);
-      right = Math.min(right, P.openR[i] ? P.hwI[i] + KERB_WIDTH + SQUEEZE.open : P.wallR[i] - SQUEEZE.edge);
+      // (where there's a wall, room is the asphalt and a little over it, up to the wall: a wall some way out can have grass or
+      // gravel in front of it, where a car wedges; #206)
+      left = Math.min(left, P.openL[i] ? P.hwI[i] + KERB_WIDTH + SQUEEZE.open : Math.min(P.hwI[i] + SQUEEZE.walled, P.wallL[i] - SQUEEZE.edge));
+      right = Math.min(right, P.openR[i] ? P.hwI[i] + KERB_WIDTH + SQUEEZE.open : Math.min(P.hwI[i] + SQUEEZE.walled, P.wallR[i] - SQUEEZE.edge));
     }
     spans.sort((a, b) => a[0] - b[0]);
     // the gaps between them, and the one that takes us least far off our path
     const need = 2 * HALF_W + SQUEEZE.margin;
     const want = pathLat(first.d);
+    const prev = this.sqPrev && sinceGreen - this.sqPrev.t < 0.5 ? this.sqPrev : null;
     let best = null, lo = -right;
     for (let k = 0; k <= spans.length; k++) {
       const hi = k < spans.length ? spans[k][0] : left;
       if (hi - lo >= need) {
         const lat = Math.max(lo + need / 2, Math.min(hi - need / 2, want));
-        if (!best || Math.abs(lat - want) < Math.abs(best.lat - want)) best = { lat, lo, hi, slack: hi - lo - need };
+        // (keep to the gap taken a moment ago: the stopped cars creep and the line's side can flip, and a car that swings
+        // from one gap to the other in front of one stopped car wedges against it; #206)
+        const score = Math.abs(lat - want) + (prev && Math.abs(lat - prev.lat) > SQUEEZE.sticky.apart ? SQUEEZE.sticky.cost : 0);
+        if (!best || score < best.score) best = { lat, lo, hi, slack: hi - lo - need, score };
       }
       if (k < spans.length) lo = Math.max(lo, spans[k][1]);
     }
     const retired = [...cars].some((o) => o.retired);
+    this.sqPrev = best ? { lat: best.lat, t: sinceGreen } : null;
     return best ? { d: first.d + first.ext.back, end, cars, retired, ...best } : { d: first.d + first.ext.back, end, cars, retired, blocked: true };
   }
 
