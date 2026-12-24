@@ -73,6 +73,7 @@ The menu has a test oval and twenty real circuits. Each real circuit is built fr
 | `hungaroring` | Hungaroring | Hungary | 4.4 km | |
 | `zandvoort` | Zandvoort | Netherlands | 4.3 km | |
 | `monza` | Monza | Italy | 5.8 km | Under the old banking |
+| `baku` | Baku City Circuit | Azerbaijan | 5.9 km | Street circuit, the castle section |
 | `singapore` | Marina Bay | Singapore | 4.9 km | Night race, tunnels |
 | `cota` | Circuit of the Americas | United States | 5.5 km | The climb to T1 |
 | `interlagos` | Interlagos | Brazil | 4.3 km | |
