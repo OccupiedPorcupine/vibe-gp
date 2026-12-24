@@ -1167,7 +1167,7 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
 {
   console.log('\npit boxes (first, middle, last)');
   const dt = 1 / 120;
-  for (const id of ['suzuka', 'monaco', 'montreal', 'lasvegas', 'zandvoort', 'singapore', 'monza', 'albertpark', 'silverstone', 'baku', 'cota']) {
+  for (const id of ['suzuka', 'monaco', 'montreal', 'lasvegas', 'zandvoort', 'singapore', 'monza', 'albertpark', 'silverstone', 'baku', 'cota', 'miami']) {
     const T = new TrackPath(TRACKS.find((t) => t.id === id));
     const n = T.pit.garageCount, L = T.length;
     for (const k of [0, Math.floor(n / 2), n - 1]) {
@@ -1176,7 +1176,9 @@ console.log('\nairborne (Test Oval, and a crest at Spa)');
       player.reset(T.poseAt((T.pit.mainS[0] + L / 2) % L)); // out of the way
       const e = race.entries.find((x) => !x.isPlayer), car = e.physics;
       e.pitStop.setBox(T.pit, k);
-      const s0 = (((T.pit.mainS[0] - 500) % L) + L) % L;
+      // (Miami's lane turns off 50 m after a corner pair: from 500 m out, with the car still crawling through the hairpin before it,
+      // there is no room to cross the road; the AI decides 700 m out (PIT_DECIDE), so the run starts there)
+      const s0 = (((T.pit.mainS[0] - (id === 'miami' ? 700 : 500)) % L) + L) % L;
       const pose = T.poseAt(s0, race.line.latAt(s0));
       car.reset(pose);
       car.damageOn = false; // a flying start on Monaco's kerbs can break it before the lane
