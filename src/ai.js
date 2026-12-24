@@ -1870,7 +1870,7 @@ export class Entry {
   constructor({ team, physics, isPlayer = false, gridS = 0, seat = 0 }) {
     this.team = team;
     this.seat = seat; // 0 the team's lead driver, 1 its second (src/drivers.js)
-    this.racer = racerOf(team, seat); // { name, surname, code, number }
+    this.racer = team ? racerOf(team, seat) : null; // { name, surname, code, number }; none for a lone car with no team (ai-learn, brake-check)
     this.physics = physics;
     this.isPlayer = isPlayer;
     this.driver = null; // AIDriver for AI cars
