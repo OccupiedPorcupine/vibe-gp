@@ -149,6 +149,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
       if (!inLane.has(e)) inLane.set(e, { t: race.time, stints: stints.get(e).length });
       if (e.physics.wallHit > 0.05) {
         pits.wall++;
+        if (process.env.HITS === '2' && !e._wlh && e.__h) { e._wlh = 1; console.log('PITWALL HISTORY', e.racer.code, '\n  ' + e.__h.slice(-24).join('\n  ')); }
         if (process.env.PITLOG && !e._wl) { e._wl = true; console.log(`  pit-lane wall at ${race.time.toFixed(1)} s: ${e.racer.code}${e.seat ? '*' : ''} box ${box} ${e.pitStop.state} ${e.physics.speed.toFixed(1)} m/s s ${e.physics.pitS?.toFixed(0)} (box s ${e.pitStop.box?.s.toFixed(0)}) lateral ${e.physics.pitLateral?.toFixed?.(1)} near: ${race.entries.filter((x) => x !== e && Math.hypot(x.physics.position.x - e.physics.position.x, x.physics.position.z - e.physics.position.z) < 25).map((x) => `${x.racer.code}${x.seat ? '*' : ''} ${Math.hypot(x.physics.position.x - e.physics.position.x, x.physics.position.z - e.physics.position.z).toFixed(1)} m ${x.physics.speed.toFixed(0)} m/s`).join(', ')} others: ${race.entries.filter((x) => x !== e && x.physics.onPitLane).map((x) => `${x.racer.code}${x.seat ? '*' : ''} ${x.pitStop.state} s ${x.physics.pitS?.toFixed(0)}`).join(', ')}`); }
         pits.byBox.set(box, (pits.byBox.get(box) ?? 0) + 1);
       }
