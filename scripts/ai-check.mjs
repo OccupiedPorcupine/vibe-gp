@@ -22,7 +22,8 @@ const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
-const { Race, AIDriver, teamPace, CONTACTS, LEVELS } = await import('../src/ai.js');
+const { Race, AIDriver, teamPace, CONTACTS, LEVELS, TOW } = await import('../src/ai.js');
+if (process.env.NOTOW) TOW.max = 0; // experiment: no slipstream
 const { formatTime } = await import('../src/race.js');
 const { RaceMetrics } = await import('./race-metrics.mjs');
 const { createHash } = await import('node:crypto');
@@ -66,6 +67,15 @@ AIDriver.prototype.respawn = function (field) {
   stats.get(this.entry).respawn++;
   return origRespawn.call(this, field);
 };
+if (process.env.PITLOG) { // each stop called off: where, and who is round the car
+  const orig = AIDriver.prototype.abandonPit;
+  AIDriver.prototype.abandonPit = function (why) {
+    const e = this.entry, p = e.physics;
+    const near = race.entries.filter((x) => x !== e && Math.hypot(x.physics.position.x - p.position.x, x.physics.position.z - p.position.z) < 20).map((x) => `${x.racer.code}${x.seat ? '*' : ''} ${Math.hypot(x.physics.position.x - p.position.x, x.physics.position.z - p.position.z).toFixed(0)} m lat ${x.physics.lateral.toFixed(1)}`);
+    console.log(`  stop called off (${why}) at ${race.time.toFixed(1)} s: ${e.racer.code}${e.seat ? '*' : ''} lap ${e.lap} s ${p.trackS.toFixed(0)} lat ${p.lateral.toFixed(1)} v ${p.speed.toFixed(0)}; phase ${this.pit?.phase} onLane ${p.onPitLane} pitS ${p.pitS?.toFixed?.(0)} entryS ${P.pit.entryS.toFixed(0)} exitS ${P.pit.exitS.toFixed(0)} box s ${e.pitStop.box?.s.toFixed(0)}; within 20 m: ${near.join(', ') || 'nobody'}`);
+    return orig.call(this, why);
+  };
+}
 const pits = { stops: 0, laneTime: 0, wall: 0, byBox: new Map(), boxes: new Set(), queue: 0, queued: new Set(), releases: 0, unsafe: 0, contacts: 0, stopsBy: new Map() }; // pit lane totals
 let lastContacts = 0;
 const inLane = new Map(); // entry -> race time it entered the pit lane
