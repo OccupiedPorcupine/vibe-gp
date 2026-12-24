@@ -10,7 +10,7 @@
 //   node scripts/furniture-shots.mjs shots monza:zone0 monza:zone0:chase spa:post3:side lasvegas:zone1
 //   W=1600 H=900 NIGHT=1 ...
 //
-// Starts its own Vite dev server on a free port (and stops it), drives a headed Chrome with WebGPU
+// Starts its own Vite dev server on a free port (and stops it), drives Chrome (headless, WebGL; see HEADED)
 // through playwright-core (PLAYWRIGHT_FROM=<dir with node_modules/playwright-core>), hides the HUD,
 // and writes <outDir>/<track>-<what>-<view>.jpg. The driver's eye is 1 m up on the racing line
 // before the spot (a braking zone: 330 m before its corner, so all its boards are ahead); the chase
@@ -31,6 +31,9 @@ const { chromium } = require('playwright-core');
 const [outDir = 'furniture-shots', ...spots] = process.argv.slice(2);
 const W = +(process.env.W ?? 1280), H = +(process.env.H ?? 720);
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+// headless by default (no window in the way on a shared machine), which has WebGL2 on the GPU but no
+// WebGPU: the shots are on the WebGL backend (?webgl=1). HEADED=1: a visible window, on WebGPU.
+const HEADED = !!process.env.HEADED;
 const LEAD = +(process.env.LEAD ?? 330); // m before a zone's corner the driver's eye starts
 
 /** The camera for a spot: { x, y, z, tx, ty, tz }. */
@@ -82,7 +85,7 @@ const server = await createServer({ root, logLevel: 'error', server: { port: 0, 
 await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await chromium.launchPersistentContext(join('/tmp', `furniture-shots-profile-${process.pid}`), {
-  executablePath: CHROME, headless: false, viewport: { width: W, height: H },
+  executablePath: CHROME, headless: !HEADED, viewport: { width: W, height: H },
   args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'],
 });
 mkdirSync(outDir, { recursive: true });
@@ -97,7 +100,7 @@ try {
     if (loaded !== id) {
       P = new TrackPath(def);
       line = racingLine(P);
-      await page.goto(`${base}?track=${id}&ai=1&laps=1&quality=full${process.env.EXTRA ?? ''}`);
+      await page.goto(`${base}?track=${id}&ai=1&laps=1&quality=full${HEADED ? '' : '&webgl=1'}${process.env.EXTRA ?? ''}`);
       await page.waitForFunction(() => window.__game?.race, null, { timeout: 240000 });
       // the plan the game built (it also keeps clear of stands, buildings and masts, which Node doesn't know)
       plan = await page.evaluate(() => {
