@@ -108,7 +108,7 @@ function fromEdges(P, e) {
   return { brake: e.brake, seg };
 }
 
-function learn(def) {
+function learn(def, brakeCap = Infinity) {
   const P = new TrackPath(def);
   let seed = process.env.SEEDED ? AI_PACE[def.id] : null;
   if (seed?.seg && process.env.LEGACY) seed = fromLegacy(P, seed);
@@ -125,7 +125,7 @@ function learn(def) {
     const mid = (lo + hi) / 2;
     if (lap(P, line, easy, mid).time !== null) lo = mid; else hi = mid;
   }
-  const brake = +(lo * 0.97).toFixed(3);
+  const brake = +(Math.min(lo * 0.97, brakeCap)).toFixed(3);
   // 2. corner speed per segment: from a clean start, each segment climbs until it causes
   // trouble; it then drops back and never again goes past just under where that happened
   const scale = seeded ? Float64Array.from(seeded.seg, (x) => x * 0.97) : new Float64Array(K).fill(0.94);
@@ -163,6 +163,20 @@ function learn(def) {
   return { id: def.id, brake, seg: check.time !== null ? seg : null, base, time: check.time };
 }
 
+/**
+ * A circuit whose brake share let the easy-corner laps through can still have a corner the car cannot be slowed for at the low
+ * speed the climbing scales ask of it (a hairpin at the end of a short straight: Bahrain's T9): no clean lap at any scale.
+ * The braking is then eased by an eighth and the corners learned again.
+ */
+function learnRetry(def) {
+  let r = learn(def);
+  for (let cap = r.brake; !r.seg && cap > 0.45;) {
+    cap *= 0.88;
+    r = learn(def, cap);
+  }
+  return r;
+}
+
 const ids = process.argv.slice(2);
 const defs = ids.length ? TRACKS.filter((t) => ids.includes(t.id)) : TRACKS;
 const out = process.env.OUT ? {} : { ...AI_PACE }; // OUT=file.json: only the learned tracks, as JSON (no write to the profiles file)
@@ -180,7 +194,7 @@ for (const def of defs) {
     console.log(`${def.id.padEnd(12)} converted: brake ${out[def.id].brake}, ${edges.length} segments`);
     continue;
   }
-  const r = learn(def);
+  const r = learnRetry(def);
   if (r.seg) out[def.id] = { brake: r.brake, seg: r.seg }; // (uniform 20 m segments: no `edges`)
   console.log(`${def.id.padEnd(12)} brake ${r.brake}  plain ${r.base ? formatTime(r.base) : 'not clean'} -> learned ${r.time ? formatTime(r.time) : 'FAILED (kept old)'}  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
 }
