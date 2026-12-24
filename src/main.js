@@ -343,8 +343,8 @@ async function start() {
     }
     driving = on;
     timer.flash = on
-      ? { text: `YOU'RE DRIVING THE ${watching.racer.surname.toUpperCase()} · G HANDS IT BACK`, until: timer.time + 3 }
-      : { text: `${watching.racer.surname.toUpperCase()} BACK TO ITS DRIVER`, until: timer.time + 1.5 };
+      ? { text: `YOU'RE DRIVING ${watching.racer.surname.toUpperCase()}'S ${watching.team.name.toUpperCase()} · G HANDS IT BACK`, until: timer.time + 3 }
+      : { text: `BACK TO ${watching.racer.surname.toUpperCase()}`, until: timer.time + 1.5 };
   }
   /** Watch race entry e (null or the player's own entry: back to your car). */
   function watch(e) {
