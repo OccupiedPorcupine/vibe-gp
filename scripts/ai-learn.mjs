@@ -76,6 +76,8 @@ function lap(P, line, scale, brake) {
     // ran wide: off the edge of the asphalt (kerbs are fine) or close to a wall
     const i = car.trackIndex;
     const wide = car.lateral > Math.min(P.hwI[i] + WIDE_EDGE, P.wallL[i] - 1.4) || car.lateral < -Math.min(P.hwI[i] + WIDE_EDGE, P.wallR[i] - 1.4);
+    // WHY=1: say what first made each segment trouble (surface, wall hit, wide of the edge or a wall, stuck)
+    if (process.env.WHY && !trouble[k] && (OFF.has(car.surface) || car.wallHit > 0.05 || wide || e.driver.stuck > 1)) console.log('trouble seg', k, 's', car.trackS.toFixed(0), 'v', (v * 3.6).toFixed(0), 'surface', OFF.has(car.surface), 'wall', car.wallHit > 0.05, 'wide', wide, 'lat', car.lateral.toFixed(2), 'hw', P.hwI[i].toFixed(2), 'wallL', P.wallL[i].toFixed(2), 'wallR', P.wallR[i].toFixed(2), 'stuck', e.driver.stuck > 1);
     if (OFF.has(car.surface) || car.wallHit > 0.05 || wide || e.driver.stuck > 1) trouble[k] = 1;
     if (car.wallHit > 0.05) wall = true;
     if (slide > 1.6) headroom[k] = 0; // a real slide (the steering assist runs the fronts a little past peak anyway)

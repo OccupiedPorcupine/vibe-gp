@@ -9,18 +9,22 @@
 
 const LEVELS = [{ D: 8, iters: 300 }, { D: 4, iters: 150 }, { D: 2, iters: 100 }, { D: 1, iters: 60 }];
 
+// GAMMA: a weight on the offsets' own second difference. Without it the line crosses the road in a chicane as the straightest
+// diagonal and the car, which follows with some lag, runs 2 m past its edge (Jeddah, Monaco: no clean lap to learn from).
+const GAMMA = 0.3, EXTRA = 0;
 function solveLevel(P, hi, lo, D, init, iters) {
   const N = P.N, M = Math.floor(N / D);
   const nx = new Float64Array(M), nz = new Float64Array(M), cx = new Float64Array(M), cz = new Float64Array(M);
   const h = new Float64Array(M), l = new Float64Array(M);
   for (let j = 0; j < M; j++) {
     const i = j * D;
-    nx[j] = P.leftX(i); nz[j] = P.leftZ(i); cx[j] = P.px[i]; cz[j] = P.pz[i]; h[j] = hi[i]; l[j] = lo[i];
+    nx[j] = P.leftX(i); nz[j] = P.leftZ(i); cx[j] = P.px[i]; cz[j] = P.pz[i]; h[j] = Math.max(0, hi[i] - EXTRA); l[j] = Math.min(0, lo[i] + EXTRA);
   }
   const x = Float64Array.from({ length: M }, (_, j) => init[j * D]), y = Float64Array.from(x);
   const xp = new Float64Array(M), g = new Float64Array(M), ax = new Float64Array(M), az = new Float64Array(M);
   const wrap = (i) => (i < 0 ? i + M : i >= M ? i - M : i);
-  const step = 1 / 32; // 1 / (the gradient's Lipschitz bound: 16 x 2)
+  const step = 1 / (32 * (1 + GAMMA));
+  const d2 = new Float64Array(M); // 1 / (the gradient's Lipschitz bound: 16 x 2)
   let t = 1;
   for (let it = 0; it < iters; it++) {
     for (let i = 0; i < M; i++) {
@@ -31,6 +35,10 @@ function solveLevel(P, hi, lo, D, init, iters) {
     for (let j = 0; j < M; j++) {
       const a = wrap(j - 1), b = wrap(j + 1);
       g[j] = 2 * (nx[j] * (ax[a] + ax[b] - 2 * ax[j]) + nz[j] * (az[a] + az[b] - 2 * az[j]));
+    }
+    if (GAMMA) {
+      for (let i = 0; i < M; i++) d2[i] = y[wrap(i - 1)] - 2 * y[i] + y[wrap(i + 1)];
+      for (let j = 0; j < M; j++) g[j] += 2 * GAMMA * (d2[wrap(j - 1)] - 2 * d2[j] + d2[wrap(j + 1)]);
     }
     xp.set(x);
     for (let i = 0; i < M; i++) x[i] = Math.min(h[i], Math.max(l[i], y[i] - g[i] * step));
