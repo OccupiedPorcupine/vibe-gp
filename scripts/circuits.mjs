@@ -112,6 +112,24 @@ export const CIRCUITS = {
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
     scenery: { trees: 0.12, conifer: 0, palms: true },
+    // the tight points of the imported lap, in racing order
+    corners: [
+      ['Turn 1', 25.95787, -80.2353],
+      ['Turn 2', 25.9572, -80.23592],
+      ['Turn 3', 25.95721, -80.24075],
+      ['Turn 4', 25.95719, -80.24129],
+      ['Turn 5', 25.9568, -80.24237],
+      ['Turn 6', 25.95732, -80.24321],
+      ['Turn 7', 25.95617, -80.2446],
+      ['Turn 8', 25.95734, -80.23065],
+      ['Turn 9', 25.95838, -80.23113],
+      ['Turn 10', 25.95849, -80.23023],
+      ['Turn 11', 25.95906, -80.2298],
+      ['Turn 12', 25.96006, -80.22987],
+      ['Turn 13', 25.96048, -80.24298],
+      ['Turn 14', 25.95974, -80.24198],
+      ['Turn 15', 25.96013, -80.23934],
+    ],
     // No published figure (the T14-T15 ramp is ~3.4 m). The bare-earth DEM is 1-2 m flat car parks
     // with only ~1 m bumps at T14-T15 (it likely predates the ramp); a ±0.2 m band keeps them.
     elevation: { dataset: 'ned10m', label: 'USGS 3DEP 1/3 arc-second (NED 10 m)', median: 0, tol: 0.2, maxRange: 4 },
