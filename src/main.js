@@ -627,7 +627,7 @@ async function start() {
     for (const e of race?.ai ?? []) {
       const c = e.car, p = e.physics;
       // in its box: on the jacks, wheels coming off and on (its crew's doing)
-      const out = e.pitStop.box ? crews.out(e.pitStop.box.k) : null;
+      const out = e.pitStop.box ? crews.out(e.pitStop.box.k, p) : null;
       // near the main camera or the incident monitor's live one: full detail
       // (and with the onboard monitors on, near any car: every car is a camera then)
       const mc = monitor.liveCam;

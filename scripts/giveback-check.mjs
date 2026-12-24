@@ -33,7 +33,7 @@ const AT = +(process.env.AT ?? 60), RUN = +(process.env.RUN ?? 45), forceYellow 
 function run(id, seed, k) {
   const P = new TrackPath(TRACKS.find((t) => t.id === id));
   const player = new CarPhysics(P, P.gridPose(0));
-  const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: 10, laps: raceLaps(5, P.length), seed });
+  const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: +(process.env.OPP ?? 10), laps: raceLaps(5, P.length), seed });
   player.reset(race.playerGrid());
   race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1), seed: 99 });
   race.player.driver.race = race;

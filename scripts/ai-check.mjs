@@ -66,7 +66,8 @@ AIDriver.prototype.respawn = function (field) {
   stats.get(this.entry).respawn++;
   return origRespawn.call(this, field);
 };
-const pits = { stops: 0, laneTime: 0, wall: 0, byBox: new Map(), boxes: new Set() }; // pit lane totals
+const pits = { stops: 0, laneTime: 0, wall: 0, byBox: new Map(), boxes: new Set(), queue: 0, queued: new Set(), releases: 0, unsafe: 0, contacts: 0, stopsBy: new Map() }; // pit lane totals
+let lastContacts = 0;
 const inLane = new Map(); // entry -> race time it entered the pit lane
 const stints = new Map(race.entries.map((e) => [e, [e.physics.compound.letter]]));
 race.onPit = (e) => stints.get(e).push(`${e.physics.compound.letter}@${(e.progress / P.length).toFixed(1)}`);
@@ -95,6 +96,9 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   race.stepAI(holding, dt, { resets: !process.env.NORESETS, safetyCar: process.env.SC !== '0' });
   frames++;
   metrics.step(dt, holding);
+  // a contact (a touch) while two or more cars are in the pit lane
+  if (CONTACTS.touches > lastContacts) { { const inL = race.entries.filter((x) => x.physics.onPitLane); if (inL.some((a, i) => inL.slice(i + 1).some((b) => Math.hypot(a.physics.position.x - b.physics.position.x, a.physics.position.z - b.physics.position.z) < 6.5))) { pits.contacts += CONTACTS.touches - lastContacts; if (process.env.PITLOG) console.log(`  pit-lane contact at ${race.time.toFixed(1)} s: ${inL.map((x) => `${x.racer.code}${x.seat ? '*' : ''}(box ${x.pitStop.box?.k} ${x.pitStop.state} ${x.physics.speed.toFixed(1)} m/s s ${x.physics.pitS?.toFixed(0)})`).join(' ')}`); } } }
+  lastContacts = CONTACTS.touches;
   for (const e of race.entries) {
     const s = stats.get(e);
     if (e.physics.wallHit > 0.05) s.wall++;
@@ -108,10 +112,30 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
       s.pinRun = 0;
     }
     const box = e.pitStop?.box?.k;
+    const ps = e.pitStop;
+    // a car waiting for its team's box behind the teammate in it (#152: two cars share a box)
+    if (ps?.box && e.physics.onPitLane && ps.state === 'approach' && Math.abs(e.physics.speed) < 0.5 && ps.distance > 3) { pits.queue += dt; pits.queued.add(e); }
+    // released from the box (a 4 s window): does it pull out with another car close behind it on the fast lane, at speed? (an unsafe release)
+    if (ps?.released) { pits.releases++; e._rel = { until: race.time + 4, flagged: false }; }
+    if (e._rel && race.time < e._rel.until && !e._rel.flagged && e.physics.onPitLane && P.pit && e.physics.speed > 1) {
+      const pit = P.pit, me = pit.query(e.physics.position.x, e.physics.position.z, e.physics.pitIndex);
+      for (const o of race.entries) {
+        if (o === e || !o.physics.onPitLane || o.physics.ghost || o.physics.speed < 6) continue;
+        const q = pit.query(o.physics.position.x, o.physics.position.z, o.physics.pitIndex);
+        const d = me.s - q.s;
+        if (d > 0 && d < 8 && Math.abs(q.lateral) < 3.5) {
+          pits.unsafe++;
+          e._rel.flagged = true;
+          if (process.env.PITLOG) console.log(`  unsafe release at ${race.time.toFixed(1)} s: ${e.racer.code}${e.seat ? '*' : ''} (box ${ps.box.k}) with ${o.racer.code}${o.seat ? '*' : ''} ${d.toFixed(1)} m behind at ${o.physics.speed.toFixed(0)} m/s`);
+          break;
+        }
+      }
+    }
     if (e.physics.onPitLane) {
       if (!inLane.has(e)) inLane.set(e, { t: race.time, stints: stints.get(e).length });
       if (e.physics.wallHit > 0.05) {
         pits.wall++;
+        if (process.env.PITLOG && !e._wl) { e._wl = true; console.log(`  pit-lane wall at ${race.time.toFixed(1)} s: ${e.racer.code}${e.seat ? '*' : ''} box ${box} ${e.pitStop.state} ${e.physics.speed.toFixed(1)} m/s s ${e.physics.pitS?.toFixed(0)} (box s ${e.pitStop.box?.s.toFixed(0)}) lateral ${e.physics.pitLateral?.toFixed?.(1)} near: ${race.entries.filter((x) => x !== e && Math.hypot(x.physics.position.x - e.physics.position.x, x.physics.position.z - e.physics.position.z) < 25).map((x) => `${x.racer.code}${x.seat ? '*' : ''} ${Math.hypot(x.physics.position.x - e.physics.position.x, x.physics.position.z - e.physics.position.z).toFixed(1)} m ${x.physics.speed.toFixed(0)} m/s`).join(', ')} others: ${race.entries.filter((x) => x !== e && x.physics.onPitLane).map((x) => `${x.racer.code}${x.seat ? '*' : ''} ${x.pitStop.state} s ${x.physics.pitS?.toFixed(0)}`).join(', ')}`); }
         pits.byBox.set(box, (pits.byBox.get(box) ?? 0) + 1);
       }
     } else if (inLane.has(e)) {
@@ -119,10 +143,12 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
       const lane = inLane.get(e);
       if (stints.get(e).length > lane.stints) {
         pits.stops++;
+        pits.stopsBy.set(e, (pits.stopsBy.get(e) ?? 0) + 1);
         pits.laneTime += race.time - lane.t;
         pits.boxes.add(box);
       }
       inLane.delete(e);
+      e._wl = false;
     }
     if (['grass', 'gravel', 'runoff'].includes(e.physics.surface)) s.off++;
     if (e.lap !== s.lastLap && e.lap >= 1) {
@@ -160,6 +186,17 @@ const rm = metrics.summary();
   for (const p of scPeriods) console.log(`  safety car at ${p.sc.toFixed(1)} s: out ${ph(p.sc, p.scIn)} s, in-lap ${ph(p.scIn, p.restart)} s, to the green ${ph(p.restart, p.green)} s; ${ph(p.sc, p.green)} s in all`);
 }
 console.log(`pit stops: ${pits.stops} (boxes ${[...pits.boxes].sort((a, b) => a - b).join(' ')}), pit lane ${pits.stops ? (pits.laneTime / pits.stops).toFixed(1) : '--'} s a stop on average; pit-lane wall frames ${pits.wall}${pits.wall ? ` (by box: ${[...pits.byBox].sort((a, b) => a[0] - b[0]).map(([k, n]) => `${k}: ${n}`).join(', ')})` : ''}`);
+{
+  // teammates (#152): both cars of a team stopped, the queue for the shared box, and the safety of the release
+  const pairs = new Map();
+  for (const e of race.entries) pairs.set(e.team.id, [...(pairs.get(e.team.id) ?? []), e]);
+  const two = [...pairs.values()].filter((c) => c.length === 2);
+  const both = two.filter((c) => c.every((e) => pits.stopsBy.has(e))).length;
+  const lost = (k) => race.entries.reduce((n, e) => n + (e.driver?.[k] ?? 0), 0);
+  console.log(`stops called off: missed the lane ${lost('missedEntry')}, blocked at the entry ${lost('blockedEntry')}, missed the box ${lost('missedBox')}`);
+  if (two.length) console.log(`teams of two: ${two.length}, both cars stopped: ${both}; waited for the box: ${pits.queued.size} cars, ${pits.queue.toFixed(1)} s in all; releases ${pits.releases}, unsafe ${pits.unsafe}; pit-lane car contacts ${pits.contacts}`);
+  else console.log(`pit lane: releases ${pits.releases}, unsafe ${pits.unsafe}, car contacts ${pits.contacts}`);
+}
 console.log(`simulated ${(race.time).toFixed(0)} s in ${(ms / 1000).toFixed(1)} s (${((ms / frames) * 1000 / race.entries.length).toFixed(0)} µs per car-step)`);
 {
   // the field's median time on each lap (a lap over 10% slower than that car's best, a pit stop
@@ -188,7 +225,7 @@ for (const e of race.order) {
       time: +race.time.toFixed(1), finished: race.entries.filter((e) => e.finished).length, retired: race.entries.filter((e) => e.retired).length,
       wallTouch: sum('touch'), wallHit: sum('wall'), pinned: sum('pinned'), pinnedTime: +sum('pinnedTime').toFixed(1), respawns: sum('respawn'), offTime: +(sum('off') * dt).toFixed(1),
       touches: CONTACTS.touches, hard: CONTACTS.hard, rear: CONTACTS.rear, rearHard: CONTACTS.rearHard, launches: CONTACTS.launches, punctures: tyreDamage.punctures, wheels: tyreDamage.wheels,
-      stops: pits.stops, pitWall: pits.wall, best: best < Infinity ? +best.toFixed(3) : null, yellows: race.flags.stats.yellows, safetyCars: race.flags.stats.safetyCars,
+      stops: pits.stops, pitWall: pits.wall, pitQueue: +pits.queue.toFixed(1), pitUnsafe: pits.unsafe, pitContacts: pits.contacts, best: best < Infinity ? +best.toFixed(3) : null, yellows: race.flags.stats.yellows, safetyCars: race.flags.stats.safetyCars,
       passes: rm.passes, swaps: rm.swaps, real: rm.real, where: rm.where, failed: rm.failed, byStyle: rm.byStyle, defends: rm.defends, stuckBehind: +rm.stuckBehindPerCarLap.toFixed(2), stopped: rm.stopped,
     }));
   }
