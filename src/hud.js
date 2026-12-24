@@ -28,6 +28,34 @@ const setText = (el, v) => changed(el, '#text', (v = String(v))) && (el.textCont
 const setStyle = (el, prop, v) => changed(el, prop, v) && el.style.setProperty(prop, v);
 const setAttr = (el, name, v) => changed(el, '@' + name, v) && el.setAttribute(name, v);
 const SVG = 'http://www.w3.org/2000/svg';
+
+/**
+ * The cars the timing tower lists when it has `room` rows for `order` (race order): all of them if they fit, else
+ * the front of the field, a window of three places round each of the `pins` (one if that is all there is room for) (null: skipped), and `null` for a
+ * stretch of places left out (it takes a row too).
+ */
+export function towerRows(order, room, pins) {
+  if (order.length <= room) return order;
+  const at = pins.filter(Boolean).map((e) => order.indexOf(e)).filter((i) => i >= 0);
+  const build = (top, r) => {
+    const keep = new Set();
+    for (let i = 0; i < top; i++) keep.add(i);
+    for (const i of at) for (let k = i - r; k <= i + r; k++) if (k >= 0 && k < order.length) keep.add(k);
+    const out = [];
+    for (let i = 0; i < order.length; i++) {
+      if (keep.has(i)) out.push(order[i]);
+      else if (out.length && out[out.length - 1] !== null) out.push(null);
+    }
+    return out;
+  };
+  for (const r of [1, 0]) {
+    for (let top = Math.max(1, room); top >= (r ? 3 : 1); top--) {
+      const rows = build(top, r);
+      if (rows.length <= room) return rows;
+    }
+  }
+  return build(1, 0).slice(0, Math.max(1, room));
+}
 const svgEl = (tag, attrs) => {
   const n = document.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
@@ -302,7 +330,17 @@ export class Hud {
     const lap = Math.min(race.laps, Math.max(1, leader.lap));
     document.getElementById('standings-laps').textContent = `LAP ${lap}/${race.laps}`;
     const L = race.path.length;
-    const rows = race.order.map((e) => {
+    // all the cars if the tower has room (the screen's height under the tower's top), else the leaders and the cars
+    // that matter (this one, the one watched) with the places either side, a "···" where places are left out
+    const list = document.getElementById('standings-list');
+    const tower = document.getElementById('standings');
+    const rowH = list.firstElementChild?.getBoundingClientRect().height || 0; // (as drawn: the phones' tower is scaled)
+    // (a touch screen keeps the lower left for the steering pad)
+    const room = rowH ? Math.floor((innerHeight - list.getBoundingClientRect().top - (matchMedia('(pointer: coarse)').matches ? 120 : 10)) / rowH) : race.order.length;
+    const shownRows = towerRows(race.order, room, [race.player, this.watching]);
+    tower.classList.toggle('trimmed', shownRows.length < race.order.length);
+    const rows = shownRows.map((e) => {
+      if (!e) return '<li class="gap"><span class="p">···</span></li>';
       let gap = '';
       if (race.sinceGreen === 0) gap = `P${e.slot + 1}`; // on the grid: the starting slot
       else if (e.retired) gap = 'OUT';
@@ -325,7 +363,7 @@ export class Hud {
       const watch = e === this.watching ? ' watch' : '';
       return `<li data-i="${race.entries.indexOf(e)}"${title} class="${e.isPlayer ? 'me' : ''}${e.finished ? ' done' : ''}${e.retired ? ' out' : ''}${pit}${watch}"><span class="p">${e.position}</span><i style="background:${e.team.ui.primary}"></i><span>${name}</span>${tyre}<span class="gap">${gap}${e.penalty && !e.retired ? `<small class="pen" title="Time penalty (overtaking or speeding under yellow)">+${e.penalty}s</small>` : ''}</span></li>`;
     });
-    document.getElementById('standings-list').innerHTML = rows.join('');
+    list.innerHTML = rows.join('');
   }
 
   /**

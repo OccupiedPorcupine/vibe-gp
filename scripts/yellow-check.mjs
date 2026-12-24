@@ -25,7 +25,7 @@ const stopAt = +(process.argv[4] ?? 70), stopFor = +(process.argv[5] ?? 25);
 const P = new TrackPath(TRACKS.find((t) => t.id === id));
 const player = new CarPhysics(P, P.gridPose(0));
 // 5 laps, or about 25 km on a long lap (the Nordschleife: 1), as the game sets it
-const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: 10, laps: raceLaps(5, P.length), seed });
+const race = new Race(P, TEAMS[TEAMS.length - 1], player, TEAMS, { opponents: +(process.env.OPP ?? 10), laps: raceLaps(5, P.length), seed });
 player.reset(race.playerGrid());
 race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1), seed: 99 });
 race.player.driver.race = race;

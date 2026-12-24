@@ -41,6 +41,8 @@ import { TYRE, COMPOUNDS, COMPOUND_LIST, tempGrip, wearGrip } from './tyres.js';
 import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
 import { PitStop } from './pitStop.js';
 import { AI_PACE } from './tracks/aipace.js';
+import { AI_PACE_MC } from './tracks/aipaceMc.js';
+import { minCurvatureLine } from './lineSolve.js';
 import { BOXES, HULL, GT_SHAPE, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
 import { roadCarLine } from './safetyCar.js';
 import { DAMAGE } from './damage.js';
@@ -79,7 +81,7 @@ const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
  * own way out (recover).
  */
 const GIVE_ROOM = 0.5; // m: a car giving a place back keeps this far inside the line's limits
-const SQUEEZE = { still: 3, askew: 0.5, crawl: 8, start: 8, stillFor: 1, range: 160, cluster: 9, edge: 0.35, open: 1.5, margin: 0.5, v0: 4, perM: 7, wait: 20 };
+const SQUEEZE = { still: 3, askew: 0.5, crawl: 8, start: 8, stillFor: 1, range: 160, cluster: 9, edge: 0.35, open: 1.5, margin: 0.5, v0: 4, perM: 7, wait: 20, sticky: { apart: 1.5, cost: 3 }, walled: 0.8 };
 const HALF_W = Math.max(HULL.y1, -HULL.y0); // the car's half width (m)
 
 /**
@@ -111,7 +113,14 @@ export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs)
  * `learned`: { brake, seg: [scale per AI_SEG m], edges?: [where each segment starts, true m] } from src/tracks/aipace.js (made by
  * scripts/ai-learn.mjs; brake = the share of the physics' full-pedal deceleration the plan uses; seg per AI_SEG true metres, or per `edges` segment); by default the track's own entry, or the plain estimate.
  */
-export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } = {}) {
+/**
+ * The racing line (#206): `minCurv` builds it as the minimum-curvature line (src/lineSolve.js) rather than by smoothing, with the
+ * profiles learned on that line (src/tracks/aipaceMc.js). On by default; `?line=old` (or OLDLINE=1 in the scripts) is the old
+ * smoothed line and its profiles (src/tracks/aipace.js), kept for one release.
+ */
+export const LINE = { minCurv: !/[?&]line=old\b/.test(globalThis.location?.search ?? '') && !globalThis.process?.env?.OLDLINE };
+
+export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PACE_MC : AI_PACE)[P.def?.id] } = {}) {
   const N = P.N;
   const lat = new Float64Array(N);
   const lo = new Float64Array(N), hi = new Float64Array(N);
@@ -133,6 +142,7 @@ export function racingLine(P, { gripUse = 1.15, learned = AI_PACE[P.def?.id] } =
   const k = Math.max(1, Math.round(12 / P.ds));
   const lx = (i) => P.leftX(i), lz = (i) => P.leftZ(i);
   const qx = (i) => P.px[i] + lx(i) * lat[i], qz = (i) => P.pz[i] + lz(i) * lat[i];
+  if (LINE.minCurv) lat.set(minCurvatureLine(P, hi, lo)); else
   for (let it = 0; it < 600; it++) {
     for (let i = 0; i < N; i++) {
       const a = P.wrap(i - k), b = P.wrap(i + k);
@@ -430,6 +440,9 @@ const PIT_STOP_DECEL = 3; // m/s² rolling into the box, so it stops on the mark
 const PIT_IN = 2.5; // m inside the track edge where the lane counts as having left the track
 const PIT_ROOM = HULL.y1 + 0.5; // m: the car's aim in the lane stays this far inside its garage-side edge
 const PIT_MISS = 15; // m past where the lane should have taken the car (it never got onto it): the stop is off
+// share of the tyres' grip the lane's own speed profile counts on in its bends (laneGuide). 0.8 had cars arrive at
+// Las Vegas's tight entry bend too fast to hold it with a full field's slipstream and run into the wall (#152)
+const PIT_LANE_GRIP = 0.6;
 const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
@@ -468,7 +481,7 @@ function laneGuide(pit) {
   if (g) return g;
   const N = pit.N, hwAtJ = (j) => pit.main.hwI[pit.mainI[j]]; // the track's half width abeam lane sample j
   const v = new Float64Array(N);
-  const grip = (u) => (PARAMS.baseGrip + PARAMS.downforceGrip * u * u) * 0.8;
+  const grip = (u) => (PARAMS.baseGrip + PARAMS.downforceGrip * u * u) * PIT_LANE_GRIP;
   for (let j = 0; j < N; j++) {
     const a = Math.max(0, j - 4), b = Math.min(N - 1, j + 4);
     const k = Math.max(Math.abs(angleDiff(pit.heading[b], pit.heading[a])) / ((b - a) * pit.ds), 1e-5);
@@ -1073,23 +1086,30 @@ export class AIDriver {
     let left = Infinity, right = Infinity;
     for (let d = from; d <= to; d += P.ds) {
       const i = P.wrap(Math.round((s + d) / P.ds));
-      left = Math.min(left, P.openL[i] ? P.hwI[i] + KERB_WIDTH + SQUEEZE.open : P.wallL[i] - SQUEEZE.edge);
-      right = Math.min(right, P.openR[i] ? P.hwI[i] + KERB_WIDTH + SQUEEZE.open : P.wallR[i] - SQUEEZE.edge);
+      // (where there's a wall, room is the asphalt and a little over it, up to the wall: a wall some way out can have grass or
+      // gravel in front of it, where a car wedges; #206)
+      left = Math.min(left, P.openL[i] ? P.hwI[i] + KERB_WIDTH + SQUEEZE.open : Math.min(P.hwI[i] + SQUEEZE.walled, P.wallL[i] - SQUEEZE.edge));
+      right = Math.min(right, P.openR[i] ? P.hwI[i] + KERB_WIDTH + SQUEEZE.open : Math.min(P.hwI[i] + SQUEEZE.walled, P.wallR[i] - SQUEEZE.edge));
     }
     spans.sort((a, b) => a[0] - b[0]);
     // the gaps between them, and the one that takes us least far off our path
     const need = 2 * HALF_W + SQUEEZE.margin;
     const want = pathLat(first.d);
+    const prev = this.sqPrev && sinceGreen - this.sqPrev.t < 0.5 ? this.sqPrev : null;
     let best = null, lo = -right;
     for (let k = 0; k <= spans.length; k++) {
       const hi = k < spans.length ? spans[k][0] : left;
       if (hi - lo >= need) {
         const lat = Math.max(lo + need / 2, Math.min(hi - need / 2, want));
-        if (!best || Math.abs(lat - want) < Math.abs(best.lat - want)) best = { lat, lo, hi, slack: hi - lo - need };
+        // (keep to the gap taken a moment ago: the stopped cars creep and the line's side can flip, and a car that swings
+        // from one gap to the other in front of one stopped car wedges against it; #206)
+        const score = Math.abs(lat - want) + (prev && Math.abs(lat - prev.lat) > SQUEEZE.sticky.apart ? SQUEEZE.sticky.cost : 0);
+        if (!best || score < best.score) best = { lat, lo, hi, slack: hi - lo - need, score };
       }
       if (k < spans.length) lo = Math.max(lo, spans[k][1]);
     }
     const retired = [...cars].some((o) => o.retired);
+    this.sqPrev = best ? { lat: best.lat, t: sinceGreen } : null;
     return best ? { d: first.d + first.ext.back, end, cars, retired, ...best } : { d: first.d + first.ext.back, end, cars, retired, blocked: true };
   }
 
@@ -1112,6 +1132,13 @@ export class AIDriver {
     e.pitStop.nextWing = plan.wing;
   }
 
+  /** The teammate (sharing the pit box) is in the lane, or has a stop planned this lap. */
+  mateBusy() {
+    const m = this.entry.mate;
+    if (!m || m.retired) return false;
+    return !!m.driver?.pit || (m.pitStop && m.pitStop.state !== 'idle') || m.physics.onPitLane;
+  }
+
   /** { compound, wing } for a stop this lap, or null to stay out. dOff: m to the pit lane. */
   pitPlan(dOff) {
     const e = this.entry, car = e.physics, st = this.style, L = car.track.length;
@@ -1132,6 +1159,9 @@ export class AIDriver {
     const pitWear = st.pitWear + this.tyreBias, endWear = st.endWear + this.tyreBias;
     const tyres = wear + rate * (dOff + left) > endWear && wear + rate * (dOff + L) > pitWear;
     if (!tyres && !wing && !flat) return null;
+    // the teammate is in, or just decided to come in, and the shared box has room for one: wait a lap
+    // if these tyres will last one more before the wear it never goes past (the stops spread out)
+    if (!wing && !flat && this.mateBusy() && wear + rate * (dOff + L) < endWear) return null;
     // the compound for the rest of the race: one that needs the fewest stops from here
     // (wear rates in proportion to the compounds' on this track), chosen between those by
     // the style's taste in tyres. A rookie sometimes gets it wrong.
@@ -2002,6 +2032,8 @@ export class Race {
     const bounds = sectorBounds(path.def?.id, path.length);
     for (const e of this.entries) if (!e.isPlayer || playerSectors) e.sec = new SectorClock(this.board, path.length, bounds);
     this.deal(seed);
+    // a team's two cars (#152): each knows the other, which shares its pit box
+    for (const e of this.entries) e.mate = this.entries.find((o) => o !== e && o.team.id === e.team.id) ?? null;
     this.finishOrder = [];
     this.flags = new Flags(this); // yellow flags (src/flags.js)
     this.setChaos(chaos);
