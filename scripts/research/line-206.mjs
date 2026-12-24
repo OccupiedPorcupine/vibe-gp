@@ -1,3 +1,5 @@
+// #206 research: lines compared by total curvature and a kinematic lap. node scripts/research/line-206.mjs spa,monza (env V, TAB, QI).
+// Lone laps in the physics: QP=1 node --import ./scripts/research/line-206-qp.mjs scripts/ai-check.mjs monza 2 0 expert
 const root=new URL('../..',import.meta.url).pathname.replace(/\/$/,'');
 globalThis.location??={search:''};globalThis.matchMedia??=()=>({matches:false,addEventListener(){}});globalThis.Path2D??=class{};
 const {TRACKS}=await import(root+'/src/tracks/index.js');
