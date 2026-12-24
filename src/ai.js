@@ -1235,6 +1235,11 @@ export class AIDriver {
           for (let n = 0; n < 8; n++) u = Math.sqrt(grip(u) / k);
           vt = Math.min(vt, Math.sqrt(u * u + 2 * pitDecel(u) * Math.max(0, d - 3 - v * 0.08)));
         }
+        // with a damaged front wing (often what it's coming in for) the car has less grip at the front: slow as when
+        // racing (driveNormal). At the full speed an undamaged car takes into the Hungaroring's last corner, the
+        // lane's on its outside, a car missing half its wing understeered off onto the grass there, then cut back
+        // across the road to the lane, into the cars on it and the lane's wall (#214)
+        vt *= 1 - 0.12 * Math.min(1, car.damage.wing[0] + car.damage.wing[1]);
         if (dOff <= 0) vt = Math.min(vt, g.vAt(car.pitS + 2 + v * 0.08));
         // cars ahead in the way: don't run into them. One stopped there (a wreck in the lane's
         // mouth): the stop is off, and the car races on round it (squeezePlan)
