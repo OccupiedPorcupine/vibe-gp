@@ -2,7 +2,7 @@
 // Gloss royal blue over a dark-navy lower body; a light-blue Barclays sweep along the
 // sidepod shoulder and a white Komatsu panel on the lower rear of the sidepod.
 import { positionLocal } from 'three/tsl';
-import { above, below, around, paint, noseNumber, logo } from './livery.js';
+import { above, below, around, paint, noseNumber, logo, RACE_NUMBER } from './livery.js';
 
 const WIL = { royal: 0x1450d2, light: 0x3fb4f0, navy: 0x0b1330, white: 0xeef0f5, black: 0x15171c };
 
@@ -66,7 +66,7 @@ export default {
       return paint(WIL.navy, [
         [WIL.royal, above(s, 0.35, 0.04)],
         [WIL.royal, above(p.y, 0.56, 0.01).mul(below(p.z, 1.3, 0.05))],
-        [WIL.white, noseNumber('55', 1.6)],
+        [WIL.white, noseNumber(RACE_NUMBER, 1.6)],
       ]);
     }
     if (part === 'sidepod') return paint(WIL.royal, flank(p, s));

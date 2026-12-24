@@ -1,5 +1,6 @@
 // Shared livery helpers for the team definitions in src/teams/*.js (see src/teams.js).
-import { color, float, mix, smoothstep, positionLocal, uv, sin, abs, max } from 'three/tsl';
+import { Vector4 } from 'three/webgpu';
+import { color, float, mix, smoothstep, positionLocal, uv, sin, abs, max, uniform } from 'three/tsl';
 import { tint } from '../materials.js';
 
 // ---- small mask helpers (all return 0..1 float nodes) ----
@@ -31,17 +32,56 @@ const SEG = {
 const DIGITS = ['abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg', 'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg'];
 
 /**
- * Mask for `text` (digits) laid out on a surface, with u to the reader's right and
+ * The car's own race number, for the liveries to draw: `numberMask(..., RACE_NUMBER, ...)`. The digits
+ * are uniforms, so two cars wearing different numbers run the same shader (a literal string builds one
+ * pipeline per number: that was 11, and would be 22 with a second car per team). Car builds its team's
+ * liveries inside withRaceNumber().
+ */
+export const RACE_NUMBER = Symbol('race number');
+const ADV = 1.3; // digit advance, in digit heights / 2
+let current = null;
+
+/** Runs `build` with RACE_NUMBER bound to `number` (1 or 2 digits). */
+export function withRaceNumber(number, build) {
+  const text = String(number), prev = current;
+  const total = text.length * ADV - 0.3;
+  current = [0, 1].map((i) => {
+    const ch = text[i], on = new Vector4(), rest = new Vector4();
+    if (ch !== undefined) {
+      const lit = DIGITS[+ch];
+      on.set(...'abcd'.split('').map((k) => (lit.includes(k) ? 1 : 0)));
+      // (a lone "1" uses the right-hand segments; shift it so it sits centred in its cell)
+      rest.set(...'efg'.split('').map((k) => (lit.includes(k) ? 1 : 0)), total / 2 - i * ADV + (ch === '1' ? 0.37 : 0));
+    }
+    return { on: uniform(on), rest: uniform(rest), present: ch !== undefined };
+  });
+  try { return build(); } finally { current = prev; }
+}
+
+/**
+ * Mask for `text` (digits, or RACE_NUMBER) laid out on a surface, with u to the reader's right and
  * v up the digits, centred on (cu, cv) with digit height `height` (metres).
  */
 export function numberMask(u, v, text, cu, cv, height) {
   const s = height / 2;
-  const adv = 1.3;
-  const total = text.length * adv - 0.3;
   let m = float(0);
+  if (text === RACE_NUMBER) {
+    if (!current) throw new Error('RACE_NUMBER outside withRaceNumber');
+    const qy = v.sub(cv).div(s).add(1);
+    for (const { on, rest } of current) {
+      const qx = u.sub(cu).div(s).add(rest.w);
+      const flags = { a: on.x, b: on.y, c: on.z, d: on.w, e: rest.x, f: rest.y, g: rest.z };
+      for (const k of 'abcdefg') {
+        const [cx, cy, hx, hy] = SEG[k];
+        const d = max(abs(qx.sub(cx)).sub(hx), abs(qy.sub(cy)).sub(hy));
+        m = max(m, below(d, 0, 0.04).mul(flags[k]));
+      }
+    }
+    return m;
+  }
+  const total = text.length * ADV - 0.3;
   [...text].forEach((ch, i) => {
-    // a lone "1" uses the right-hand segments; shift it so it sits centred in its cell
-    const qx = u.sub(cu).div(s).add(total / 2 - i * adv + (ch === '1' ? 0.37 : 0));
+    const qx = u.sub(cu).div(s).add(total / 2 - i * ADV + (ch === '1' ? 0.37 : 0));
     const qy = v.sub(cv).div(s).add(1);
     for (const k of DIGITS[+ch]) {
       const [cx, cy, hx, hy] = SEG[k];
@@ -56,7 +96,7 @@ export function numberMask(u, v, text, cu, cv, height) {
  * Number on top of the nose, readable when standing in front of the car:
  * the tops of the digits point back towards the cockpit.
  */
-export function noseNumber(text, z = 1.62) {
+export function noseNumber(text = RACE_NUMBER, z = 1.62) {
   const p = positionLocal;
   return numberMask(p.x, p.z.negate(), text, 0, -z, 0.2).mul(above(around(), 0.4, 0.05));
 }

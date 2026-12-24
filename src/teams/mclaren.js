@@ -3,7 +3,7 @@
 // forward across the sidepod (OKX, Mastercard), papaya ahead of it round the cockpit and
 // behind it over the rear of the cover; a teal-green airbox top.
 import { positionLocal } from 'three/tsl';
-import { above, below, around, paint, noseNumber, logo } from './livery.js';
+import { above, below, around, paint, noseNumber, logo, RACE_NUMBER } from './livery.js';
 
 const MCL = { papaya: 0xff8000, black: 0x18191c, teal: 0x0f4a46, white: 0xf4f4f4 };
 
@@ -70,7 +70,7 @@ export default {
         [MCL.black, below(s, -0.15, 0.03)],
         [MCL.black, below(p.y, 0.34, 0.01).mul(below(p.z, 1.3, 0.05))],
         [MCL.black, blackBand(p).mul(below(p.z, 0.5))],
-        [MCL.black, noseNumber('1', 1.58)],
+        [MCL.black, noseNumber(RACE_NUMBER, 1.58)],
       ]);
     }
     if (part === 'sidepod') {

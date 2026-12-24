@@ -3,7 +3,7 @@
 // right, joined along the spine, with "digital" pixel blocks dissolving one into the
 // other towards the rear; white nose, black wings with white top flaps.
 import { positionLocal, abs, floor, fract, sin, vec2, dot } from 'three/tsl';
-import { above, below, band, around, paint, numberMask, logo, slots } from './livery.js';
+import { above, below, band, around, paint, numberMask, logo, slots, RACE_NUMBER } from './livery.js';
 
 const CAD = { black: 0x0d0d0f, white: 0xeef0f2, silver: 0xa6abb2, grey: 0x5a5e64 };
 
@@ -76,7 +76,7 @@ export default {
         [CAD.white, band(s, -0.12, 0.62, 0.03).mul(band(p.z, 0.7, 2.0, 0.02))], // script panel, both sides
         [CAD.white, above(s, -0.3, 0.03).mul(above(p.z, 1.95, 0.02))], // white nose
         [CAD.silver, above(p.z, 2.75, 0.02)],
-        [CAD.white, numberMask(p.x, p.z.negate(), '11', 0, -1.62, 0.17).mul(above(s, 0.4, 0.05))],
+        [CAD.white, numberMask(p.x, p.z.negate(), RACE_NUMBER, 0, -1.62, 0.17).mul(above(s, 0.4, 0.05))],
       ]);
     }
     if (part === 'sidepod') {
@@ -104,6 +104,6 @@ export default {
     }
     // fin: black with the number in white on both faces
     const u = p.z.negate().mul(p.x.sign());
-    return paint(CAD.black, [[CAD.white, numberMask(u, p.y, '11', p.x.sign().mul(1.86), 0.765, 0.11)]]);
+    return paint(CAD.black, [[CAD.white, numberMask(u, p.y, RACE_NUMBER, p.x.sign().mul(1.86), 0.765, 0.11)]]);
   },
 };
