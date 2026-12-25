@@ -320,10 +320,10 @@ const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 3, brake: 0.3 }; // full lock
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 /**
- * The teams of the AI cars, in grid order: the other teams first (the first `opponents` of them, as ever), then, for a
- * bigger field, a second car from every team in turn, the player's own team included (a teammate of the player). Up to
- * 10 AI cars this is what Race always built. (Both cars of a team are the same Team for now: a driver layer comes with
- * #152.)
+ * The teams of the AI cars: the other teams first (the first `opponents` of them, as ever), then, for a bigger field, a
+ * second car from every team in turn, the player's own team included (a teammate of the player). Up to 10 AI cars this
+ * is what Race always built, and the grid order too; Race lines a bigger field up in pace order (a team's second car
+ * behind its lead).
  */
 export function fieldTeams(teams, playerTeam, opponents, pick = 'first', seed = 1) {
   const others = teams.filter((t) => t.id !== playerTeam.id);
@@ -657,6 +657,7 @@ export class AIDriver {
       const op = o.physics, d = lapDelta(op.trackS, car.trackS, L);
       if (Math.abs(op.lateral - car.lateral) > STATE.width || Math.abs(d) > STATE.range) continue;
       if (d > 0) {
+        if (this.holdsForMate(o)) continue; // (a teammate on lap 1: not one to go for)
         // ahead: closing on it?
         // (a car held at the speed of the one ahead has no closing speed: count what it would drive, up to STATE.want faster)
         const closing = Math.min(this.vWant ?? v, v + STATE.want) - op.speed;
@@ -669,6 +670,15 @@ export class AIDriver {
       }
     }
     return out;
+  }
+
+  /**
+   * On the first lap a team's cars don't race each other (#152): behind its teammate a car follows it rather than go
+   * for a pass, unless the teammate is in trouble (crawling, under 60% of the line's speed where it is).
+   */
+  holdsForMate(o) {
+    const e = this.entry;
+    return o === e.mate && e.lap <= 1 && o.physics.speed > 0.6 * this.line.vAt(o.physics.trackS);
   }
 
   /** The AI as it drove before it had states: see `drive`. */
@@ -865,7 +875,7 @@ export class AIDriver {
         const owesUs = !!flags && flags.owesTo(o, this.entry);
         if (Math.abs(opLat - planned) < width || (d < 12 && !owesUs)) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
         // the nearest car we're catching is the one to pass
-        const needPass = (closing > st.pass * (ovo ? ovo.pass : 1) || (vt > opV + (ovo ? ovo.margin : 2) && d < (ovo ? ovo.commit : 20)) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry));
+        const needPass = (closing > st.pass * (ovo ? ovo.pass : 1) || (vt > opV + (ovo ? ovo.margin : 2) && d < (ovo ? ovo.commit : 20)) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry)) && !this.holdsForMate(o);
         if (needPass && d < blockerD) {
           blocker = op;
           blockerLat = opLat;
@@ -2023,6 +2033,16 @@ export class Race {
     this.entries = [];
     let k = 0;
     const seats = new Map([[playerTeam.id, 1]]); // the next free seat of each team (the player is in seat 0 of theirs)
+    const cars = rivals.map((team) => {
+      const seat = seats.get(team.id) ?? 0;
+      seats.set(team.id, seat + 1);
+      return { team, seat };
+    });
+    // the grid in pace order (teamPace): a team's second car lines up behind its lead, not behind every other team's
+    // lead (#152: at 22 the quickest teams' second cars started 11th and up and had half the field to pass on lap 1).
+    // Up to 10 AI cars, one per team, this is the order fieldTeams gives
+    const rank = (c) => teams.indexOf(c.team) + c.seat * SECOND_SEAT;
+    cars.sort((a, b) => rank(a) - rank(b));
     for (let slot = 0; slot < n; slot++) {
       if (slot === pSlot) {
         this.player = new Entry({ team: playerTeam, physics: playerPhysics, isPlayer: true });
@@ -2030,10 +2050,8 @@ export class Race {
         this.entries.push(this.player);
         continue;
       }
-      const team = rivals[k++];
+      const { team, seat } = cars[k++];
       const physics = new CarPhysics(path, path.gridPose(slot));
-      const seat = seats.get(team.id) ?? 0;
-      seats.set(team.id, seat + 1);
       const e = new Entry({ team, physics, seat });
       e.slot = slot;
       physics.wearScale = this.wearScale;
