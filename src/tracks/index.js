@@ -17,6 +17,7 @@ import monza from './monza.js';
 import baku from './baku.js';
 import singapore from './singapore.js';
 import cota from './cota.js';
+import mexico from './mexico.js';
 import interlagos from './interlagos.js';
 import lasvegas from './lasvegas.js';
 import yasmarina from './yasmarina.js';
@@ -40,6 +41,7 @@ import monzaLand from './land/monza.js';
 import bakuLand from './land/baku.js';
 import singaporeLand from './land/singapore.js';
 import cotaLand from './land/cota.js';
+import mexicoLand from './land/mexico.js';
 import interlagosLand from './land/interlagos.js';
 import lasvegasLand from './land/lasvegas.js';
 import yasmarinaLand from './land/yasmarina.js';
@@ -94,6 +96,7 @@ const FAR = {
   baku: () => import('./land/osm/baku-far.js'),
   cota: () => import('./land/osm/cota-far.js'),
   bahrain: () => import('./land/osm/bahrain-far.js'),
+  mexico: () => import('./land/osm/mexico-far.js'),
 };
 
 export const TRACKS = [
@@ -104,7 +107,7 @@ export const TRACKS = [
     [monza, monzaLand, () => import('./land/osm/monza.js')],
     [baku, bakuLand, () => import('./land/osm/baku.js')],
     [singapore, singaporeLand, () => import('./land/osm/singapore.js')],
-    [cota, cotaLand, () => import('./land/osm/cota.js')],
+    [cota, cotaLand, () => import('./land/osm/cota.js')], [mexico, mexicoLand, () => import('./land/osm/mexico.js')],
     [interlagos, interlagosLand, () => import('./land/osm/interlagos.js')], [lasvegas, lasvegasLand, () => import('./land/osm/lasvegas.js')], [yasmarina, yasmarinaLand, () => import('./land/osm/yasmarina.js')], [imola, imolaLand, () => import('./land/osm/imola.js')],
     [sepang, sepangLand, () => import('./land/osm/sepang.js')],
     [nurburgring, nurburgringLand, () => import('./land/osm/nurburgring.js')], [nordschleife, nordschleifeLand, () => import('./land/osm/nordschleife.js')],
