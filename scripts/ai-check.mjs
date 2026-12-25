@@ -111,6 +111,14 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   // a contact (a touch) while two or more cars are in the pit lane
   if (CONTACTS.touches > lastContacts) { { const inL = race.entries.filter((x) => x.physics.onPitLane); if (inL.some((a, i) => inL.slice(i + 1).some((b) => Math.hypot(a.physics.position.x - b.physics.position.x, a.physics.position.z - b.physics.position.z) < 6.5))) { pits.contacts += CONTACTS.touches - lastContacts; if (process.env.PITLOG) console.log(`  pit-lane contact at ${race.time.toFixed(1)} s: ${inL.map((x) => `${x.racer.code}${x.seat ? '*' : ''}(box ${x.pitStop.box?.k} ${x.pitStop.state} ${x.physics.speed.toFixed(1)} m/s s ${x.physics.pitS?.toFixed(0)})`).join(' ')}`); } } }
   lastContacts = CONTACTS.touches;
+  if (process.env.HARDLOG && CONTACTS.hard > (globalThis.__hard ?? 0)) { // each hard contact: who, where, doing what (#152)
+    const inv = race.entries.filter((x) => (CONTACTS.involving.get(x) ?? 0) > (x._inv ?? 0));
+    const rear = CONTACTS.rearHard > (globalThis.__rearHard ?? 0);
+    const desc = (x) => { const p = x.physics; return `${x.racer.code}${x.seat ? '*' : ''} lap ${x.lap} ${x.state ?? 'normal'} v ${p.speed.toFixed(0)}/${race.line.vAt(p.trackS).toFixed(0)} lat ${p.lateral.toFixed(1)}${race.flags.trouble(x) ? ' TROUBLE' : ''}${p.onPitLane ? ' PIT' : ''}${x.driver?.rec ? ' REC' : ''}${x.driver?.mistake ? ' MISTAKE' : ''}`; };
+    const crowd = inv.length ? race.entries.filter((x) => !inv.includes(x) && Math.hypot(x.physics.position.x - inv[0].physics.position.x, x.physics.position.z - inv[0].physics.position.z) < 15).length : 0;
+    console.log(`HARD t ${race.sinceGreen.toFixed(1)} s ${inv[0]?.physics.trackS.toFixed(0)} ${rear ? 'rear' : 'side'} crowd ${crowd}: ${inv.map(desc).join(' | ')}`);
+  }
+  if (process.env.HARDLOG) { globalThis.__hard = CONTACTS.hard; globalThis.__rearHard = CONTACTS.rearHard; for (const x of race.entries) x._inv = CONTACTS.involving.get(x) ?? 0; }
   for (const e of race.entries) {
     const s = stats.get(e);
     if (process.env.HITS === '2') { const h = (e.__h ??= []); if (frames % 15 === 0) { const ph = e.physics; const near = race.entries.filter((o) => o !== e).map((o) => [Math.hypot(o.physics.position.x - ph.position.x, o.physics.position.z - ph.position.z), o]).sort((a, b) => a[0] - b[0])[0]; h.push(`s ${ph.trackS.toFixed(0)} vwant ${((e.driver.vWant ?? 0) * 3.6).toFixed(0)} thr ${(ph.input?.throttle ?? ph.throttle ?? 0).toFixed?.(1)} brk ${(ph.input?.brake ?? ph.brake ?? 0).toFixed?.(1)} slide ${Math.max(...ph.wheels.map((w) => w.slide)).toFixed(1)} v ${(ph.speed * 3.6).toFixed(0)} plan ${(race.line.vAt(ph.trackS) * 3.6).toFixed(0)} lat ${ph.lateral.toFixed(1)} line ${race.line.latAt(ph.trackS).toFixed(1)} ${ph.surface} near ${near[0].toFixed(1)}m ${near[1].team.name} dl ${(near[1].physics.lateral - ph.lateral).toFixed(1)}`); if (h.length > 24) h.shift(); } }
