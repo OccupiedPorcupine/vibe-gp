@@ -52,7 +52,7 @@ import * as THREE from 'three/webgpu';
 import { attribute, float, mix, positionWorld, mx_noise_float, color, uv } from 'three/tsl';
 import { MOBILE } from './quality.js';
 import { nightU, glowU } from './night.js';
-import { Builder, Corridor, hex, densify, inPoly, polyArea, clipHalf, rng, nameSeed, segDist } from './cityscape.js';
+import { Builder, Corridor, hex, densify, inPoly, polyArea, clipHalf, rng, nameSeed, segDist, bbox } from './cityscape.js';
 import { OCC } from './terrainCore.js';
 
 const TILE = 350; // as the city's tiles
@@ -184,7 +184,10 @@ function planYachts(it, def, land, corridor, out) {
     piers.push({ pts: ring, level: lv });
   }
   out.pontoons.push(...piers);
-  const nearPier = (x, z, gap) => piers.some((p) => inPoly(p.pts, x, z) || p.pts.some((a, k) => segDist(x, z, a, p.pts[(k + 1) % p.pts.length]) < gap));
+  // (each pier's bounding box first: most samples are nowhere near most piers)
+  const pierBoxes = piers.map((p) => ({ pts: p.pts, bb: bbox(p.pts) }));
+  const nearPier = (x, z, gap) => pierBoxes.some(({ pts, bb }) => x > bb[0] - gap && x < bb[2] + gap && z > bb[1] - gap && z < bb[3] + gap
+    && (inPoly(pts, x, z) || pts.some((a, k) => segDist(x, z, a, pts[(k + 1) % pts.length]) < gap)));
   // placed hulls, on a 1.5 m grid
   const occ = new Set(), CELL = 1.5, key = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
   const edges = [];
