@@ -28,3 +28,17 @@ At a glance (per race, 96 races; the 11-car column is the same tracks and seeds 
 Per close pair the 22-car field touches about 1.1× as often as the 11-car one at every level; per race it has 4-6× the
 hard contacts, two thirds of them on lap 1 (`HARDLOG=1 node scripts/ai-check.mjs ...` prints each one: who, where, in what
 state), most involving a team's second car (half of them two second cars), which started in the back half of the grid whatever their pace.
+
+`tuned-{normal,hard,expert}.json`: the same runs after this branch's changes (416545c: second drivers half a ladder step
+slower, the 21-car style deck, the grid in pace order, teammates not racing on lap 1, no pass attempt with a car alongside
+on lap 1). `ai-baseline/` holds the 11-car runs of the same tree.
+
+| per race, 96 races | Normal 22 | Hard 22 | Expert 22 |
+|---|---|---|---|
+| touches per 100 close pair-s | 1.60 → 1.25 | 1.36 → 1.18 | 1.61 → 1.39 |
+| car-to-car touches | 33.1 → 25.6 | 24.8 → 21.2 | 30.9 → 25.5 |
+| of them in the first 15 s | 12.3 → 8.7 | 10.2 → 7.4 | 9.8 → 7.6 |
+| hard contacts | 6.81 → 5.24 | 4.85 → 4.19 | 7.76 → 6.50 |
+| real passes | 23.0 → 22.6 | 16.3 → 16.0 | 18.3 → 17.7 |
+| pit stops | 17.4 → 16.7 | 17.1 → 16.4 | 17.3 → 16.8 |
+| pit-lane car contacts (all races) | 59 → 131 | 79 → 112 | 85 → 159 |
