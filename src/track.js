@@ -22,6 +22,10 @@ import { nextFrame } from './loading.js';
 import { TerrainField, terrainGeometry, terrainGeometryFrom, buildTrees, plantTrees, buildStandIns, buildCity, TERRAIN_DROP, VERGE, SKIRT } from './terrain.js';
 import { placeTrees, terrainData } from './terrainCore.js';
 import { TerrainJobs } from './terrainJobs.js';
+import { racingLine } from './ai.js';
+import { planFurniture, POST_EVERY } from './furniturePlan.js';
+import { buildFurniture } from './furniture.js';
+import { MOBILE } from './quality.js';
 
 // Night look for scenery.illuminated circuits: towers every `spacing` m, the dark beyond
 // the floodlights only `floor` deep and reached over `falloff` m, stronger point lights,
@@ -35,6 +39,7 @@ const ILLUMINATED = {
 // over the lane's, and the painted markings (start line, grid slots, pit boxes, speed-limit
 // lines) over whichever of those they're painted on, following its camber (#126)
 const ROAD_TOP = 0.02, LANE_TOP = 0.025, PAINT_LIFT = 0.01;
+const MAST_CLEAR = 4; // m trackside furniture keeps from a floodlight mast (not just its 0.55 m: a board just behind one is hidden from the cars)
 const VERGE_UNDER = 0.03; // the main verges' grass sits this far under the road's own height, so it never shows through the asphalt it runs under (#146)
 
 /**
@@ -244,14 +249,18 @@ export class Track {
     this.floodHeads = [];
     // (scenery.illuminated: lit like Jeddah, denser towers, far more light spilling beyond
     // the walls, and LED strips along the wall tops)
+    const masts = [];
     if (this.def.night) {
       const lit = sc.illuminated ? ILLUMINATED : {};
-      this.floodHeads = buildFloodlights(P, this.field, this.stands, g, lit.spacing);
+      this.floodHeads = buildFloodlights(P, this.field, this.stands, g, lit.spacing, masts);
       this.floodMask = buildFloodMask(P, this.stands, lit);
       this.floodStrength = lit.strength;
       if (sc.illuminated) buildLedStrips(P, g, ILLUMINATED.led);
-      applyFloodMask(g);
     }
+    // braking boards, marshal posts and pit-lane signs (#187), clear of the stands, buildings
+    // and floodlight masts (the light profile: half the marshal posts, and no shadows)
+    this.furniture = this.buildFurniture(masts);
+    if (this.def.night) applyFloodMask(g);
 
     g.traverse((o) => {
       if (o.isMesh && o !== ground) o.receiveShadow = true;
@@ -261,6 +270,23 @@ export class Track {
     // updates (src/staticScene.js; the start lamps change material, not place)
     this.merged = mergeStatic(g);
     freezeStatic(g);
+  }
+
+  /**
+   * The trackside furniture (src/furniturePlan.js, src/furniture.js), placed from the AI's speed
+   * plan. Returns the plan (items and braking zones), for scripts and the free camera.
+   */
+  buildFurniture(masts = []) {
+    const P = this.path, stands = this.stands ?? [];
+    const onStand = (x, z, r) => stands.some((f) => {
+      const a = (x - f.ox) * f.ax + (z - f.oz) * f.az, d = (x - f.ox) * f.dx + (z - f.oz) * f.dz;
+      return Math.abs(a) < f.L / 2 + r + 1 && d > -r - 1 && d < f.depth + r + 1;
+    });
+    const blocked = (x, z, r) => onStand(x, z, r) || (this.city?.roofAt(x, z, r + 0.3) ?? null) !== null ||
+      masts.some((m) => Math.hypot(m.x - x, m.z - z) < r + MAST_CLEAR);
+    const plan = planFurniture(P, racingLine(P), { postEvery: MOBILE ? POST_EVERY * 2 : POST_EVERY, blocked });
+    buildFurniture(P, plan, this.group, { groundAt: (x, z) => this.field.sample(x, z).y, shadows: !MOBILE });
+    return plan;
   }
 
   /**
