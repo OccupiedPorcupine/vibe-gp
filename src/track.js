@@ -16,6 +16,7 @@ import { color, float, uv, mix, step, abs, fract, positionWorld, mx_noise_float,
 import { TrackPath, KERB_WIDTH, PIT, SAUSAGE, GRID_SLOTS, angleDiff } from './trackPath.js';
 import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips } from './night.js';
 import { buildCityscape, buildCityWalls, buildTunnels } from './cityscape.js';
+import { buildLandmarks } from './landmarks.js';
 import { LandMap, buildWater } from './land.js';
 import { nextFrame } from './loading.js';
 import { TerrainField, terrainGeometry, terrainGeometryFrom, buildTrees, plantTrees, buildStandIns, buildCity, TERRAIN_DROP, VERGE, SKIRT } from './terrain.js';
@@ -83,10 +84,11 @@ export class Track {
    */
   static async create(def, onProgress = () => {}) {
     onProgress(0, 'Loading map data');
-    // the circuit's surroundings and (street circuits) its city, fetched together
-    const [osm, city] = await Promise.all([def.loadLandOsm?.(), def.loadCity?.()]);
+    // the circuit's surroundings, (street circuits) its city and its landmarks, fetched together
+    const [osm, city, landmarks] = await Promise.all([def.loadLandOsm?.(), def.loadCity?.(), def.loadLandmarks?.()]);
     if (osm) def = { ...def, landOsm: osm.default };
     if (city) def = { ...def, city: city.default };
+    if (landmarks) def = { ...def, landmarks: landmarks.default };
     const t = new Track(def, { deferred: true });
     t.jobs = TerrainJobs.create(); // (null: everything on the main thread, as in the sync constructor)
     t.timings = []; // ms spent in each step (handy when a circuit loads slowly)
@@ -215,6 +217,8 @@ export class Track {
         : null;
     this.city = city;
     if (this.def.city) buildCityWalls(P, this.field, g, this.def);
+    // its landmarks (src/landmarks.js): before the trees, which keep off them
+    if (this.def.landmarks) this.landmarks = buildLandmarks(P, this.field, this.land, g, this.def, city);
     yield [0.78, 'Planting trees'];
     // (with workers: placed in one while the build goes on, planted at 'Finishing touches')
     const treeInfo = { length: P.length, bounds: P.bounds() };

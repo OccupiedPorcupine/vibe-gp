@@ -1,0 +1,592 @@
+// A circuit's landmarks (issue #188): the buildings and sights that make it recognisable, drawn
+// from a hand-written file per circuit, src/tracks/landmarks/<id>.js (def.landmarks), loaded with
+// the circuit like its city and land files (src/tracks/index.js, Track.create). The generated OSM
+// data stays as it is; this file says what to change in it and what to add.
+//
+// The file, in map metres (+x east, +y north, origin on the start line, as the land files) and
+// heights in the track's own metres (the start line's road is 0):
+//
+//   export default {
+//     hide: [{ at: [x, y], r: 20 }, { pts: [[x, y], ...] }],  // drop the generated buildings whose
+//                                    // centroid is in the circle / polygon (what an item replaces)
+//     tunnelHotel: false,            // no generic hotel block on the tunnel roof (an item builds it)
+//     items: [
+//       // reshape the generated building whose outline contains `at`: its outline (simplified,
+//       // kept off the road and the stands as any building), a new height above `base` ('road':
+//       // the road beside it; a number; on a rock: its top; else the ground) and a roof
+//       { name, kind: 'footprint', at: [x, y], h: 15, base: 'road', color: 0xe9dcc0,
+//         style: 'masonry' | 'glass' | 'frame',             // frame: bare concrete, still being built
+//         roof: { shape: 'mansard', h: 4, color }, parapet: 'crenel',
+//         terraces: { toward: [dx, dy], steps: 3, drop: 3.2 } },  // stepping down toward (dx, dy)
+//       // a tower (square, side w, or round, radius r), its body windowed, topped by a cap
+//       { name, kind: 'tower', at: [x, y] | [[x, y], ...], w: 8, h: 26, base, color,
+//         cap: 'dome' | 'pyramid' | 'crenel', capH: 6, capColor, on: 'footprint name' },
+//       // a dome on a drum (drum: [from, to] above base), with a small lantern
+//       { name, kind: 'dome', at, r: 7, drum: [14, 19], h: 27, base, color, capColor },
+//       // a hill the terrain doesn't have (a cliff ring and a flat top at `top`): the generated
+//       // buildings on it stand on its top
+//       { name, kind: 'rock', pts: [[x, y], ...], top: 48, color, topColor },
+//       // moored yachts (and the pontoons they lie at) in the water of `area`, stern-to along the
+//       // city's piers and quays (def.city), lengths from `quay` / `pier` (m)
+//       { name, kind: 'yachts', area: [[x, y], ...], quay: [30, 75], pier: [14, 40], seed: 1 },
+//       // a tower crane on a footprint's top (`on`), its jib toward map bearing `yaw` (degrees)
+//       { name, kind: 'crane', at, on: 'footprint name', h: 24, jib: 42, yaw: 90 },
+//     ],
+//   };
+//
+// Every item also carries `src` (where its shape and size come from) and, where a size is a
+// guess, `guess` (what is). Every part is kept clear of the road, run-off, barriers and the pit
+// lane (the corridor the buildings keep out of, src/cityscape.js): planLandmarks drops a part
+// that isn't and reports it; scripts/landmark-check.mjs fails on any.
+//
+// Drawing: windowed walls share the city's facade material and attribute layout, so mergeStatic
+// (src/staticScene.js) folds them into the city's own draw calls; everything else (domes, caps,
+// rock, yachts, pontoons) is one plain material with vertex colours (uv = roughness, metalness),
+// built per tile: one more draw call per 1 km tile. Night (#148): only real light sources glow:
+// windows (the facade's own rule, never a bare frame's) and lamps (the `lamp` material, a crane's
+// aviation light); stone, roofs, domes and hulls are lit, never emissive. Low (MOBILE): every
+// other yacht, each yacht's decks a single box, no merlons on parapets and caps.
+//
+// Map coordinates: +x east, +y north; world.x = x, world.z = -y.
+import * as THREE from 'three/webgpu';
+import { attribute, float, mix, positionWorld, mx_noise_float, color, uv } from 'three/tsl';
+import { MOBILE } from './quality.js';
+import { nightU, glowU } from './night.js';
+import { Builder, Corridor, hex, densify, inPoly, polyArea, clipHalf, rng, nameSeed, segDist, bbox } from './cityscape.js';
+import { OCC } from './terrainCore.js';
+
+const TILE = 350; // as the city's tiles
+const CLEAR = 1.0; // parts keep this far back from the walls (m), as the buildings do
+const w = ([x, y]) => [x, -y]; // map -> world (x, z)
+const ats = (at) => (Array.isArray(at?.[0]) ? at : [at]);
+
+// ---------------------------------------------------------------- planning (pure data)
+
+/** A circle as an outline (world xz). */
+const circle = (x, z, r, n = 12) => Array.from({ length: n }, (_, k) => [x + Math.cos((k / n) * Math.PI * 2) * r, z + Math.sin((k / n) * Math.PI * 2) * r]);
+
+/** Unit vector and length of a - b. */
+function dir(a, b) {
+  const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+  return [dx / l, dz / l, l];
+}
+
+/**
+ * Where every part of def.landmarks goes: { parts, yachts, pontoons, dropped }. parts: towers,
+ * domes, cranes and rocks as { it, kind, x, z, outline (world xz, for the clearance check), ... };
+ * yachts: { x, z (stern centre), fx, fz (towards the bow), L, B, level, outline }; pontoons:
+ * { pts, level }. dropped: [{ name, why }] parts left out (in the corridor, or nowhere to go).
+ * `land` (src/land.js) has the water; without it no yachts. Pure data, so scripts can check it.
+ */
+export function planLandmarks(P, def, land = null) {
+  const items = def.landmarks?.items ?? [];
+  const corridor = new Corridor(P, CLEAR);
+  const clear = (outline) => densify(outline, 1).every(([x, z]) => !corridor.probe(x, z));
+  const out = { parts: [], yachts: [], pontoons: [], dropped: [], corridor };
+  for (const it of items) {
+    if (it.kind === 'tower' || it.kind === 'dome') {
+      for (const at of ats(it.at)) {
+        const [x, z] = w(at);
+        // (its cornice or parapet reaches 0.5 m beyond the walls)
+        const r = (it.r ?? it.w / 2) + 0.6;
+        const outline = it.r ? circle(x, z, r, 16) : [[x - r, z - r], [x + r, z - r], [x + r, z + r], [x - r, z + r]];
+        if (clear(outline)) out.parts.push({ it, kind: it.kind, x, z, outline });
+        else out.dropped.push({ name: it.name, why: `in the corridor at [${at}]` });
+      }
+    } else if (it.kind === 'crane') {
+      const [x, z] = w(it.at);
+      const a = ((it.yaw ?? 0) * Math.PI) / 180, fx = Math.sin(a), fz = -Math.cos(a); // map bearing -> world
+      const jib = it.jib ?? 40, back = jib * 0.3;
+      const outline = [[x - fx * back - fz * 2, z - fz * back + fx * 2], [x + fx * jib - fz * 2, z + fz * jib + fx * 2], [x + fx * jib + fz * 2, z + fz * jib - fx * 2], [x - fx * back + fz * 2, z - fz * back - fx * 2]];
+      if (clear(outline)) out.parts.push({ it, kind: 'crane', x, z, fx, fz, outline });
+      else out.dropped.push({ name: it.name, why: 'its jib reaches over the corridor' });
+    } else if (it.kind === 'rock') {
+      const rock = planRock(it, corridor);
+      if (rock) out.parts.push(rock);
+      else out.dropped.push({ name: it.name, why: 'its cliff reaches into the corridor' });
+    } else if (it.kind === 'yachts' && land) {
+      const n0 = out.yachts.length;
+      planYachts(it, def, land, corridor, out);
+      if (out.yachts.length === n0) out.dropped.push({ name: it.name, why: 'no berth found' });
+    }
+  }
+  return out;
+}
+
+/**
+ * A rock: the top ring is the outline as given; the foot of the cliff spreads out (a batter
+ * of ~20% of its height) where the corridor leaves room, and stands straight where it doesn't.
+ */
+function planRock(it, corridor) {
+  let top = it.pts.map(w);
+  if (polyArea(top) < 0) top = top.reverse();
+  const n = top.length, batter = it.batter ?? 10;
+  const foot = top.map((a, k) => {
+    const p = top[(k + n - 1) % n], q = top[(k + 1) % n];
+    const [ax, az] = dir(p, a), [bx, bz] = dir(a, q);
+    // outward normal of a CCW (x, z) outline: (dz, -dx)
+    let nx = az + bz, nz = -(ax + bx);
+    const l = Math.hypot(nx, nz) || 1;
+    nx /= l; nz /= l;
+    for (const d of [batter, batter / 2, 0]) {
+      const f = [a[0] + nx * d, a[1] + nz * d];
+      if (!corridor.probe(f[0], f[1])) return f;
+    }
+    return null;
+  });
+  if (foot.some((f) => !f) || densify(top, 1).some(([x, z]) => corridor.probe(x, z))) return null;
+  // (a foot point pulled in may still leave its edge crossing the corridor)
+  if (densify(foot, 1).some(([x, z]) => corridor.probe(x, z))) return null;
+  return { it, kind: 'rock', top, foot, outline: foot };
+}
+
+/**
+ * Berths: along every pier outline edge and quay (coast) segment in the area, yachts moored
+ * stern-to, side by side, wherever the whole hull lies on open water, clear of the corridor,
+ * the piers and the other yachts.
+ */
+function planYachts(it, def, land, corridor, out) {
+  const area = it.area.map(w);
+  const rand = rng(it.seed ?? 1);
+  const inArea = ([x, z]) => inPoly(area, x, z);
+  const lines = (list) => (list ?? []).map((f) => {
+    const pts = [];
+    for (let k = 0; k + 1 < f.length; k += 2) pts.push([f[k], -f[k + 1]]);
+    return pts;
+  });
+  // pontoons: the city's piers in the area (outlines, or lines given a 3 m deck), mostly over water
+  const piers = [];
+  for (const pts of lines(def.city?.piers)) {
+    let ring = pts;
+    const closed = pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5;
+    if (closed) ring = pts.slice(0, -1);
+    else {
+      const [dx, dz] = dir(pts[0], pts[pts.length - 1]);
+      ring = [...pts.map(([x, z]) => [x - dz * 1.5, z + dx * 1.5]), ...pts.reverse().map(([x, z]) => [x + dz * 1.5, z - dx * 1.5])];
+    }
+    if (polyArea(ring) < 0) ring.reverse();
+    if (!densify(ring, 2).some(inArea)) continue;
+    // cut back off the corridor where it reaches the quay by the track, as a building is
+    for (let it2 = 0; it2 < 8 && ring.length >= 3; it2++) {
+      let worst = null;
+      for (const [x, z] of densify(ring, 1)) {
+        const pr = corridor.probe(x, z);
+        if (pr && (!worst || pr.pen > worst.pen)) worst = pr;
+      }
+      if (!worst) break;
+      ring = clipHalf(ring, worst.ox, worst.oz, worst.nx, worst.nz, worst.lim + 0.15);
+    }
+    if (ring.length < 3 || polyArea(ring) < 6) continue;
+    const samples = densify(ring, 2);
+    const wet = samples.filter(([x, z]) => land.waterAt(x, z)?.w > 0.5).length;
+    if (wet < samples.length * 0.5 || samples.some(([x, z]) => corridor.probe(x, z))) continue;
+    const lv = samples.map(([x, z]) => land.waterAt(x, z)).find(Boolean)?.level ?? 0;
+    piers.push({ pts: ring, level: lv });
+  }
+  out.pontoons.push(...piers);
+  // (each pier's bounding box first: most samples are nowhere near most piers)
+  const pierBoxes = piers.map((p) => ({ pts: p.pts, bb: bbox(p.pts) }));
+  const nearPier = (x, z, gap) => pierBoxes.some(({ pts, bb }) => x > bb[0] - gap && x < bb[2] + gap && z > bb[1] - gap && z < bb[3] + gap
+    && (inPoly(pts, x, z) || pts.some((a, k) => segDist(x, z, a, pts[(k + 1) % pts.length]) < gap)));
+  // placed hulls, on a 1.5 m grid
+  const occ = new Set(), CELL = 1.5, key = (x, z) => `${Math.floor(x / CELL)},${Math.floor(z / CELL)}`;
+  const edges = [];
+  for (const p of piers) {
+    for (let k = 0; k < p.pts.length; k++) edges.push({ a: p.pts[k], b: p.pts[(k + 1) % p.pts.length], len: it.pier ?? [14, 40] });
+  }
+  for (const pts of lines(def.city?.coast)) {
+    for (let k = 0; k + 1 < pts.length; k++) if (inArea(pts[k]) && inArea(pts[k + 1])) edges.push({ a: pts[k], b: pts[k + 1], len: it.quay ?? [28, 70] });
+  }
+  for (const e of edges) {
+    const [tx, tz, len] = dir(e.a, e.b);
+    if (len < 10) continue;
+    for (const side of [1, -1]) {
+      const nx = -tz * side, nz = tx * side; // across, one side then the other
+      // open water off this side?
+      const mx = (e.a[0] + e.b[0]) / 2 + nx * 10, mz = (e.a[1] + e.b[1]) / 2 + nz * 10;
+      if (!(land.waterAt(mx, mz)?.w > 0.5) || nearPier(mx, mz, 1)) continue;
+      let t = 2 + rand() * 3;
+      while (t < len - 3) {
+        const L = e.len[0] + (e.len[1] - e.len[0]) * rand() ** 1.6;
+        const B = 3.2 + 0.17 * L;
+        const s = t + B / 2;
+        if (s + B / 2 > len - 1) break;
+        // the stern 1.2 m off the edge, or further out where the quay reaches past the mapped coast
+        let off = 1.2;
+        const sx = e.a[0] + tx * s, sz = e.a[1] + tz * s;
+        while (off < 10 && ![-0.5, 0.5].every((u) => land.waterAt(sx + nx * off + tx * u * B, sz + nz * off + tz * u * B)?.w > 0.5)) off += 1;
+        const x = sx + nx * off, z = sz + nz * off;
+        const outline = [[x - tx * B / 2, z - tz * B / 2], [x + tx * B / 2, z + tz * B / 2], [x + tx * B / 2 + nx * L, z + tz * B / 2 + nz * L], [x - tx * B / 2 + nx * L, z - tz * B / 2 + nz * L]];
+        const hull = densify(outline, 1);
+        for (let v = 2; v < L; v += 2) hull.push([x + nx * v, z + nz * v]);
+        // (the stern lies 1.2 m off its own pier)
+        const ok = hull.every(([hx, hz]) => land.waterAt(hx, hz)?.w > 0.5 && !corridor.probe(hx, hz) && !occ.has(key(hx, hz))
+          && ((hx - x) * nx + (hz - z) * nz < 0.5 || !nearPier(hx, hz, 0.8)));
+        if (!ok) {
+          t += 2.5;
+          continue;
+        }
+        // its cells (every cell the hull covers, so the next one can't overlap it)
+        for (let v = 0; v <= L; v += 0.75) for (let u = -B / 2; u <= B / 2; u += 0.75) occ.add(key(x + nx * v + tx * u, z + nz * v + tz * u));
+        out.yachts.push({ x, z, fx: nx, fz: nz, L, B, level: land.waterAt(x + nx * L / 2, z + nz * L / 2).level, outline, seed: rand() });
+        t += B + 1.2 + rand() * 2.5;
+      }
+    }
+  }
+}
+
+// ---------------------------------------------------------------- materials
+
+/** Stone, domes, caps, hulls, pontoons: vertex colours, uv = (roughness, metalness), a little grain. */
+function plainMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial();
+  const grain = mx_noise_float(positionWorld.mul(0.35)).mul(0.07).add(mx_noise_float(positionWorld.mul(2.3)).mul(0.03));
+  m.colorNode = attribute('color', 'vec3').mul(float(1).add(grain));
+  m.roughnessNode = uv().x;
+  m.metalnessNode = uv().y;
+  return m;
+}
+
+/** Real lamps (#148): dark by day, glowing at night. */
+function lampMaterial(hexCol) {
+  const m = new THREE.MeshBasicNodeMaterial();
+  m.colorNode = mix(color(hexCol).mul(0.25), color(hexCol).mul(float(2.2).add(glowU.mul(1.2))), nightU);
+  m.userData.noFlood = m.userData.noTunnelShade = true;
+  return m;
+}
+
+// ---------------------------------------------------------------- geometry helpers
+
+/** Plain-part writer: each vertex coloured, uv = (roughness, metalness). */
+class Plain {
+  constructor(B) {
+    this.B = B;
+  }
+
+  quad(ps, n, col, rm = [0.75, 0]) {
+    this.B.quad(ps.map((p) => [p, rm]), n, col);
+  }
+
+  tri(a, b, c, n, col, rm = [0.75, 0]) {
+    const B = this.B, i = B.v(a, n, rm, col), j = B.v(b, n, rm, col), k = B.v(c, n, rm, col);
+    B.tri(i, j, k, n);
+  }
+
+  /** Box centred on (x, z), standing on y, `len` along (tx, tz), `dep` across. */
+  box(x, y, z, tx, tz, len, h, dep, col, rm) {
+    const nx = -tz, nz = tx;
+    const c = (a, b, yy) => [x + tx * a + nx * b, yy, z + tz * a + nz * b];
+    const L = len / 2, D = dep / 2;
+    this.quad([c(-L, D, y), c(L, D, y), c(L, D, y + h), c(-L, D, y + h)], [nx, 0, nz], col, rm);
+    this.quad([c(L, -D, y), c(-L, -D, y), c(-L, -D, y + h), c(L, -D, y + h)], [-nx, 0, -nz], col, rm);
+    this.quad([c(L, D, y), c(L, -D, y), c(L, -D, y + h), c(L, D, y + h)], [tx, 0, tz], col, rm);
+    this.quad([c(-L, -D, y), c(-L, D, y), c(-L, D, y + h), c(-L, -D, y + h)], [-tx, 0, -tz], col, rm);
+    this.quad([c(-L, -D, y + h), c(L, -D, y + h), c(L, D, y + h), c(-L, D, y + h)], [0, 1, 0], col, rm);
+  }
+
+  /** Solid of revolution about (x, z): profile [[radius, y], ...] bottom to top, S sides from angle `phase`. */
+  lathe(x, z, profile, S, col, rm, phase = 0) {
+    for (let k = 0; k + 1 < profile.length; k++) {
+      const [r0, y0] = profile[k], [r1, y1] = profile[k + 1];
+      const slope = Math.atan2(r0 - r1, y1 - y0); // outward tilt of the normal
+      for (let s = 0; s < S; s++) {
+        const a0 = phase + (s / S) * Math.PI * 2, a1 = phase + ((s + 1) / S) * Math.PI * 2, am = (a0 + a1) / 2;
+        const p = (a, r, y) => [x + Math.cos(a) * r, y, z + Math.sin(a) * r];
+        const n = [Math.cos(am) * Math.cos(slope), Math.sin(slope), Math.sin(am) * Math.cos(slope)];
+        if (r1 < 0.01) this.tri(p(a0, r0, y0), p(a1, r0, y0), p(am, 0, y1), n, col, rm);
+        else this.quad([p(a0, r0, y0), p(a1, r0, y0), p(a1, r1, y1), p(a0, r1, y1)], n, col, rm);
+      }
+    }
+  }
+}
+
+/** Windowed walls (the city's facade layout): a prism over `ring` (world xz, CCW) from y0 to y1. */
+function facadePrism(B, ring, y0, y1, col, seed, bay = 3) {
+  const fac = [0, seed, y1 - y0];
+  let u = 0;
+  for (let k = 0; k < ring.length; k++) {
+    const a = ring[k], c = ring[(k + 1) % ring.length];
+    const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (len < 0.05) continue;
+    const nb = len < 1.6 ? 0 : Math.max(1, Math.round(len / bay));
+    const n = [(c[1] - a[1]) / len, 0, -(c[0] - a[0]) / len];
+    const u0 = nb ? u : u + 0.5, u1 = nb ? u + nb : u + 0.5;
+    B.quad([[[a[0], y0, a[1]], [u0, 0]], [[c[0], y0, c[1]], [u1, 0]], [[c[0], y1, c[1]], [u1, y1 - y0]], [[a[0], y1, a[1]], [u0, y1 - y0]]], n, col, fac);
+    u += nb;
+  }
+}
+
+/** A flat polygon (world xz ring, CCW) at y, facing up (or down). */
+function cap(pl, ring, y, col, rm, down = false) {
+  const tris = THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), []);
+  const n = [0, down ? -1 : 1, 0];
+  for (const [a, b, c] of tris) pl.tri([ring[a][0], y, ring[a][1]], [ring[b][0], y, ring[b][1]], [ring[c][0], y, ring[c][1]], n, col, rm);
+}
+
+/** Merlons along a ring (world xz) at y: 1.1 m blocks every 2.4 m on its outer edge. */
+function merlons(pl, ring, y, col) {
+  for (let k = 0; k < ring.length; k++) {
+    const a = ring[k], c = ring[(k + 1) % ring.length];
+    const [tx, tz, len] = dir(a, c);
+    const nx = tz, nz = -tx; // outward
+    for (let d = 1.2; d + 0.6 < len; d += 2.4) pl.box(a[0] + tx * d - nx * 0.35, y, a[1] + tz * d - nz * 0.35, tx, tz, 1.2, 1.1, 0.7, col);
+  }
+}
+
+// ---------------------------------------------------------------- the builders
+
+/**
+ * A tower: windowed body from the ground to h above its base, then its cap. A square tower's
+ * caps are four-sided (a pavilion dome, a pyramid), a round one's round.
+ */
+function buildTower(F, pl, p, y0, base, low) {
+  const it = p.it, col = hex(it.color ?? 0xe9dcc0), capCol = hex(it.capColor ?? 0x5f9b84);
+  const top = base + it.h, R = it.r ?? it.w / 2, capH = it.capH ?? R * 1.2;
+  // counter-clockwise in (x, z) maths terms, as the facade wants
+  const square = (r) => [[p.x - r, p.z - r], [p.x + r, p.z - r], [p.x + r, p.z + r], [p.x - r, p.z + r]];
+  facadePrism(F, it.r ? circle(p.x, p.z, R, 16) : square(R), y0, top, col, nameSeed(it.name), 2.6);
+  const lathe = (profile, colr, rm) => (it.r ? pl.lathe(p.x, p.z, profile, 16, colr, rm)
+    : pl.lathe(p.x, p.z, profile.map(([r, y]) => [r * Math.SQRT2, y]), 4, colr, rm, Math.PI / 4));
+  if (it.cap === 'crenel') {
+    // a corbelled parapet a little proud of the walls, with merlons
+    lathe([[R, top], [R + 0.5, top + 0.6], [R + 0.5, top + 1.2], [0, top + 1.2]], col, [0.85, 0]);
+    if (!low) merlons(pl, it.r ? circle(p.x, p.z, R + 0.5, 16) : square(R + 0.5), top + 1.2, col);
+  } else if (it.cap === 'pyramid') {
+    lathe([[R + 0.3, top], [0, top + capH]], capCol, [0.6, 0.2]);
+  } else {
+    // a dome: a cornice, the cupola and a finial
+    lathe([[R + 0.4, top], [R + 0.4, top + 0.5], [R * 0.95, top + 0.5]], col, [0.85, 0]);
+    const prof = [];
+    for (let k = 0; k <= 6; k++) {
+      const a = (k / 6) * (Math.PI / 2);
+      prof.push([k === 6 ? 0 : R * 0.95 * Math.cos(a), top + 0.5 + capH * Math.sin(a)]);
+    }
+    lathe(prof, capCol, [0.45, 0.35]);
+    pl.lathe(p.x, p.z, [[0.35, top + 0.4 + capH], [0.12, top + 0.5 + capH + 2.2], [0, top + 0.5 + capH + 2.4]], 6, capCol, [0.4, 0.5]);
+  }
+}
+
+/** A dome on a drum, a lantern on top. */
+function buildDome(F, pl, p, base) {
+  const it = p.it, col = hex(it.color ?? 0xe9dcc0), capCol = hex(it.capColor ?? 0x5f9b84);
+  const [d0, d1] = it.drum ?? [it.h * 0.55, it.h * 0.7];
+  const R = it.r, y0 = base + d0, y1 = base + d1, top = base + it.h;
+  facadePrism(F, circle(p.x, p.z, R, 16), y0, y1, col, nameSeed(it.name), 2.4);
+  pl.lathe(p.x, p.z, [[R + 0.5, y1], [R + 0.5, y1 + 0.6], [R * 0.96, y1 + 0.6]], 16, col, [0.85, 0]);
+  const prof = [];
+  const hd = top - y1 - 0.6 - 2.5; // the dome, then a 2.5 m lantern
+  for (let k = 0; k <= 7; k++) {
+    const a = (k / 7) * (Math.PI / 2);
+    prof.push([Math.max(R * 0.18, R * 0.96 * Math.cos(a)), y1 + 0.6 + hd * Math.sin(a)]);
+  }
+  pl.lathe(p.x, p.z, prof, 16, capCol, [0.45, 0.35]);
+  const lr = R * 0.18, ly = y1 + 0.6 + hd;
+  pl.lathe(p.x, p.z, [[lr, ly], [lr, ly + 1.6], [lr * 1.3, ly + 1.8], [0, ly + 2.5]], 8, capCol, [0.45, 0.35]);
+  // (the drum's top, under the dome, never shows)
+}
+
+/**
+ * A rock: the cliff from its spread foot below the ground to the top ring, in columns every
+ * ~12 m and rows whose inner corners are pushed in and out a little (no flat walls), each corner
+ * coloured bare limestone, a darker stratum or (low down) pine scrub, blended across the faces;
+ * and its flat top.
+ */
+function buildRock(pl, p, field) {
+  const it = p.it, stone = hex(it.color ?? 0xa89a7f), topCol = hex(it.topColor ?? 0x8f8c78);
+  const pine = hex(0x46552f), dark = stone.map((v) => v * 0.62), pale = stone.map((v) => Math.min(1, v * 1.12));
+  const Y = it.top, ROWS = 5, seed = Math.floor(nameSeed(it.name) * 1e6);
+  // columns: the top and foot rings, both cut at every ~12 m of the top edge
+  const cols = [];
+  for (let k = 0; k < p.top.length; k++) {
+    const a = p.top[k], b = p.top[(k + 1) % p.top.length], fa = p.foot[k], fb = p.foot[(k + 1) % p.top.length];
+    const m = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 12));
+    for (let j = 0; j < m; j++) {
+      const t = j / m, f = [fa[0] + (fb[0] - fa[0]) * t, fa[1] + (fb[1] - fa[1]) * t];
+      cols.push({ top: [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t], foot: f, fy: field.sample(f[0], f[1]).y - 3 });
+    }
+  }
+  const n = cols.length;
+  const rnd = (k, r, salt) => rng(seed + k * 7919 + r * 104729 + salt * 15485863)();
+  const at = (k, r) => {
+    const c = cols[k % n], t = r / ROWS;
+    const x = c.foot[0] + (c.top[0] - c.foot[0]) * t, z = c.foot[1] + (c.top[1] - c.foot[1]) * t;
+    if (r === 0 || r === ROWS) return [x, c.fy + (Y - c.fy) * t, z];
+    // in or out along the column's own run (foot to top), by up to ~3 m
+    const dx = c.foot[0] - c.top[0], dz = c.foot[1] - c.top[1], l = Math.hypot(dx, dz) || 1;
+    const push = Math.min((rnd(k % n, r, 1) - 0.4) * 5, l * t * 0.9); // (never out past the foot's line)
+    const nx = l > 0.5 ? dx / l : 0, nz = l > 0.5 ? dz / l : 0;
+    return [x + nx * push, c.fy + (Y - c.fy) * t + (rnd(k % n, r, 2) - 0.5) * 3, z + nz * push];
+  };
+  const colAt = (k, r) => {
+    if (r === ROWS) return pale;
+    const h = rnd(k, r, 3), g = rnd(k, r, 4);
+    const base = h < 0.3 ? dark : h > 0.8 ? pale : stone.map((v) => v * (0.88 + h * 0.15));
+    const green = r <= 1 ? (g < 0.75 ? 0.8 : 0.2) : r === 2 && g < 0.45 ? 0.6 : r === 3 && g < 0.15 ? 0.5 : 0;
+    return base.map((v, c) => v + (pine[c] - v) * green);
+  };
+  const B = pl.B, rm = [0.95, 0];
+  for (let k = 0; k < n; k++) {
+    for (let r = 0; r < ROWS; r++) {
+      const q = [at(k, r), at(k + 1, r), at(k + 1, r + 1), at(k, r + 1)];
+      // the face's normal, turned outward (toward the foot)
+      const ux = q[1][0] - q[0][0], uy = q[1][1] - q[0][1], uz = q[1][2] - q[0][2];
+      const vx = q[3][0] - q[0][0], vy = q[3][1] - q[0][1], vz = q[3][2] - q[0][2];
+      let nrm = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+      const c = cols[k], ox = c.foot[0] - c.top[0], oz = c.foot[1] - c.top[1];
+      const tx = cols[(k + 1) % n].top[0] - c.top[0], tz = cols[(k + 1) % n].top[1] - c.top[1];
+      const out = Math.hypot(ox, oz) > 0.5 ? [ox, oz] : [tz, -tx]; // (CCW outline: outward is (dz, -dx))
+      if (nrm[0] * out[0] + nrm[2] * out[1] < 0) nrm = nrm.map((v) => -v);
+      const l = Math.hypot(...nrm) || 1;
+      nrm = nrm.map((v) => v / l);
+      const v = [[k, r], [k + 1, r], [k + 1, r + 1], [k, r + 1]].map(([kk, rr], i) => B.v(q[i], nrm, rm, colAt(kk % n, rr)));
+      B.tri(v[0], v[1], v[2], nrm);
+      B.tri(v[0], v[2], v[3], nrm);
+    }
+  }
+  cap(pl, p.top, Y, topCol, [0.9, 0]);
+}
+
+/** A moored yacht: hull, deck, decks of glazing under white slabs (Low: one box a deck), a mast. */
+function buildYacht(pl, y, low) {
+  const { x, z, fx, fz, L, B } = y;
+  const rand = rng(Math.floor(y.seed * 1e6) + 1);
+  const rx = fz, rz = -fx; // to starboard (with the bow ahead)
+  const P = (v, u, h) => [x + fx * v + rx * u, y.level + h, z + fz * v + rz * u];
+  const dark = rand() < 0.14;
+  const hullCol = dark ? hex([0x1d2a3e, 0x3a4048, 0x0f1418][Math.floor(rand() * 3)]) : hex(0xf1f1ee);
+  const deckCol = rand() < 0.5 ? hex(0xb58a5a) : hex(0xd9d7d0);
+  const white = hex(0xf4f4f1), glass = hex(0x1c2530);
+  const free = 1.0 + 0.035 * L, under = -0.6;
+  // hull sections from the stern (v = 0) to the bow: [v, half-width, deck height]
+  const sec = [[0, 0.47, free], [0.5, 0.5, free], [0.78, 0.4, free + 0.15], [0.93, 0.17, free + 0.35], [1, 0.02, free + 0.45]].map(([t, hw, h]) => [t * L, hw * B, h]);
+  for (let k = 0; k + 1 < sec.length; k++) {
+    const [v0, w0, h0] = sec[k], [v1, w1, h1] = sec[k + 1];
+    for (const sd of [1, -1]) {
+      const n = [rx * sd, 0, rz * sd];
+      pl.quad([P(v0, w0 * sd, under), P(v1, w1 * sd * 0.92, under), P(v1, w1 * sd, h1), P(v0, w0 * sd, h0)], n, hullCol, [0.3, 0]);
+    }
+    pl.quad([P(v0, -w0, h0), P(v1, -w1, h1), P(v1, w1, h1), P(v0, w0, h0)], [0, 1, 0], deckCol, [0.7, 0]);
+  }
+  pl.quad([P(0, -sec[0][1], under), P(0, sec[0][1], under), P(0, sec[0][1], free), P(0, -sec[0][1], free)], [-fx, 0, -fz], hullCol, [0.3, 0]);
+  // superstructure: decks set back and narrowing
+  const decks = L < 22 ? 1 : L < 38 ? 2 : L < 56 ? 3 : 4;
+  for (let d = 0; d < decks; d++) {
+    const len = L * (0.5 - 0.075 * d), dw = B * (0.8 - 0.08 * d), v0 = L * (0.16 + 0.05 * d), y0 = free + d * 2.7;
+    const cv = v0 + len / 2;
+    const [cx, , cz] = P(cv, 0, 0);
+    if (low) {
+      pl.box(cx, y.level + y0, cz, fx, fz, len, 2.5, dw, white, [0.4, 0]);
+      continue;
+    }
+    pl.box(cx, y.level + y0, cz, fx, fz, len - 0.8, 2.1, dw - 0.6, glass, [0.12, 0.4]);
+    pl.box(cx - fx * 0.3, y.level + y0 + 2.1, cz - fz * 0.3, fx, fz, len + 0.6, 0.45, dw, white, [0.4, 0]);
+  }
+  if (L > 30) {
+    const [mx, , mz] = P(L * (0.36 + 0.05 * decks), 0, 0);
+    pl.box(mx, y.level + free + decks * 2.7, mz, fx, fz, 0.8, 3.5, 0.8, white, [0.4, 0]);
+  }
+}
+
+/** A pontoon deck over the water, its sides down into it. */
+function buildPontoon(pl, p) {
+  const col = hex(0xb9b4a8), y = p.level + 0.55, yb = p.level - 0.6;
+  for (let k = 0; k < p.pts.length; k++) {
+    const a = p.pts[k], b = p.pts[(k + 1) % p.pts.length];
+    const [tx, tz] = dir(a, b);
+    pl.quad([[a[0], yb, a[1]], [b[0], yb, b[1]], [b[0], y, b[1]], [a[0], y, a[1]]], [tz, 0, -tx], col, [0.9, 0]);
+  }
+  cap(pl, p.pts, y, col, [0.9, 0]);
+}
+
+/** A tower crane on a roof: lattice mast (a slim box), slewing jib and counter-jib, cab, and its aviation lamp. */
+function buildCrane(pl, lamps, p, base) {
+  const it = p.it, yel = hex(0xe0b020), grey = hex(0x8a8d90);
+  const H = it.h ?? 24, jib = it.jib ?? 40, back = jib * 0.3, top = base + H;
+  pl.box(p.x, base, p.z, p.fx, p.fz, 1.8, H, 1.8, yel, [0.6, 0.3]);
+  pl.box(p.x + (p.fx * (jib - back)) / 2, top, p.z + (p.fz * (jib - back)) / 2, p.fx, p.fz, jib + back, 1.4, 1.4, yel, [0.6, 0.3]);
+  pl.box(p.x - p.fx * (back - 2.5), top - 1.2, p.z - p.fz * (back - 2.5), p.fx, p.fz, 5, 1.6, 2.4, grey, [0.8, 0]); // counterweight
+  pl.box(p.x, top + 1.4, p.z, p.fx, p.fz, 1.2, 5, 1.2, yel, [0.6, 0.3]); // the peak
+  pl.box(p.x + p.fx * 1.6, top - 2.4, p.z + p.fz * 1.6, p.fx, p.fz, 2, 2.2, 2, grey, [0.5, 0.2]); // cab
+  // the red aviation lamp on the peak: a real light (#148)
+  new Plain(lamps).box(p.x, top + 6.4, p.z, p.fx, p.fz, 0.7, 0.7, 0.7, [1, 0, 0]);
+}
+
+/**
+ * Build def.landmarks into `group`: the parts planLandmarks places, and the parapets of the
+ * landmark footprints buildCityscape built (city.landmarks). `city` is buildCityscape's result
+ * (its facade material is shared). Returns the plan (for the perf overlay and checks) or null.
+ */
+export function buildLandmarks(P, field, land, group, def, city) {
+  if (!def.landmarks?.items?.length) return null;
+  const plan = planLandmarks(P, def, land);
+  for (const d of plan.dropped) console.warn(`landmarks ${def.id}: ${d.name} left out (${d.why})`);
+  const facade = new Map(), plain = new Map(), lamps = new Builder();
+  const tile = (map, x, z) => {
+    const k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
+    if (!map.has(k)) map.set(k, new Builder());
+    return map.get(k);
+  };
+  const marks = city?.landmarks ?? [];
+  const markTop = (name) => Math.max(...marks.filter((m) => m.it.name === name).map((m) => m.roofTop));
+  const rocks = plan.parts.filter((p) => p.kind === 'rock');
+  const baseAt = (it, x, z) => {
+    if (it.on) return markTop(it.on);
+    if (typeof it.base === 'number') return it.base;
+    if (it.base === 'road') return P.py[P.query(x, z).i];
+    if (it.base === 'rock') {
+      const r = rocks.find((r) => inPoly(r.top, x, z));
+      if (r) return r.it.top;
+    }
+    return field.sample(x, z).y;
+  };
+  // the rocks first: trees keep off them (the city's occupancy cells, before the trees are placed)
+  for (const p of rocks) {
+    buildRock(new Plain(tile(plain, p.top[0][0], p.top[0][1])), p, field);
+    const xs = p.foot.map((q) => q[0]), zs = p.foot.map((q) => q[1]);
+    for (let gx = Math.floor(Math.min(...xs) / OCC); gx <= Math.floor(Math.max(...xs) / OCC); gx++) {
+      for (let gz = Math.floor(Math.min(...zs) / OCC); gz <= Math.floor(Math.max(...zs) / OCC); gz++) {
+        if (inPoly(p.foot, (gx + 0.5) * OCC, (gz + 0.5) * OCC)) city?.occCells?.add(gx * 100003 + gz);
+      }
+    }
+  }
+  for (const p of plan.parts) {
+    const pl = new Plain(tile(plain, p.x ?? 0, p.z ?? 0));
+    if (p.kind === 'tower') {
+      const base = baseAt(p.it, p.x, p.z);
+      buildTower(tile(facade, p.x, p.z), pl, p, Math.min(base, field.sample(p.x, p.z).y) - 1, base, MOBILE);
+    } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
+    else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
+  }
+  // parapets on the landmark footprints
+  for (const m of marks) {
+    if (m.it.parapet !== 'crenel') continue;
+    const pl = new Plain(tile(plain, m.pts[0][0], m.pts[0][1]));
+    const col = hex(m.it.color ?? 0xe9dcc0);
+    for (let k = 0; k < m.pts.length; k++) {
+      const a = m.pts[k], c = m.pts[(k + 1) % m.pts.length];
+      const [tx, tz, len] = dir(a, c);
+      // a parapet wall round the roof's edge, merlons on it
+      pl.box((a[0] + c[0]) / 2 - tz * 0.3, m.top, (a[1] + c[1]) / 2 + tx * 0.3, tx, tz, len, 1.0, 0.6, col, [0.85, 0]);
+    }
+    if (!MOBILE) merlons(pl, m.pts, m.top + 1.0, col);
+  }
+  plan.yachts.forEach((y, k) => {
+    if (MOBILE && k % 2) return;
+    buildYacht(new Plain(tile(plain, y.x, y.z)), y, MOBILE);
+  });
+  for (const p of plan.pontoons) buildPontoon(new Plain(tile(plain, p.pts[0][0], p.pts[0][1])), p);
+
+  const plainMat = plainMaterial();
+  const add = (B, mat, cast = true) => {
+    if (!B.count) return;
+    const mesh = new THREE.Mesh(B.geometry(), mat);
+    mesh.castShadow = cast;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  };
+  for (const B of facade.values()) add(B, city.material);
+  for (const B of plain.values()) add(B, plainMat);
+  add(lamps, lampMaterial(0xff2a18), false);
+  if (import.meta.env?.DEV) console.info(`landmarks ${def.id}: ${plan.parts.length} parts, ${plan.yachts.length} yachts, ${plan.pontoons.length} pontoons, ${plan.dropped.length} left out`);
+  return plan;
+}

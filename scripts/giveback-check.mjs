@@ -83,6 +83,9 @@ function run(id, seed, k) {
     race.stepAI(holding, dt, { resets: false, safetyCar: false });
     // (gone with no 'given' or 'penalty': it lapsed, the car owed it stopped, pitted or in trouble)
     if (debtor && !outcome && !flags.owesTo(debtor, owed)) outcome = { kind: 'lapsed', after: flags.time - from };
+    // (or the car owed it is off the track, past where it would bring out a yellow: running wide on its own, which
+    // no lift by the car ahead can help, and which Flags.trouble doesn't count while it keeps moving, #216)
+    if (debtor && !outcome && Math.abs(owed.physics.lateral) - P.hwNear(owed.physics.trackIndex) > YELLOW.reach) outcome = { kind: 'lapsed', after: flags.time - from };
     if (debtor) {
       closest = Math.min(closest, lapDelta(debtor.physics.trackS, owed.physics.trackS));
       if (outcome || flags.time - from > RUN) break;
@@ -105,6 +108,6 @@ for (const k of ks) {
     }
   }
   if (k === 'ai' || k <= 0.7) bad += n.penalty;
-  console.log(`k ${k}: ${n.given} given back, ${n.penalty} penalised${n.lapsed ? `, ${n.lapsed} lapsed (the car owed it stopped, pitted or was in trouble)` : ''}${n.open ? `, ${n.open} still owed` : ''}${n.none ? `, ${n.none} with no pair` : ''}  (${Object.entries(byTrack).map(([t, c]) => `${t} ${c.given}/${c.penalty}`).join(', ')}: given/penalised)`);
+  console.log(`k ${k}: ${n.given} given back, ${n.penalty} penalised${n.lapsed ? `, ${n.lapsed} lapsed (the car owed it stopped, pitted, was in trouble or ran off the track)` : ''}${n.open ? `, ${n.open} still owed` : ''}${n.none ? `, ${n.none} with no pair` : ''}  (${Object.entries(byTrack).map(([t, c]) => `${t} ${c.given}/${c.penalty}`).join(', ')}: given/penalised)`);
 }
 process.exitCode = bad ? 1 : 0;
