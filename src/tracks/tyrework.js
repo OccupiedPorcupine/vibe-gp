@@ -1,0 +1,30 @@
+// How hard a racing lap works the tyres, per circuit, [front, rear axle]: the distance-weighted
+// mean of TYRE.wearBase + TYRE.wearWork · use² on the axle's harder-worked wheel over AI races (see
+// updateTyreState in src/physics.js, which divides by it, and tyreWork in src/tyres.js; a
+// circuit missing here gets the mean of the others). Made by `node scripts/tyre-work.mjs`;
+// regenerate after changing the car physics, the AI or a track.
+export const TYRE_WORK = {
+  albertpark: [0.828, 1.02],
+  bahrain: [0.807, 1.019],
+  baku: [0.75, 1.055],
+  barcelona: [1.002, 1.225],
+  cota: [0.988, 1.14],
+  hungaroring: [0.965, 1.319],
+  imola: [0.834, 1.106],
+  interlagos: [0.899, 1.158],
+  jeddah: [0.865, 0.995],
+  lasvegas: [0.767, 0.988],
+  mexico: [0.866, 1.091],
+  monaco: [0.966, 1.387],
+  montreal: [0.804, 1.033],
+  monza: [0.691, 0.859],
+  nordschleife: [0.797, 0.935],
+  nurburgring: [0.888, 1.177],
+  oval: [1.052, 1.069],
+  silverstone: [0.873, 1.097],
+  singapore: [0.889, 1.221],
+  spa: [0.826, 0.94],
+  suzuka: [0.939, 1.137],
+  yasmarina: [0.793, 1.085],
+  zandvoort: [0.923, 1.187],
+};
