@@ -27,4 +27,4 @@ At a glance (per race, 96 races; the 11-car column is the same tracks and seeds 
 
 Per close pair the 22-car field touches about 1.1× as often as the 11-car one at every level; per race it has 4-6× the
 hard contacts, two thirds of them on lap 1 (`HARDLOG=1 node scripts/ai-check.mjs ...` prints each one: who, where, in what
-state), most between teams' second cars, which started in the back half of the grid whatever their pace.
+state), most involving a team's second car (half of them two second cars), which started in the back half of the grid whatever their pace.
