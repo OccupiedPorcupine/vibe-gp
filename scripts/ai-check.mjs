@@ -173,7 +173,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
       inLane.delete(e);
       e._wl = false;
     }
-    if (['grass', 'gravel', 'runoff'].includes(e.physics.surface)) s.off++;
+    if (['grass', 'gravel', 'runoff'].includes(e.physics.surface)) { s.off++; if (process.env.OFFLOG) { const b = Math.floor((e.physics.trackS ?? 0) / 50); (globalThis.__off ??= new Map()).set(b, (globalThis.__off.get(b) ?? 0) + dt); } }
     if (e.lap !== s.lastLap && e.lap >= 1) {
       if (s.lapStart !== null && (!e.finished || s.lastLap < e.lap)) {
         s.best = Math.min(s.best, race.time - s.lapStart);
@@ -255,3 +255,5 @@ for (const e of race.order) {
 }
 
 if (process.env.HITS) console.log('HITS', JSON.stringify([...globalThis.__hits].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k * 50}:${n}`)));
+
+if (process.env.OFFLOG && globalThis.__off) console.log('OFFBINS ' + JSON.stringify([...globalThis.__off].sort((a, b) => a[0] - b[0]).map(([b, t]) => [b * 50, +t.toFixed(1)])));
