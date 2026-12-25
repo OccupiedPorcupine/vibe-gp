@@ -81,6 +81,7 @@ const MASS = PARAMS.mass, INERTIA = PARAMS.yawInertia;
  * own way out (recover).
  */
 const GIVE_ROOM = 0.5; // m: a car giving a place back keeps this far inside the line's limits
+const GIVE_SWAP = 1.5; // m: ... and changes to the line's other side once the line is this far past it (see driveNormal)
 const SQUEEZE = { still: 3, askew: 0.5, crawl: 8, start: 8, stillFor: 1, range: 160, cluster: 9, edge: 0.35, open: 1.5, margin: 0.5, v0: 4, perM: 7, wait: 20, sticky: { apart: 1.5, cost: 3 }, walled: 0.8 };
 const HALF_W = Math.max(HULL.y1, -HULL.y0); // the car's half width (m)
 
@@ -921,9 +922,13 @@ export class AIDriver {
       const side = car.lateral >= lineLat ? 1 : -1;
       want = (side > 0 ? limL : limR) - lineLat;
     } else if (givingTo && !blocker && !beside) {
-      // giving a place back: over to one side, off the line (the side with more room, picked
-      // once), and the car owed it goes by on the line rather than off it, round us (#96)
-      this.giveSide ||= limL - lineLat > lineLat - limR ? 1 : -1;
+      // giving a place back: over to one side, off the line, and the car owed it goes by on the
+      // line rather than off it, round us (#96). The side the car is on already, kept until the
+      // line has swung GIVE_SWAP m past it: the roomier side picked once had it cross the line
+      // in front of the car owed the place, or sit on the line where it swung across to that
+      // side (the minimum-curvature line crosses the road two or three times as often, #216)
+      const off = car.lateral - lineLat;
+      if (!this.giveSide || off * this.giveSide < -GIVE_SWAP) this.giveSide = off >= 0 ? 1 : -1;
       want = (this.giveSide > 0 ? limL - GIVE_ROOM : limR + GIVE_ROOM) - lineLat;
       urgent = true;
     } else if (laneHold > 0.5) {

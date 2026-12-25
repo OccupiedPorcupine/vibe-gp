@@ -14,7 +14,38 @@ export default {
   name: "Silverstone",
   country: "United Kingdom",
   realLength: 5891, // metres, official lap length
-  width: 14,
+  width: 12.5,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // 2026-12, and its 2023 capture where the current one is under cloud) by
+  // scripts/research/aerial-width.mjs: the median over each stretch, rounded to 0.5 m (+-1 m);
+  // see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 20, width: 14.5 }, // Hamilton Straight: 14.2-14.6 m
+    { at: 351, width: 14.5 },
+    { at: 420, width: 15 }, // Abbey, Farm: 14.7-15.3 m
+    { at: 720, width: 15 },
+    { at: 800, width: 16.5 }, // Village, The Loop: 16-17 m
+    { at: 1019, width: 16.5 },
+    { at: 1079, width: 15 }, // Aintree: 14.5-15.3 m
+    { at: 1259, width: 15 },
+    { at: 1343, width: 12.5 }, // Wellington Straight: 12.0-13.0 m (2023 capture past its first 100 m; OSM's 15 m tag is a round figure)
+    { at: 1799, width: 12.5 },
+    { at: 1899, width: 15 }, // Brooklands: 14.9-15.1 m (OSM: 15 m)
+    { at: 2064, width: 15 },
+    { at: 2118, width: 12.5 }, // Luffield: 11.4-12.4 m to the inner of its two lines on the outside (to the outer one ~15 m, OSM's 15 m)
+    { at: 2278, width: 12.5 },
+    { at: 2349, width: 14.5 }, // Woodcote: 14-15 m (2023 capture)
+    { at: 2641, width: 14.5 },
+    { at: 2699, width: 13.5 }, // National straight: 12.8-13.8 m
+    { at: 2997, width: 13.5 },
+    { at: 3057, width: 15 }, // Copse, Maggotts, Becketts, Chapel: 14.4-15.3 m
+    { at: 4251, width: 15 },
+    { at: 4322, width: 12.5 }, // Hangar Straight: 12.4-12.9 m
+    { at: 4756, width: 12.5 },
+    { at: 4846, width: 15 }, // Stowe, Vale, Club: 14.4-15.5 m
+    { at: 5775, width: 15 },
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 52.0682614, lon: -1.0234861, projLat: 52.0717 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)

@@ -1673,7 +1673,7 @@ function segmentHit(px, pz, ex, ez, ax, az, bx, bz) {
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
 }
 
-function cellKey(x, z) {
+export function cellKey(x, z) {
   return (x + 32768) * 65536 + (z + 32768);
 }
 

@@ -186,8 +186,56 @@ export const CIRCUITS = {
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, range: 63.5 },
   },
   silverstone: {
-    name: 'Silverstone', country: 'United Kingdom', realLength: 5891, dir: 'cw', width: 14,
+    name: 'Silverstone', country: 'United Kingdom', realLength: 5891, dir: 'cw',
     center: [52.0717, -1.0167],
+    // Road width (#131), between the painted edge lines (the track limits; kerbs and run-off are
+    // outside it in the game too). OSM has no road-surface polygons here and `width` tags on three
+    // ways only (15 m on Brooklands, Luffield and the Wellington Straight, round figures: the imagery
+    // agrees on Brooklands, not on the other two), and the published figures are single numbers for
+    // the whole lap (MotoGP: 15 m; Wikipedia: "parts of the circuit, such as the starting grid, are
+    // 17 m", from before the 2011 Arena layout moved the grid). So the widths are measured off aerial
+    // imagery by scripts/research/aerial-width.mjs: Esri World Imagery (zoom 19, ~0.18 m a pixel) as
+    // of 2026-12, straightened along the lap, the edge lines found every 0.5 m and the median taken
+    // per stretch; where that capture is under cloud (the Wellington Straight, Woodcote, the National
+    // straight), the 2023 capture (Wayback releases 57965 and 6543), which reads 0.8 m narrower
+    // than the current one where both are clear, plus 0.8 m. Rounded to 0.5 m: the imagery's lines
+    // are 1-2 pixels wide and two captures differ by up to 1 m, so take them as +-1 m. Where Luffield
+    // has a second line further out (an asphalt apron, 2 m), the width is to the inner one. `width` is the default and the narrowest stretch; minGap keeps the import's separation
+    // of the lap's close sections as it was with the old constant 14 m (14 + 7.5 m).
+    width: 12.5, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        2026-12, and its 2023 capture where the current one is under cloud) by
+        scripts/research/aerial-width.mjs: the median over each stretch, rounded to 0.5 m (+-1 m);
+        see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [52.068404, -1.023308, 14.5, 'Hamilton Straight: 14.2-14.6 m'],
+        [52.070835, -1.020290, 14.5, ''],
+        [52.071237, -1.019713, 15, 'Abbey, Farm: 14.7-15.3 m'],
+        [52.071557, -1.015522, 15, ''],
+        [52.072007, -1.014609, 16.5, 'Village, The Loop: 16-17 m'],
+        [52.071641, -1.012663, 16.5, ''],
+        [52.071467, -1.012040, 15, 'Aintree: 14.5-15.3 m'],
+        [52.073015, -1.011480, 15, ''],
+        [52.073534, -1.012277, 12.5, 'Wellington Straight: 12.0-13.0 m (2023 capture past its first 100 m; OSM\'s 15 m tag is a round figure)'],
+        [52.076319, -1.017253, 12.5, ''],
+        [52.076918, -1.018345, 15, 'Brooklands: 14.9-15.1 m (OSM: 15 m)'],
+        [52.076647, -1.020077, 15, ''],
+        [52.076112, -1.020184, 12.5, 'Luffield: 11.4-12.4 m to the inner of its two lines on the outside (to the outer one ~15 m, OSM\'s 15 m)'],
+        [52.076361, -1.021690, 12.5, ''],
+        [52.076851, -1.021328, 14.5, 'Woodcote: 14-15 m (2023 capture)'],
+        [52.078616, -1.018302, 14.5, ''],
+        [52.078677, -1.017430, 13.5, 'National straight: 12.8-13.8 m'],
+        [52.078914, -1.013058, 13.5, ''],
+        [52.078930, -1.012183, 15, 'Copse, Maggotts, Becketts, Chapel: 14.4-15.3 m'],
+        [52.069700, -1.011316, 15, ''],
+        [52.069069, -1.011877, 12.5, 'Hangar Straight: 12.4-12.9 m'],
+        [52.065655, -1.014833, 12.5, ''],
+        [52.064952, -1.015484, 15, 'Stowe, Vale, Club: 14.4-15.5 m'],
+        [52.067646, -1.024248, 15, ''],
+      ],
+    },
     // "National Pit Straight" (Woodcote to Copse) is a lap way, not a pit lane, whatever its name says
     lapWays: [3571477],
     about: `Silverstone, United Kingdom: the "Arena" Grand Prix layout used since 2011, driven
