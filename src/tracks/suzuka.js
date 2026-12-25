@@ -14,7 +14,33 @@ export default {
   name: "Suzuka",
   country: "Japan",
   realLength: 5807, // metres, official lap length
-  width: 14,
+  width: 10,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // zoom 18: the current capture and Wayback releases 25285 and 47963) by
+  // scripts/research/aerial-width.mjs --lines: the median over each stretch, rounded to 0.5 m (+-1 m);
+  // see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 31, width: 16 }, // main straight: 15.5-17.6 m (official maximum 16 m; OSM: 15 m)
+    { at: 200, width: 16 },
+    { at: 416, width: 11 }, // First Turn to Dunlop: 10.5-11.0 m (OSM: 14 m to the S curves, then 11 m)
+    { at: 1878, width: 11 },
+    { at: 1948, width: 10 }, // Degner, under the bridge to the hairpin: 9.4-10.4 m (OSM: 11 m)
+    { at: 2687, width: 10 },
+    { at: 2737, width: 15 }, // hairpin: 14.1-15.3 m (OSM: 13 m)
+    { at: 2777, width: 15 },
+    { at: 2827, width: 10 }, // to 200R: 9.3-9.9 m (OSM: 12 m)
+    { at: 2986, width: 10 },
+    { at: 3037, width: 11.5 }, // 200R: 10.8-12.1 m (OSM: 12 m)
+    { at: 3166, width: 11.5 },
+    { at: 3222, width: 10.5 }, // to Spoon, Spoon: 9.7-11.0 m (OSM: 12 m, then 14 m)
+    { at: 3876, width: 10.5 },
+    { at: 3929, width: 10 }, // back straight, the bridge, 130R, the chicane: 9.5-10.0 m (OSM: 14, 13, 11 m)
+    { at: 5275, width: 10 },
+    { at: 5323, width: 11.5 }, // out of the chicane: 10.9-11.7 m (OSM: 13 m)
+    { at: 5455, width: 11.5 },
+    { at: 5525, width: 16 },
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 34.8437779, lon: 136.5398546, projLat: 34.8431 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)

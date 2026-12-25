@@ -435,6 +435,7 @@ out body;`;
   const tunnels = [];
   for (const w of loopWays) {
     const t = w.tags ?? {};
+    if ((c.notTunnels ?? []).includes(w.id)) continue; // tagged covered over far more than the real roof
     if (!['yes', 'building_passage', 'culvert'].includes(t.tunnel) && t.covered !== 'yes') continue;
     const ss = w.nodes.filter((n) => idxOf.has(n)).map((n) => nearestOn(lap, pos.get(n))).filter((q) => q.d < 15).map((q) => q.s);
     if (ss.length < 2) continue;
