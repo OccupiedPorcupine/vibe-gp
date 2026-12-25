@@ -62,6 +62,54 @@ export const CIRCUITS = {
   suzuka: {
     name: 'Suzuka', country: 'Japan', realLength: 5807,
     center: [34.8431, 136.5407], relation: 284570,
+    // Road width (#131), between the painted edge lines (the track limits). OSM has `width` tags on
+    // every lap way, but in whole metres that look like estimates: the imagery agrees with them
+    // through the S curves (11 m) and roughly on the main straight (15 m), not elsewhere (14 m at the
+    // First Turn, Spoon and the back straight, 13 m at the hairpin and 130R, where the road is 10-11
+    // m). Suzuka Circuit's own figure is 10-16 m. So the widths are measured off aerial imagery:
+    // Esri World Imagery, which has no zoom 19 here, so zoom 18 (~0.49 m a pixel), straightened
+    // along the lap by scripts/research/aerial-width.mjs --lines: per 10 m of lap the median
+    // brightness across the road and the width between the two edge lines' centres (the brightness
+    // peaks either side of the asphalt); then the median over each stretch of three captures
+    // (current, Wayback releases 25285 and 47963, 2026-02 and 2023; the notes give the three
+    // medians), which differ by up to 1.5 m, the 2023 one the widest. Rounded to 0.5 m: take them
+    // as +-1 m. Degner, the run under the bridge to the
+    // hairpin, the run to 200R, the back straight, 130R and the chicane read 9.5-10 m, at or just
+    // under the official 10 m minimum: 10 m. `width` is the default and the narrowest stretch;
+    // minGap keeps the import's separation of the lap's close sections as it was with the old
+    // constant 14 m (14 + 7.5 m).
+    width: 10, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        zoom 18: the current capture and Wayback releases 25285 and 47963) by
+        scripts/research/aerial-width.mjs --lines: the median over each stretch, rounded to 0.5 m (+-1 m);
+        see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [34.843570, 136.540064, 16, 'main straight: 15.5-17.6 m (official maximum 16 m; OSM: 15 m)'],
+        [34.842389, 136.541247, 16, ''],
+        [34.840857, 136.542773, 11, 'First Turn to Dunlop: 10.5-11.0 m (OSM: 14 m to the S curves, then 11 m)'],
+        [34.844816, 136.534424, 11, ''],
+        [34.844443, 136.533811, 10, 'Degner, under the bridge to the hairpin: 9.4-10.4 m (OSM: 11 m)'],
+        [34.846737, 136.530531, 10, ''],
+        [34.847154, 136.530592, 15, 'hairpin: 14.1-15.3 m (OSM: 13 m)'],
+        [34.847116, 136.530212, 15, ''],
+        [34.846733, 136.529925, 10, 'to 200R: 9.3-9.9 m (OSM: 12 m)'],
+        [34.845606, 136.528857, 10, ''],
+        [34.845424, 136.528360, 11.5, '200R: 10.8-12.1 m (OSM: 12 m)'],
+        [34.845426, 136.526946, 11.5, ''],
+        [34.845579, 136.526316, 10.5, 'to Spoon, Spoon: 9.7-11.0 m (OSM: 12 m, then 14 m)'],
+        [34.847316, 136.522122, 10.5, ''],
+        [34.846994, 136.522502, 10, 'back straight, the bridge, 130R, the chicane: 9.5-10.0 m (OSM: 14, 13, 11 m)'],
+        [34.845673, 136.535489, 10, ''],
+        [34.845948, 136.535921, 11.5, 'out of the chicane: 10.9-11.7 m (OSM: 13 m)'],
+        [34.845964, 136.537292, 11.5, ''],
+        [34.845620, 136.537930, 16, ''],
+      ],
+    },
+    // the underpass between Degner and the hairpin is one OSM way tagged covered for all of its
+    // 240 m; the bridge over it is ~15 m (the crossover comes from the elevation's `bridge`)
+    notTunnels: [183391655],
     about: `Suzuka International Racing Course: the figure-of-eight Grand Prix layout. The back
       straight from Spoon to 130R crosses over the section between Degner and the hairpin on a
       bridge. Start/finish on the downhill pit straight, then the S curves, Dunlop, Degner,
