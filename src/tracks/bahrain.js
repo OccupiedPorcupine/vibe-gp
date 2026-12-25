@@ -12,7 +12,50 @@ export default {
   name: "Bahrain International Circuit",
   country: "Bahrain",
   realLength: 5412, // metres, official lap length
-  width: 14,
+  width: 11,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // a 2025-02-21 capture) by scripts/research/aerial-width.mjs and checked against OSM's road
+  // polygon: the median over each stretch, rounded to 0.5 m (+-1 m); see the comment in
+  // scripts/circuits.mjs
+  widths: [
+    { at: 21, width: 14.5 }, // pit straight: 14.2-14.6 m to the line along the pit wall (polygon: 23 m, with the pit wall)
+    { at: 421, width: 14.5 },
+    { at: 520, width: 16.5 }, // Turn 1, Turn 2: 16.3-17.0 m (polygon: 15.3-15.8 m)
+    { at: 669, width: 16.5 },
+    { at: 793, width: 13 }, // Turn 3 to Turn 4: 13.0-13.2 m (polygon: 12.8-13.0 m)
+    { at: 1226, width: 13 },
+    { at: 1345, width: 22 }, // Turn 4: 21-23 m on the exit (polygon: 22-23.5 m), 29 m where the outer circuit joins
+    { at: 1435, width: 22 },
+    { at: 1529, width: 13.5 }, // Turn 5: 13.2-14.0 m (polygon: 12.8-13.0 m)
+    { at: 1779, width: 13.5 },
+    { at: 1805, width: 12 }, // Turn 6: 12.1-12.2 m (polygon: 12.0 m)
+    { at: 1859, width: 12 },
+    { at: 1899, width: 13.5 }, // Turn 6 to Turn 7: 13.0-14.1 m (polygon: 12.8-13.5 m)
+    { at: 2016, width: 13.5 },
+    { at: 2058, width: 14.5 }, // Turn 7: 14.8-14.9 m (polygon: 14.3-14.5 m)
+    { at: 2088, width: 14.5 },
+    { at: 2118, width: 13.5 }, // Turn 7 to Turn 8: 13.2-14.0 m (polygon: 13.3-13.5 m)
+    { at: 2324, width: 13.5 },
+    { at: 2408, width: 12 }, // Turn 8: 11.7-12.4 m (polygon: 11.8-12.0 m)
+    { at: 2506, width: 12 },
+    { at: 2558, width: 15 }, // Turn 9: 15.5 m over 25 m (polygon: 17 m)
+    { at: 2592, width: 13 }, // Turn 9 to the back straight: 12.7-13.2 m (polygon: 12.5-12.8 m)
+    { at: 2697, width: 13 },
+    { at: 2740, width: 12 }, // back straight to Turn 10: 11.6-12.1 m (polygon: 11.8-12.0 m)
+    { at: 3223, width: 12 },
+    { at: 3257, width: 13 }, // Turn 10 to Turn 11: 12.9-13.3 m (polygon: 12.5-13.3 m)
+    { at: 3507, width: 13 },
+    { at: 3553, width: 11 }, // Turn 11, Turn 12: 11.1-11.2 m (polygon: 10.8-11.0 m)
+    { at: 3737, width: 11 },
+    { at: 3763, width: 12 }, // Turn 12 to Turn 13: 12.0-12.2 m (polygon: 11.8-12.3 m)
+    { at: 4028, width: 12 },
+    { at: 4056, width: 13 }, // Turn 13 to Turn 14: 12.9-13.4 m (polygon: 13.0-13.5 m)
+    { at: 4615, width: 13 },
+    { at: 4685, width: 16 }, // Turn 14, Turn 15: 15.5-16.2 m (polygon: 15.3-16.3 m)
+    { at: 4836, width: 16 },
+    { at: 4901, width: 14.5 }, // Turn 15 to the pit straight: 13.8-14.7 m (polygon: 14.0-14.8 m)
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 26.0319392, lon: 50.5104697, projLat: 26.0325 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)

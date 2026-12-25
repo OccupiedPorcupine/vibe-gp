@@ -81,6 +81,69 @@ export const CIRCUITS = {
   bahrain: {
     name: 'Bahrain International Circuit', country: 'Bahrain', realLength: 5412, dir: 'cw',
     center: [26.0325, 50.5106], relation: 11987743,
+    // Road width (#131), between the painted edge lines (the track limits; kerbs and run-off are
+    // outside it in the game too). OSM has no `width` tags on the lap but does have a road-surface
+    // polygon (area:highway=raceway, sport=motor; scripts/research/polygon-width.mjs), and Esri World
+    // Imagery (scripts/research/aerial-width.mjs, zoom 19; a Vantor capture of 2025-02-21, 0.5 m
+    // source pixels) has clear lines everywhere. Where both read the same stretch they agree to
+    // 0.5 m; the widths are the imagery's median per stretch (lines found every 0.5 m), rounded to
+    // 0.5 m, so take them as +-1 m. The two disagree in three places:
+    // - the pit straight: the imagery reads 14.2-14.6 m between the white line on the grandstand
+    //   side and the line along the pit wall (the 2017 and 2024 captures: 14-15 m; the grid boxes are
+    //   centred in it). The polygon (23 m) and RaceFans' "22 m wide" run to the pit lane: they take
+    //   in the pit wall and the team stands on it, which are not road;
+    // - Turn 1-2 (imagery 16.3-17.0 m, polygon 15.3-15.8 m): the imagery, read by eye, ~16.4 m;
+    // - junctions (the outer and inner loops, the pit lanes), where the polygon runs out along the
+    //   other road: the imagery. At Turn 4 both read 21-23 m on the exit and up to 29 m where the
+    //   outer circuit joins; 22 m is used.
+    // `width` is the default and the narrowest stretch (Turn 11-12); minGap keeps the import's
+    // separation of the lap's close sections as it was with the old constant 14 m (14 + 7.5 m).
+    width: 11, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        a 2025-02-21 capture) by scripts/research/aerial-width.mjs and checked against OSM's road
+        polygon: the median over each stretch, rounded to 0.5 m (+-1 m); see the comment in
+        scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [26.032119, 50.510478, 14.5, 'pit straight: 14.2-14.6 m to the line along the pit wall (polygon: 23 m, with the pit wall)'],
+        [26.035713, 50.510636, 14.5, ''],
+        [26.036612, 50.510677, 16.5, 'Turn 1, Turn 2: 16.3-17.0 m (polygon: 15.3-15.8 m)'],
+        [26.036371, 50.511729, 16.5, ''],
+        [26.036596, 50.512888, 13, 'Turn 3 to Turn 4: 13.0-13.2 m (polygon: 12.8-13.0 m)'],
+        [26.035867, 50.517166, 13, ''],
+        [26.035612, 50.518318, 22, 'Turn 4: 21-23 m on the exit (polygon: 22-23.5 m), 29 m where the outer circuit joins'],
+        [26.034963, 50.517933, 22, ''],
+        [26.034421, 50.517200, 13.5, 'Turn 5: 13.2-14.0 m (polygon: 12.8-13.0 m)'],
+        [26.033084, 50.515467, 13.5, ''],
+        [26.033119, 50.515220, 12, 'Turn 6: 12.1-12.2 m (polygon: 12.0 m)'],
+        [26.032973, 50.514710, 12, ''],
+        [26.032779, 50.514503, 13.5, 'Turn 6 to Turn 7: 13.0-14.1 m (polygon: 12.8-13.5 m)'],
+        [26.031780, 50.513650, 13.5, ''],
+        [26.031566, 50.513467, 14.5, 'Turn 7: 14.8-14.9 m (polygon: 14.3-14.5 m)'],
+        [26.031503, 50.513201, 14.5, ''],
+        [26.031735, 50.513074, 13.5, 'Turn 7 to Turn 8: 13.2-14.0 m (polygon: 13.3-13.5 m)'],
+        [26.033602, 50.513372, 13.5, ''],
+        [26.034313, 50.513497, 12, 'Turn 8: 11.7-12.4 m (polygon: 11.8-12.0 m)'],
+        [26.035101, 50.513149, 12, ''],
+        [26.035222, 50.512728, 15, 'Turn 9: 15.5 m over 25 m (polygon: 17 m)'],
+        [26.034961, 50.512666, 13, 'Turn 9 to the back straight: 12.7-13.2 m (polygon: 12.5-12.8 m)'],
+        [26.033979, 50.512532, 13, ''],
+        [26.033620, 50.512506, 12, 'back straight to Turn 10: 11.6-12.1 m (polygon: 11.8-12.0 m)'],
+        [26.029262, 50.512315, 12, ''],
+        [26.028951, 50.512347, 13, 'Turn 10 to Turn 11: 12.9-13.3 m (polygon: 12.5-13.3 m)'],
+        [26.029727, 50.514241, 13, ''],
+        [26.030107, 50.514396, 11, 'Turn 11, Turn 12: 11.1-11.2 m (polygon: 10.8-11.0 m)'],
+        [26.030716, 50.515936, 11, ''],
+        [26.030627, 50.516166, 12, 'Turn 12 to Turn 13: 12.0-12.2 m (polygon: 11.8-12.3 m)'],
+        [26.029179, 50.516956, 12, ''],
+        [26.029003, 50.516606, 13, 'Turn 13 to Turn 14: 12.9-13.4 m (polygon: 13.0-13.5 m)'],
+        [26.026538, 50.511719, 13, ''],
+        [26.026231, 50.511107, 16, 'Turn 14, Turn 15: 15.5-16.2 m (polygon: 15.3-16.3 m)'],
+        [26.026897, 50.510258, 16, ''],
+        [26.027436, 50.510276, 14.5, 'Turn 15 to the pit straight: 13.8-14.7 m (polygon: 14.0-14.8 m)'],
+      ],
+    },
     about: `Bahrain International Circuit, Sakhir: the Grand Prix layout, driven clockwise through
       the desert. (On the 2026 calendar but cancelled in March 2026.)`,
     kerbNote: 'red/white kerbs',
