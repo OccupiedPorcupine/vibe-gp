@@ -74,7 +74,9 @@ function withLand(def, land, loadOsm) {
     : loadOsm;
   // (the skyline, horizon/<id>.js: a missing file, for a circuit scripts/fetch-horizon.mjs hasn't run for, makes noise ridges)
   const loadHorizon = () => import(`./horizon/${def.id}.js`);
-  def = { ...def, loadLandOsm, loadHorizon };
+  // (its landmarks, landmarks/<id>.js: hand-written, for the circuits that have one yet)
+  const loadLandmarks = LANDMARKS[def.id];
+  def = { ...def, loadLandOsm, loadHorizon, ...(loadLandmarks && { loadLandmarks }) };
   if (!land || !Object.keys(land).length) return def;
   return {
     ...def,
@@ -97,6 +99,11 @@ const FAR = {
   cota: () => import('./land/osm/cota-far.js'),
   bahrain: () => import('./land/osm/bahrain-far.js'),
   mexico: () => import('./land/osm/mexico-far.js'),
+};
+
+// The circuits' landmark files (src/landmarks.js has the format), each its own small chunk
+const LANDMARKS = {
+  monaco: () => import('./landmarks/monaco.js'), jeddah: () => import('./landmarks/jeddah.js'),
 };
 
 export const TRACKS = [
