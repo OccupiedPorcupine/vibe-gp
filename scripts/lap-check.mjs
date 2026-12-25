@@ -61,7 +61,8 @@ for (const id of ids) {
       if (r.prevS > 0.75 * L && s < 0.25 * L && r.half) { r.cross++; r.half = false; }
       r.prevS = s;
       if (e.sec && e.sec.lapTime !== r.lastLap) { if (e.sec.lapTime !== null) r.lapTimes.push(e.sec.lapTime); r.lastLap = e.sec.lapTime; }
-      if (e.finished && r.finS === null) { r.finS = s; r.crossAtFlag = r.cross; }
+      // (the flag can fall a frame before trackS wraps past the line, a few cm short of it: that car has crossed too)
+      if (e.finished && r.finS === null) { r.finS = s; r.crossAtFlag = r.cross + (r.half && s > L - 1 ? 1 : 0); }
     }
     first = false;
   }
