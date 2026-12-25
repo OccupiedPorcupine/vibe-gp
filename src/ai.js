@@ -934,14 +934,15 @@ export class AIDriver {
         const apart = clampLat(besideLat + side * (3.3 + besideExtra)) - lineLat;
         if (side > 0 ? apart > want : apart < want) want = apart;
       }
-    } else if (blocker) {
-      // pass on the side with more room, but never across a car alongside us
+    } else if (blocker && !(beside && this.entry.lap <= 1)) {
+      // pass on the side with more room, but never across a car alongside us (and on the first lap, in the pack, not
+      // with a car alongside at all: it holds its side, below, #152)
       // (room and offsets measured where the other car is)
       const there = this.line.limits(s + blockerD);
       const roomL = there.left - blockerLat, roomR = blockerLat - there.right;
       let side = roomL > roomR ? 1 : -1;
       if (beside) side = besideDl > 0 ? -1 : 1;
-      if ((side > 0 ? roomL : roomR) < 3) side = -side; // no room that side after all
+      if ((side > 0 ? roomL : roomR) < 3 && !beside) side = -side; // no room that side after all (with a car alongside the other side is its: it stays behind)
       want = Math.max(there.right, Math.min(there.left, blockerLat + side * (3.2 + blockerExtra))) - blockerLine;
     } else if (beside) {
       // alongside: hold our side, give each other a car's width
