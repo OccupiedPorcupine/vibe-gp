@@ -458,11 +458,10 @@ async function start() {
   // ---- AI opponents: ?ai=<count> (0 = none), ?laps=<n>, ?difficulty=easy|normal|hard|expert,
   // ?chaos=0..100 and ?resets=0 (no-resets mode) override Settings ----
   const query = new URLSearchParams(location.search);
-  // The field: 11 teams of two make 22 cars (21 opponents). FIELD_MAX is what the game allows for now: 21 opens with
-  // the AI retune for the full grid (#152); to see 22 cars before that, raise it locally. FIELD_CAP is by device:
-  // desktop High / Auto the lot, desktop Low 11 cars, phones and tablets 6.
-  const FIELD_MAX = 10;
-  const FIELD_CAP = Math.min(FIELD_MAX, TOUCH && MOBILE ? 5 : MOBILE ? 10 : 21);
+  // The field: 11 teams of two make 22 cars (21 opponents, #152). FIELD_CAP is by device: desktop High / Auto the
+  // lot, desktop Low 11 cars, phones and tablets 6.
+  const FIELD_MAX = 21;
+  const FIELD_CAP = Math.min(FIELD_MAX, TOUCH ? 5 : MOBILE ? 10 : 21);
   function raceOptions() {
     // ?ai= is the count asked for, up to FIELD_MAX whatever the device (to try a bigger field on a small one); the
     // setting (Off, 3, 5, 10) is held to the device's own cap

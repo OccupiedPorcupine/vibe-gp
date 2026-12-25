@@ -7,7 +7,7 @@ const KEY = 'vibegp.settings';
 const DEFAULTS = {
   tc: true, abs: true, damage: true,
   music: true, musicVol: 100, sound: true, sfxVol: 100,
-  ai: 10, aiPick: 'spread', aiLevel: 'normal', laps: 5, noResets: false, chaos: 40, safetyCar: true,
+  ai: 21, aiPick: 'spread', aiLevel: 'normal', laps: 5, noResets: false, chaos: 40, safetyCar: true,
   graphics: 'auto',
   glow: 100, // glow strength (%): scales the floodlight halos and LED strips, and the bloom on High (day and night)
   map: 'zoomed', // the minimap: 'full' (the whole track north-up) | 'zoomed' | 'tilted' (satnav-style)
@@ -28,8 +28,8 @@ const ROWS = [
   { tab: 'race', group: 'Driver aids', id: 'tc', name: 'Traction control', desc: 'Traction, stability and steering assists' },
   { tab: 'race', id: 'abs', name: 'ABS', desc: 'Anti-lock brakes' },
   { tab: 'race', id: 'damage', name: 'Damage', desc: 'Collision damage. Turning it off repairs the car' },
-  { tab: 'race', group: 'Opponents', id: 'ai', name: 'AI opponents', desc: 'How many AI cars you race: Off for a solo run (3, 5 or the other ten teams; at most 5 on phones and tablets). Restarts the race', choices: [0, 3, 5, 10], labels: { 0: 'Off' } },
-  { tab: 'race', id: 'aiPick', name: 'Which teams', desc: 'With fewer than ten: spread through the field, random, or the top teams. Restarts the race', choices: ['spread', 'random', 'top'], needs: 'ai' },
+  { tab: 'race', group: 'Opponents', id: 'ai', name: 'AI opponents', desc: 'How many AI cars you race: Off for a solo run, 3, 5, 10, or the full grid of 22 cars (at most 10 on Low graphics, 5 on phones and tablets). Restarts the race', choices: [0, 3, 5, 10, 21], labels: { 0: 'Off', 21: 'Full grid' } },
+  { tab: 'race', id: 'aiPick', name: 'Which teams', desc: 'With less than the full grid: spread through the field, random, or the top teams. Restarts the race', choices: ['spread', 'random', 'top'], needs: 'ai' },
   { tab: 'race', id: 'aiLevel', name: 'Difficulty', desc: 'How hard the AI cars push. Restarts the race', choices: ['easy', 'normal', 'hard', 'expert'], needs: 'ai' },
   { tab: 'race', id: 'laps', name: 'Race length', desc: 'Laps per race (on the 25 km Nordschleife, about the same distance: 1-4 laps). Restarts the race', choices: [3, 5, 10, 20], needs: 'ai' },
   { tab: 'race', id: 'chaos', name: 'Chaos', desc: 'Low is tidy racing. High means late braking, divebombs and crashes', range: [0, 100, 5], needs: 'ai' },
