@@ -47,6 +47,7 @@ export const ROAD_KEEP = 0.5;
 // On top of a barrier: turned further towards the track where its width would otherwise
 // overhang the kerb (a face square to the cars would reach 1.8 m out over a 1.2 m verge)
 const WALL_TOES = [TOE, (30 * Math.PI) / 180, (45 * Math.PI) / 180];
+export const WALL_STEP = 1; // m: a barrier within a board's reach nearer than this much to the track than its own one rules the wall out
 export const WALL_TOP = 1.1; // m: the barriers' height (src/barriers.js WALL_HEIGHT)
 // Marshal posts: real circuits have one every 200-400 m, each in sight of the next
 export const POST_EVERY = 320; // m
@@ -328,6 +329,13 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
     // on top of the barrier: its outer end over the concrete (behind the tyres where there are
     // some) or flush with its back, its inner end over the verge, short of the kerb
     const top = wall + tyre;
+    // a barrier that steps back within the board's reach (a wall opening out for the pit entry, a run-off bay) leaves a nearer
+    // barrier of the next section beside it: the board would then stand behind that one, not on its own (#232)
+    const reach = Math.ceil(2.5 / P.ds);
+    for (let k = -reach; k <= reach; k++) {
+      const j = P.wrap(i + k);
+      if (((L ? P.wallL : P.wallR)[j] + (L ? P.tyreL : P.tyreR)[j]) < top - WALL_STEP) return null;
+    }
     for (const toe of WALL_TOES) {
       for (const out of [top, top + WALL_THICKNESS / 2]) {
         const e = span(toe);
