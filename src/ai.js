@@ -321,10 +321,10 @@ const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 3, brake: 0.3 }; // full lock
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 /**
- * The teams of the AI cars, in grid order: the other teams first (the first `opponents` of them, as ever), then, for a
- * bigger field, a second car from every team in turn, the player's own team included (a teammate of the player). Up to
- * 10 AI cars this is what Race always built. (Both cars of a team are the same Team for now: a driver layer comes with
- * #152.)
+ * The teams of the AI cars: the other teams first (the first `opponents` of them, as ever), then, for a bigger field, a
+ * second car from every team in turn, the player's own team included (a teammate of the player). Up to 10 AI cars this
+ * is what Race always built, and the grid order too; Race lines a bigger field up in pace order (a team's second car
+ * behind its lead).
  */
 export function fieldTeams(teams, playerTeam, opponents, pick = 'first', seed = 1) {
   const others = teams.filter((t) => t.id !== playerTeam.id);
@@ -347,7 +347,11 @@ function pickTeams(others, k, pick, seed) {
   } else idx = Array.from({ length: k }, (_, i) => i);
   return idx.map((i) => others[i]);
 }
-const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced'];
+// Up to 10 cars the first ten (3 aggressive, 4 balanced, 2 smooth, 1 rookie), as ever; a bigger field deals from the rest
+// as well (#152), so 21 AI cars are 5 aggressive, 8 balanced, 6 smooth and 2 rookies rather than the ten dealt round again
+// (7 aggressive): a crowd with a quarter of its drivers aggressive, not a third, and the rookies at a tenth still
+export const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced',
+  'smooth', 'balanced', 'aggressive', 'smooth', 'balanced', 'rookie', 'smooth', 'balanced', 'aggressive', 'smooth', 'balanced'];
 
 /**
  * AI chaos (the Settings slider, 0..1): how far apart the drivers race. CHAOS_DEFAULT is the
@@ -654,6 +658,7 @@ export class AIDriver {
       const op = o.physics, d = lapDelta(op.trackS, car.trackS, L);
       if (Math.abs(op.lateral - car.lateral) > STATE.width || Math.abs(d) > STATE.range) continue;
       if (d > 0) {
+        if (this.holdsForMate(o)) continue; // (a teammate on lap 1: not one to go for)
         // ahead: closing on it?
         // (a car held at the speed of the one ahead has no closing speed: count what it would drive, up to STATE.want faster)
         const closing = Math.min(this.vWant ?? v, v + STATE.want) - op.speed;
@@ -666,6 +671,15 @@ export class AIDriver {
       }
     }
     return out;
+  }
+
+  /**
+   * On the first lap a team's cars don't race each other (#152): behind its teammate a car follows it rather than go
+   * for a pass, unless the teammate is in trouble (crawling, under 60% of the line's speed where it is).
+   */
+  holdsForMate(o) {
+    const e = this.entry;
+    return o === e.mate && e.lap <= 1 && o.physics.speed > 0.6 * this.line.vAt(o.physics.trackS);
   }
 
   /** The AI as it drove before it had states: see `drive`. */
@@ -862,7 +876,7 @@ export class AIDriver {
         const owesUs = !!flags && flags.owesTo(o, this.entry);
         if (Math.abs(opLat - planned) < width || (d < 12 && !owesUs)) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
         // the nearest car we're catching is the one to pass
-        const needPass = (closing > st.pass * (ovo ? ovo.pass : 1) || (vt > opV + (ovo ? ovo.margin : 2) && d < (ovo ? ovo.commit : 20)) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry));
+        const needPass = (closing > st.pass * (ovo ? ovo.pass : 1) || (vt > opV + (ovo ? ovo.margin : 2) && d < (ovo ? ovo.commit : 20)) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry)) && !this.holdsForMate(o);
         if (needPass && d < blockerD) {
           blocker = op;
           blockerLat = opLat;
@@ -925,14 +939,15 @@ export class AIDriver {
         const apart = clampLat(besideLat + side * (3.3 + besideExtra)) - lineLat;
         if (side > 0 ? apart > want : apart < want) want = apart;
       }
-    } else if (blocker) {
-      // pass on the side with more room, but never across a car alongside us
+    } else if (blocker && !(beside && this.entry.lap <= 1)) {
+      // pass on the side with more room, but never across a car alongside us (and on the first lap, in the pack, not
+      // with a car alongside at all: it holds its side, below, #152)
       // (room and offsets measured where the other car is)
       const there = this.line.limits(s + blockerD);
       const roomL = there.left - blockerLat, roomR = blockerLat - there.right;
       let side = roomL > roomR ? 1 : -1;
       if (beside) side = besideDl > 0 ? -1 : 1;
-      if ((side > 0 ? roomL : roomR) < 3) side = -side; // no room that side after all
+      if ((side > 0 ? roomL : roomR) < 3 && !beside) side = -side; // no room that side after all (with a car alongside the other side is its: it stays behind)
       want = Math.max(there.right, Math.min(there.left, blockerLat + side * (3.2 + blockerExtra))) - blockerLine;
     } else if (beside) {
       // alongside: hold our side, give each other a car's width
@@ -1976,11 +1991,22 @@ export function massSpeed(mass, v) {
   return (MASS / mass) ** (0.5 * share + 0.075 * (1 - share));
 }
 
-/** Pace ladder: the team at `index` in TEAMS order (quickest first) at difficulty `level`. */
-export function teamPace(index, level = 'normal') {
+/**
+ * Pace ladder: the team at `index` in TEAMS order (quickest first) at difficulty `level`; `seat` 1 is the team's second
+ * driver (#152), SECOND_SEAT of a step down the ladder slower than its lead (seat 0).
+ */
+export function teamPace(index, level = 'normal', seat = 0) {
   const L = LEVELS[level] ?? LEVELS.normal;
-  return L.top - index * L.spread;
+  return L.top - (index + (seat ? SECOND_SEAT : 0)) * L.spread;
 }
+/**
+ * The second driver's pace gap to the team's lead, as a share of the step between two teams (LEVELS.spread). Half a step
+ * makes the 22-car field one even ladder of half steps (lead, second, next team's lead ...): no two cars of the same pace
+ * (twins of equal pace swapped places over and over at 22), and the slowest second driver only half a step below the slowest
+ * lead. That is 0.25% at Normal and Easy, 0.2% at Hard and 0.125% at Expert: 0.1-0.2 s on a 90 s lap, a real teammate gap,
+ * and well inside a style's own spread (corner 0.99-1.015), so a second driver can still beat its lead on the day.
+ */
+export const SECOND_SEAT = 0.5;
 
 /**
  * The race: the player plus `opponents` AI cars from the other teams. The grid lines up
@@ -2013,6 +2039,16 @@ export class Race {
     this.entries = [];
     let k = 0;
     const seats = new Map([[playerTeam.id, 1]]); // the next free seat of each team (the player is in seat 0 of theirs)
+    const cars = rivals.map((team) => {
+      const seat = seats.get(team.id) ?? 0;
+      seats.set(team.id, seat + 1);
+      return { team, seat };
+    });
+    // the grid in pace order (teamPace): a team's second car lines up behind its lead, not behind every other team's
+    // lead (#152: at 22 the quickest teams' second cars started 11th and up and had half the field to pass on lap 1).
+    // Up to 10 AI cars, one per team, this is the order fieldTeams gives
+    const rank = (c) => teams.indexOf(c.team) + c.seat * SECOND_SEAT;
+    cars.sort((a, b) => rank(a) - rank(b));
     for (let slot = 0; slot < n; slot++) {
       if (slot === pSlot) {
         this.player = new Entry({ team: playerTeam, physics: playerPhysics, isPlayer: true });
@@ -2020,10 +2056,8 @@ export class Race {
         this.entries.push(this.player);
         continue;
       }
-      const team = rivals[k++];
+      const { team, seat } = cars[k++];
       const physics = new CarPhysics(path, path.gridPose(slot));
-      const seat = seats.get(team.id) ?? 0;
-      seats.set(team.id, seat + 1);
       const e = new Entry({ team, physics, seat });
       e.slot = slot;
       physics.wearScale = this.wearScale;
@@ -2063,7 +2097,7 @@ export class Race {
     // (reactions from a stream of their own: the styles and tyres a seed deals are as they were)
     const react = mulberry32(seed ^ 0x5bd1e995);
     const ai = this.ai;
-    const deck = Array.from({ length: ai.length }, (_, i) => STYLE_DECK[i % STYLE_DECK.length]); // (a bigger field than the deck: dealt round again)
+    const deck = Array.from({ length: ai.length }, (_, i) => STYLE_DECK[i % STYLE_DECK.length]); // (the first ai.length of it; a field bigger still is dealt round again)
     for (let i = deck.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
       [deck[i], deck[j]] = [deck[j], deck[i]];
@@ -2077,7 +2111,7 @@ export class Race {
       e.style = STYLES[deck[k] ?? 'balanced'];
       e.physics.compound = pickTyre(e.style.tyres); // kept through resets and respawns
       e.driver = new AIDriver(e, this.line, {
-        pace: teamPace(this.teams.indexOf(e.team), this.level),
+        pace: teamPace(this.teams.indexOf(e.team), this.level, e.seat),
         look: (LEVELS[this.level] ?? LEVELS.normal).look,
         margin: (LEVELS[this.level] ?? LEVELS.normal).brake,
         reaction: r0 + (r1 - r0) * react(),
