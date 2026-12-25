@@ -346,7 +346,11 @@ function pickTeams(others, k, pick, seed) {
   } else idx = Array.from({ length: k }, (_, i) => i);
   return idx.map((i) => others[i]);
 }
-const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced'];
+// Up to 10 cars the first ten (3 aggressive, 4 balanced, 2 smooth, 1 rookie), as ever; a bigger field deals from the rest
+// as well (#152), so 21 AI cars are 5 aggressive, 8 balanced, 6 smooth and 2 rookies rather than the ten dealt round again
+// (7 aggressive): a crowd with a quarter of its drivers aggressive, not a third, and the rookies at a tenth still
+export const STYLE_DECK = ['aggressive', 'balanced', 'smooth', 'aggressive', 'balanced', 'rookie', 'balanced', 'smooth', 'aggressive', 'balanced',
+  'smooth', 'balanced', 'aggressive', 'smooth', 'balanced', 'rookie', 'smooth', 'balanced', 'aggressive', 'smooth', 'balanced'];
 
 /**
  * AI chaos (the Settings slider, 0..1): how far apart the drivers race. CHAOS_DEFAULT is the
@@ -1971,11 +1975,22 @@ export function massSpeed(mass, v) {
   return (MASS / mass) ** (0.5 * share + 0.075 * (1 - share));
 }
 
-/** Pace ladder: the team at `index` in TEAMS order (quickest first) at difficulty `level`. */
-export function teamPace(index, level = 'normal') {
+/**
+ * Pace ladder: the team at `index` in TEAMS order (quickest first) at difficulty `level`; `seat` 1 is the team's second
+ * driver (#152), SECOND_SEAT of a step down the ladder slower than its lead (seat 0).
+ */
+export function teamPace(index, level = 'normal', seat = 0) {
   const L = LEVELS[level] ?? LEVELS.normal;
-  return L.top - index * L.spread;
+  return L.top - (index + (seat ? SECOND_SEAT : 0)) * L.spread;
 }
+/**
+ * The second driver's pace gap to the team's lead, as a share of the step between two teams (LEVELS.spread). Half a step
+ * makes the 22-car field one even ladder of half steps (lead, second, next team's lead ...): no two cars of the same pace
+ * (twins of equal pace swapped places over and over at 22), and the slowest second driver only half a step below the slowest
+ * lead. That is 0.25% at Normal and Easy, 0.2% at Hard and 0.125% at Expert: 0.1-0.2 s on a 90 s lap, a real teammate gap,
+ * and well inside a style's own spread (corner 0.99-1.015), so a second driver can still beat its lead on the day.
+ */
+export const SECOND_SEAT = 0.5;
 
 /**
  * The race: the player plus `opponents` AI cars from the other teams. The grid lines up
@@ -2058,7 +2073,7 @@ export class Race {
     // (reactions from a stream of their own: the styles and tyres a seed deals are as they were)
     const react = mulberry32(seed ^ 0x5bd1e995);
     const ai = this.ai;
-    const deck = Array.from({ length: ai.length }, (_, i) => STYLE_DECK[i % STYLE_DECK.length]); // (a bigger field than the deck: dealt round again)
+    const deck = Array.from({ length: ai.length }, (_, i) => STYLE_DECK[i % STYLE_DECK.length]); // (the first ai.length of it; a field bigger still is dealt round again)
     for (let i = deck.length - 1; i > 0; i--) {
       const j = Math.floor(rand() * (i + 1));
       [deck[i], deck[j]] = [deck[j], deck[i]];
@@ -2072,7 +2087,7 @@ export class Race {
       e.style = STYLES[deck[k] ?? 'balanced'];
       e.physics.compound = pickTyre(e.style.tyres); // kept through resets and respawns
       e.driver = new AIDriver(e, this.line, {
-        pace: teamPace(this.teams.indexOf(e.team), this.level),
+        pace: teamPace(this.teams.indexOf(e.team), this.level, e.seat),
         look: (LEVELS[this.level] ?? LEVELS.normal).look,
         margin: (LEVELS[this.level] ?? LEVELS.normal).brake,
         reaction: r0 + (r1 - r0) * react(),
