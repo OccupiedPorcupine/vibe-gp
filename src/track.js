@@ -25,6 +25,7 @@ import { TerrainJobs } from './terrainJobs.js';
 import { racingLine } from './ai.js';
 import { planFurniture, POST_EVERY } from './furniturePlan.js';
 import { buildFurniture } from './furniture.js';
+import { BoardField } from './boards.js';
 import { MOBILE } from './quality.js';
 
 // Night look for scenery.illuminated circuits: towers every `spacing` m, the dark beyond
@@ -274,7 +275,9 @@ export class Track {
 
   /**
    * The trackside furniture (src/furniturePlan.js, src/furniture.js), placed from the AI's speed
-   * plan. Returns the plan (items and braking zones), for scripts and the free camera.
+   * plan. Returns the plan (items and braking zones), for scripts and the free camera. The
+   * braking boards (only their plan, which doesn't depend on the stands, buildings and masts: they
+   * all stand beyond the barriers) are the same as the headless races' (scripts/ai-check.mjs).
    */
   buildFurniture(masts = []) {
     const P = this.path, stands = this.stands ?? [];
@@ -285,7 +288,10 @@ export class Track {
     const blocked = (x, z, r) => onStand(x, z, r) || (this.city?.roofAt(x, z, r + 0.3) ?? null) !== null ||
       masts.some((m) => Math.hypot(m.x - x, m.z - z) < r + MAST_CLEAR);
     const plan = planFurniture(P, racingLine(P), { postEvery: MOBILE ? POST_EVERY * 2 : POST_EVERY, blocked });
-    buildFurniture(P, plan, this.group, { groundAt: (x, z) => this.field.sample(x, z).y, shadows: !MOBILE });
+    this.furnitureMesh = buildFurniture(P, plan, this.group, { groundAt: (x, z) => this.field.sample(x, z).y, shadows: !MOBILE });
+    // the braking boards stand beside the track, and break when a car hits one (src/boards.js;
+    // main.js steps them and throws the pieces)
+    this.boards = new BoardField(P, plan.boards);
     return plan;
   }
 

@@ -150,7 +150,7 @@ Everything below runs from the repository root. The headless scripts run the rea
 | `node scripts/load-bench.mjs [track ...]` | Where a track's loading time goes, cold and warm |
 | `node scripts/track-hash.mjs [track ...]` | A track builds identically with and without the terrain workers. Exits 1 on any difference |
 
-There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `launch-check`, `debris-check`, `giveback-check`, `road-pit-check`, `brake-check`, `vlim-check`, `carshape-check`); each documents itself in its first lines.
+There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `launch-check`, `debris-check`, `furniture-check`, `boards-check`, `giveback-check`, `road-pit-check`, `brake-check`, `vlim-check`, `carshape-check`); each documents itself in its first lines.
 
 `perf-bench`, `load-bench` and `track-hash` drive a real Chrome. Start a dev server first (`pnpm dev`; they use port 5173 unless `PORT=` or `URL=` says otherwise) and have [playwright-core](https://www.npmjs.com/package/playwright-core) installed somewhere: `PLAYWRIGHT_FROM` is the `node_modules` directory it is loaded from, and `CHROME` is the Chrome executable (the default is the macOS path). Their defaults are set for one developer's machine, so set both. They open a visible window and want a quiet machine, since they measure timing.
 
@@ -166,6 +166,7 @@ There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `l
 - `src/grandstands.js`: picks grandstand sites (opposite the pits and around the tightest corners, clear of the circuit) and builds stepped, roofed stands with an instanced, animated crowd
 - `src/night.js`: night races (`night` in a track definition): floodlight towers with lamp halos, a floodlit-area mask that leaves the land beyond the circuit dark, and a pool of point lights that follows the camera between the nearest towers
 - `src/ads.js`: the canvas atlas of made-up trackside sponsor boards
+- `src/furniturePlan.js`, `src/furniture.js`, `src/boards.js`: the trackside furniture, placed from the AI's speed plan. Braking-distance boards (300, 200, 100, 50 m) stand on the outside of the approach to each big stop, beside the track on the verge or run-off a few metres past the kerb, or on top of the barrier where the wall is right at the kerb (street circuits). A car that runs into one breaks it: it loses a little speed but takes no damage, the board's face and posts fly off as debris, and it stays down until the race is restarted. Marshal posts and the pit-lane signs stand behind the barriers. Everything is one merged mesh per circuit
 - `src/car.js`: the car model (current-era F1 shape: multi-element wings, downwash sidepods, sculpted floor, working mirrors)
 - `src/freecam.js`: the free camera (V)
 - `src/director.js`: director mode (M): every car's onboard monitor down the left of the view, with the main view and the highlights
@@ -185,7 +186,7 @@ There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `l
 - `src/flags.js`, `src/safetyCar.js`, `src/safetyCarView.js`, `src/gtCar.js`: yellow flags, the safety car's behaviour, and its on-screen body
 - `src/pitStop.js`, `src/pitCrew.js`, `src/pitBoxes.js`, `src/boxMarker.js`: pit stops in the player's own box, the crews, and the garage fronts and box markings
 - `src/sectors.js`: the three timed sectors per lap
-- `src/debris.js`, `src/marshals.js`: parts that break off in a crash, and the crane that removes a retired car
+- `src/debris.js`, `src/marshals.js`: parts that break off in a crash (and the pieces of a broken braking board), and the crane that removes a retired car
 - `src/terrain.js`, `src/terrainCore.js`, `src/terrainJobs.js`, `src/terrainWorker.js`, `src/land.js`, `src/cityscape.js`, `src/horizon.js`, `src/runoffPlan.js`: the ground, trees, land cover, city blocks, skyline and run-off around a circuit (the terrain's heavy part runs in a Web Worker)
 - `src/staticScene.js`, `src/post.js`, `src/quality.js`: merged static meshes, the post-processing pipeline, and the graphics quality profiles
 - `src/settings.js`, `src/pause.js`, `src/touch.js`: the Settings popup, the pause menu and the touch controls

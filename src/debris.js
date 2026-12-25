@@ -46,6 +46,7 @@ export function stepDebris(fleet, path, dt) {
       p.age += dt;
       if (p.age >= DEBRIS.life + DEBRIS.fade) {
         car.debris.remove(p.obj);
+        p.dispose?.();
         list.splice(k, 1);
         continue;
       }
@@ -177,7 +178,7 @@ function hitBy(p, car, dt) {
   // damage: once per hit (a piece dragged along under the car doesn't keep cutting)
   const last = p.hits.get(car) ?? -Infinity;
   p.hits.set(car, p.age);
-  if (p.age - last < DEBRIS.again || !car.damageOn) return;
+  if (p.age - last < DEBRIS.again || !car.damageOn || p.harmless) return; // (a broken braking board's pieces: src/boards.js)
   const amount = DEBRIS.damage * Math.min(1.5, (closing - DEBRIS.hitMin) / (DEBRIS.hitFull - DEBRIS.hitMin));
   if (amount <= 0) return;
   // where it landed, in the car frame: which side, how far forward
