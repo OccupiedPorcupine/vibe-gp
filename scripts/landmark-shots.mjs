@@ -29,11 +29,11 @@ const { chromium } = require('playwright-core');
 const SPOTS = {
   monaco: [
     { s: 2600, label: 'harbour from the pool', look: [230, 60, 0] },
-    { s: 770, label: 'Casino Square', look: [560, 455, 45] },
+    { s: 770, label: 'Casino Square' },
     { s: 1225, label: 'hairpin', look: [700, 500, 20] },
     { s: 1890, label: 'tunnel exit' },
-    { s: 2790, label: 'palace from Rascasse', look: [-93, -408, 60] },
-    { s: 30, label: 'palace from the start', look: [-93, -408, 60], back: true },
+    { s: 2790, label: 'palace from Rascasse' },
+    { s: 30, label: 'palace from the start', back: true },
   ],
   jeddah: [{ s: 1840, label: 'esses', look: [-124, 1682, 60] }, { s: 1640, label: 'esses from afar', look: [-124, 1682, 50] }],
 };
