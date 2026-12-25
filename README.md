@@ -133,7 +133,7 @@ The gear in the top-right corner opens **Settings**: traction control (traction,
 
 ### Checks and benchmarks
 
-Everything below runs from the repository root. The headless scripts run the real physics and AI in Node with no browser. `collision-check`, `grid-check`, `sc-check`, `sector-check` and `track-hash` exit 1 when a check fails. `scripts/` also holds the importers and data fetchers (`import-track.mjs`, `fetch-*.mjs`, `ai-learn.mjs`, `tyre-work.mjs`, `track-cards.mjs`); each starts with a comment saying what it does.
+Everything below runs from the repository root. The headless scripts run the real physics and AI in Node with no browser. `collision-check`, `grid-check`, `lap-check`, `sc-check`, `sector-check` and `track-hash` exit 1 when a check fails. `scripts/` also holds the importers and data fetchers (`import-track.mjs`, `fetch-*.mjs`, `ai-learn.mjs`, `tyre-work.mjs`, `track-cards.mjs`); each starts with a comment saying what it does.
 
 | Command | What it checks |
 | --- | --- |
@@ -142,6 +142,7 @@ Everything below runs from the repository root. The headless scripts run the rea
 | `node scripts/ai-scenarios.mjs [track ...] [--level hard] [--compare]` | Scripted two-car overtaking trials (braking zone, straight, corner) and how often they end in a clean pass, contact or a car off |
 | `node scripts/collision-check.mjs` | The car-box geometry and scripted crashes: walls, car-to-car contact, launches, landings |
 | `node scripts/grid-check.mjs [track] [seed] [seconds]` | A player who sits on the grid doesn't cause a yellow or a safety car |
+| `node scripts/lap-check.mjs [track ...]` | Lap counting from the grid to the flag, on a track whose grid starts ahead of the timing line and on one that doesn't: crossings, the flag, the finish order and no part lap timed. Exits 1 on a failure |
 | `node scripts/sc-check.mjs [track] [seed]` | A stopped car brings the safety car out, the field queues behind it, and racing resumes |
 | `node scripts/sector-check.mjs [track ...]` | Sector timing adds up to the lap time, for AI races with a clock on every car |
 | `node scripts/track-check.mjs <track> [outDir]` | A track definition: lap length, tightest corner, sections too close together, an autopilot lap and a pit-lane lap. Writes an SVG map to `track-check/<track>.svg` |
@@ -204,7 +205,7 @@ node scripts/import-track.mjs <id>     # centreline, pit lane, start line and co
 node scripts/fetch-elevation.mjs <id>  # real height profile (DEM or LiDAR), calibrated to published figures
 ```
 
-The importer joins the circuit's raceway ways (and, for street circuits, its OSM relation's roads) into a graph and takes the lap as the cycle closest to the official length; `via` / `avoid` points pick between layouts of similar length. Direction comes from the raceway ways' oneway tags, the start line from the `raceway=finish` node where mapped. A track's `scenery` sets tree cover, conifers, palms, desert or dune ground, and city blocks around street circuits.
+The importer joins the circuit's raceway ways (and, for street circuits, its OSM relation's roads) into a graph and takes the lap as the cycle closest to the official length; `via` / `avoid` points pick between layouts of similar length. Direction comes from the raceway ways' oneway tags, the start line from the `raceway=finish` node where mapped. That is the timing line: laps, sectors and the chequered flag go from it. Some circuits start the race from a line of their own further up the straight (Silverstone, Mexico City, Las Vegas, Singapore): `grid: [lat, lon]` in the circuit's entry gives the track a `gridAt` (lap metres past the timing line), and the grid boxes, a white start line and the start gantry go there. The grid is built back from its start line, pole 11 m behind it and 8 m a slot; the front of such a grid sits ahead of the timing line, so lap 1 is the shorter run from the grid to the line, as in real F1, and the race is that much shorter than its laps. A track's `scenery` sets tree cover, conifers, palms, desert or dune ground, and city blocks around street circuits.
 
 Made-up tracks: create `src/tracks/<id>.js` (see `oval.js` for the format) and register it in `src/tracks/index.js`.
 
