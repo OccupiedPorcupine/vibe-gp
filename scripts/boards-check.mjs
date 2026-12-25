@@ -47,10 +47,13 @@ function carAt(P, x, z, tx, tz, speed) {
 /**
  * Drive `car` (coasting, wheel straight) for up to `seconds`, the boards stepped after it as in
  * the game, stopping 0.4 s after it breaks one (the car would go on into the barrier behind it).
- * Returns { broke (how many), at (its speed just before the step it broke one), after }.
+ * Returns { broke (how many), at (its speed just before the step it broke one), after, dmg, events
+ * (its damage 0.03 s after the hit: any the board did, and none yet from a barrier close behind it:
+ * on Montreal's narrow run-off a car at 162 km/h is into the barrier 0.1 s after the board) }.
  */
 function drive(field, car, seconds) {
-  const out = { broke: 0, at: null, after: null };
+  const out = { broke: 0, at: null, after: null, dmg: null, events: null };
+  let hitT = null;
   let until = seconds;
   for (let t = 0; t < until; t += DT) {
     car.step({ throttle: 0, brake: 0, steer: 0 }, DT);
@@ -60,6 +63,11 @@ function drive(field, car, seconds) {
       out.at = v0;
       out.after = Math.hypot(car.vel.x, car.vel.z);
       until = Math.min(until, t + 0.4); // then stop, before it reaches the barrier behind
+      hitT = t;
+    }
+    if (hitT !== null && out.dmg === null && t >= hitT + 0.03) {
+      out.dmg = damageTotal(car);
+      out.events = car.damage.events.length;
     }
     out.broke += n;
   }
@@ -88,7 +96,7 @@ for (const id of ids.length ? ids : ['spa', 'silverstone', 'monaco']) {
         const lost = 1 - r.after / r.at;
         check(lost > 0 && lost <= BOARDS.knock + 1e-9, `${id}:   it only takes the small knock`, `${(lost * 100).toFixed(1)}% of its speed, ${((r.at - r.after) * 3.6).toFixed(1)} km/h`);
       }
-      check(damageTotal(car) === 0 && car.damage.events.length === 0, `${id}:   and no damage`, `damage ${damageTotal(car).toFixed(3)}, ${car.damage.events.length} events`);
+      check(r.dmg === 0 && r.events === 0, `${id}:   and no damage`, `damage ${r.dmg?.toFixed(3)}, ${r.events} events, 0.03 s after the hit`);
       // another car through the same spot: it's down already
       const again = carAt(P, sx, sz, b.x, b.z, speed);
       check(drive(field, again, (45 / speed) * 1.3).broke === 0 && field.broken === 1, `${id}:   a broken board stays broken (another car through it counts nothing)`);
