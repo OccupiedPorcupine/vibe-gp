@@ -12,7 +12,47 @@ export default {
   name: "Circuit of the Americas",
   country: "United States",
   realLength: 5513, // metres, official lap length
-  width: 14,
+  width: 12.5,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // 2026-12; by eye and against its 2023 capture in the stadium section) by
+  // scripts/research/aerial-width.mjs: the median over each stretch, rounded to 0.5 m (+-1 m),
+  // checked against OSM's road-surface polygons; see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 20, width: 14.5 }, // start/finish straight: 14.0-14.6 m (polygons 14.8); the centreline runs ~2 m left of the road's middle here
+    { at: 250, width: 14.5 },
+    { at: 280, width: 21.5 }, // Turn 1 braking zone: the road opens out past the end of the pit exit line, 20-23 m
+    { at: 330, width: 28.5 }, // Turn 1 entry: 28-29.5 m (polygons 28)
+    { at: 360, width: 20 }, // Turn 1 apex: 18-20 m
+    { at: 391, width: 16 }, // Turn 1 exit: 15.5-16.5 m
+    { at: 447, width: 14.5 },
+    { at: 523, width: 12.5 }, // Turn 2 to Turn 10 (the climb, the esses): 12.0-13.3 m, esses 12.2-13.0 m (polygons 12.3-13)
+    { at: 2058, width: 12.5 },
+    { at: 2173, width: 14 },
+    { at: 2258, width: 24 }, // Turn 11 entry: 18-25 m (polygons 24)
+    { at: 2297, width: 16.5 }, // Turn 11 exit: 15-17.5 m
+    { at: 2350, width: 14.5 },
+    { at: 2416, width: 13.5 }, // back straight: 12.7-14.3 m (polygons 13.5-14.3)
+    { at: 3071, width: 13.5 },
+    { at: 3171, width: 15.5 }, // run to Turn 12: 15.0-16.0 m (polygons 15-16)
+    { at: 3370, width: 16 },
+    { at: 3457, width: 18.5 }, // Turn 12: 17-19 m (polygons 19.3; 22-24 m for ~15 m on the outside at the apex)
+    { at: 3497, width: 15.5 },
+    { at: 3526, width: 15 }, // Turn 13, Turn 14: 14.5-16 m by eye (2023 capture +0.8 m: 14.5-15.9; polygons 14-15.8)
+    { at: 3796, width: 15 },
+    { at: 3856, width: 12.5 }, // Turn 15: 12-12.5 m
+    { at: 3900, width: 12.5 },
+    { at: 3945, width: 16 }, // Turn 15 exit: 15-18 m (polygons 17.5)
+    { at: 3986, width: 12.5 }, // Turn 16 to Turn 19: 12.0-12.8 m (polygons 12.5-13)
+    { at: 4159, width: 12.5 },
+    { at: 4195, width: 15.5 }, // Turn 17 entry: 15-16 m (polygons 15)
+    { at: 4235, width: 12.5 },
+    { at: 4735, width: 12.5 },
+    { at: 4798, width: 14 }, // Turn 19 to Turn 20: 13.8-14.5 m (polygons 13.8)
+    { at: 4949, width: 14 },
+    { at: 5005, width: 13 }, // Turn 20: 12.6-13.0 m
+    { at: 5083, width: 14.5 },
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 30.1318949, lon: -97.6398319, projLat: 30.1328 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
