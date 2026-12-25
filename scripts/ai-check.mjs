@@ -179,7 +179,8 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
         s.best = Math.min(s.best, race.time - s.lapStart);
         s.laps[s.lastLap - 1] = race.time - s.lapStart;
       }
-      s.lapStart = race.time;
+      // (not from the grid ahead of the line, TrackPath.gridAt: lap 1 is then a part lap, untimed)
+      s.lapStart = e.progress - (e.lap - 1) * P.length < 50 ? race.time : null;
       s.lastLap = e.lap;
     }
   }
