@@ -5,6 +5,7 @@
 // regenerate after changing the car physics, the AI or a track.
 export const TYRE_WORK = {
   albertpark: [0.828, 1.02],
+  bahrain: [0.807, 1.019],
   baku: [0.75, 1.055],
   barcelona: [1.002, 1.225],
   cota: [0.988, 1.14],
@@ -13,6 +14,7 @@ export const TYRE_WORK = {
   interlagos: [0.899, 1.158],
   jeddah: [0.865, 0.995],
   lasvegas: [0.767, 0.988],
+  mexico: [0.866, 1.091],
   monaco: [0.966, 1.387],
   montreal: [0.804, 1.033],
   monza: [0.691, 0.859],

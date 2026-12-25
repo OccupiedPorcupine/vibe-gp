@@ -3,6 +3,7 @@
 // circuits that are not on it: Imola, Sepang, the Nürburgring and its 24h layout with the Nordschleife.
 import oval from './oval.js';
 import suzuka from './suzuka.js';
+import bahrain from './bahrain.js';
 import jeddah from './jeddah.js';
 import albertpark from './albertpark.js';
 import montreal from './montreal.js';
@@ -16,6 +17,7 @@ import monza from './monza.js';
 import baku from './baku.js';
 import singapore from './singapore.js';
 import cota from './cota.js';
+import mexico from './mexico.js';
 import interlagos from './interlagos.js';
 import lasvegas from './lasvegas.js';
 import yasmarina from './yasmarina.js';
@@ -25,6 +27,7 @@ import nurburgring from './nurburgring.js';
 import nordschleife from './nordschleife.js';
 
 import suzukaLand from './land/suzuka.js';
+import bahrainLand from './land/bahrain.js';
 import jeddahLand from './land/jeddah.js';
 import albertparkLand from './land/albertpark.js';
 import montrealLand from './land/montreal.js';
@@ -38,6 +41,7 @@ import monzaLand from './land/monza.js';
 import bakuLand from './land/baku.js';
 import singaporeLand from './land/singapore.js';
 import cotaLand from './land/cota.js';
+import mexicoLand from './land/mexico.js';
 import interlagosLand from './land/interlagos.js';
 import lasvegasLand from './land/lasvegas.js';
 import yasmarinaLand from './land/yasmarina.js';
@@ -93,6 +97,8 @@ const FAR = {
   silverstone: () => import('./land/osm/silverstone-far.js'),
   baku: () => import('./land/osm/baku-far.js'),
   cota: () => import('./land/osm/cota-far.js'),
+  bahrain: () => import('./land/osm/bahrain-far.js'),
+  mexico: () => import('./land/osm/mexico-far.js'),
 };
 
 // The circuits' landmark files (src/landmarks.js has the format), each its own small chunk
@@ -102,13 +108,13 @@ const LANDMARKS = {
 
 export const TRACKS = [
   oval, ...[
-    [jeddah, jeddahLand, () => import('./land/osm/jeddah.js')], [albertpark, albertparkLand, () => import('./land/osm/albertpark.js')], [suzuka, suzukaLand, () => import('./land/osm/suzuka.js')],
+    [bahrain, bahrainLand, () => import('./land/osm/bahrain.js')], [jeddah, jeddahLand, () => import('./land/osm/jeddah.js')], [albertpark, albertparkLand, () => import('./land/osm/albertpark.js')], [suzuka, suzukaLand, () => import('./land/osm/suzuka.js')],
     [montreal, montrealLand, () => import('./land/osm/montreal.js')], [monaco, monacoLand, () => import('./land/osm/monaco.js')],
     [barcelona, barcelonaLand, () => import('./land/osm/barcelona.js')], [silverstone, silverstoneLand, () => import('./land/osm/silverstone.js')], [spa, spaLand, () => import('./land/osm/spa.js')], [hungaroring, hungaroringLand, () => import('./land/osm/hungaroring.js')], [zandvoort, zandvoortLand, () => import('./land/osm/zandvoort.js')],
     [monza, monzaLand, () => import('./land/osm/monza.js')],
     [baku, bakuLand, () => import('./land/osm/baku.js')],
     [singapore, singaporeLand, () => import('./land/osm/singapore.js')],
-    [cota, cotaLand, () => import('./land/osm/cota.js')],
+    [cota, cotaLand, () => import('./land/osm/cota.js')], [mexico, mexicoLand, () => import('./land/osm/mexico.js')],
     [interlagos, interlagosLand, () => import('./land/osm/interlagos.js')], [lasvegas, lasvegasLand, () => import('./land/osm/lasvegas.js')], [yasmarina, yasmarinaLand, () => import('./land/osm/yasmarina.js')], [imola, imolaLand, () => import('./land/osm/imola.js')],
     [sepang, sepangLand, () => import('./land/osm/sepang.js')],
     [nurburgring, nurburgringLand, () => import('./land/osm/nurburgring.js')], [nordschleife, nordschleifeLand, () => import('./land/osm/nordschleife.js')],
