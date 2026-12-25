@@ -2,8 +2,11 @@
 // signs that src/furniturePlan.js places. Everything is one merged mesh per circuit with one
 // material, so the lot costs a single draw call (plus its shadow): the faces come from one
 // canvas atlas, and the plain parts (legs, cabins, backs) from swatches of solid colour in it.
-// The braking boards stand beside the track (on the run-off, or on top of the barrier where there
-// is none); the marshal posts and pit signs stand beyond the barriers.
+// The braking boards stand beside the track and break when a car hits one (src/boards.js): each
+// board's triangles are a known run of the index, so a broken one is cut out of the merged mesh
+// (the run made degenerate, a re-upload of the index and no extra draw), and its face and posts
+// are thrown as two pieces of debris (src/debris.js), each its own mesh until it's cleared.
+// Restoring them writes the runs back. The marshal posts and pit signs stand beyond the barriers.
 //
 // Night (#148: only real light sources glow): the boards and signs are only lit, never
 // self-lit. The marshal posts' LED flag panels are lights, but blank under green running, so
@@ -299,6 +302,10 @@ function furnitureMaterial() {
 /**
  * Draw a plan (planFurniture) into `group` as one mesh. heightAt(x, z): the ground's height
  * there (the terrain); the road's comes from the track. shadows: cast them (not on Low).
+ * Returns { mesh, hide(board), restore(), pieces(board) } or null (nothing to draw): hide()
+ * cuts a braking board (plan.boards[k]) out of the mesh, restore() puts every one back, and
+ * pieces() gives it as two meshes in the world (its face on the back plate, and its posts),
+ * for debris.
  */
 export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shadows = true } = {}) {
   const b = new Builder();
@@ -308,12 +315,52 @@ export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shad
     const road = g.i !== undefined ? P.roadY(g.i, g.lat) : pit.py[g.j];
     return [road, Math.min(road, groundAt(it.x, it.z))];
   };
-  for (const it of [...plan.boards, ...plan.signs]) addBoard(b, it, ...heights(it), it.face);
+  const runs = []; // per board: [first index, count]
+  for (const it of plan.boards) {
+    const at = b.idx.length;
+    addBoard(b, it, ...heights(it), it.face);
+    runs.push([at, b.idx.length - at]);
+  }
+  for (const it of plan.signs) addBoard(b, it, ...heights(it), it.face);
   for (const it of plan.posts) addPost(b, it, ...heights(it), P.tx[it.ground.i], P.tz[it.ground.i]);
   if (!b.idx.length) return null;
-  const mesh = new THREE.Mesh(b.geometry(), furnitureMaterial());
+  const geo = b.geometry();
+  const mesh = new THREE.Mesh(geo, furnitureMaterial());
   mesh.castShadow = shadows;
   mesh.receiveShadow = true;
+  mesh.userData.dynamic = true; // its index changes when a board breaks: not for mergeStatic
   group.add(mesh);
-  return mesh;
+  const index = geo.index, whole = index.array.slice();
+  let cut = false;
+  return {
+    mesh,
+    hide(board) {
+      const [at, n] = runs[board.id];
+      index.array.fill(0, at, at + n); // degenerate: nothing drawn
+      index.needsUpdate = true;
+      cut = true;
+    },
+    restore() {
+      if (!cut) return;
+      index.array.set(whole);
+      index.needsUpdate = true;
+      cut = false;
+    },
+    pieces(board) {
+      const [road] = heights(board);
+      // built square to its own axes (facing +z) and posed in the world, so its bounding box is
+      // tight (debris measures its size from it); the posts from the ground up, pulled out of it
+      const local = { ...board, x: 0, z: 0, fx: 0, fz: 1 };
+      return ['plate', 'legs'].map((part) => {
+        const pb = new Builder();
+        addBoard(pb, local, 0, SINK, board.face, part);
+        const m = new THREE.Mesh(pb.geometry(), mesh.material);
+        m.position.set(board.x, road, board.z);
+        m.rotation.y = Math.atan2(board.fx, board.fz);
+        m.castShadow = shadows;
+        m.receiveShadow = true;
+        return m;
+      });
+    },
+  };
 }

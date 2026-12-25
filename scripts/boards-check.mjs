@@ -1,0 +1,135 @@
+// Breakable braking boards (#234, src/boards.js) on the real physics at 120 Hz:
+//
+//   node scripts/boards-check.mjs [trackId ...]       (default: spa silverstone monaco; exits 1 on any failure)
+//
+// On each circuit, for a braking board on the run-off (and one on top of a barrier, where there is one):
+// 1. A car driven off the road straight into a run-off board breaks it, at speed and slowly. It loses
+//    only the small knock (BOARDS.knock of its speed, nothing like a wall) and takes no damage.
+// 2. A car passing a metre clear of a board doesn't break it, and neither does a car on the road
+//    beside a board mounted on top of the barrier (it stands over the wall, above the cars).
+// 3. A broken board stays broken (another car through the spot doesn't count it again), and
+//    reset() (a restart, a new race) puts every board back up.
+// 4. Cheap: a car on the racing line has a board in its cell on only a few spots round the lap.
+globalThis.location ??= { search: '' };
+globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
+globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo() {} bezierCurveTo() {} quadraticCurveTo() {} arc() {} ellipse() {} rect() {} closePath() {} };
+const { TRACKS } = await import('../src/tracks/index.js');
+const { TrackPath, cellKey } = await import('../src/trackPath.js');
+const { CarPhysics } = await import('../src/physics.js');
+const { racingLine } = await import('../src/ai.js');
+const { planFurniture } = await import('../src/furniturePlan.js');
+const { BoardField, BOARDS } = await import('../src/boards.js');
+
+let failures = 0;
+const check = (ok, label, detail = '') => {
+  if (!ok) failures++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}${detail ? `  (${detail})` : ''}`);
+};
+const DT = 1 / 120;
+const damageTotal = (c) => {
+  const d = c.damage;
+  return [...d.wing, d.rearWing, ...d.floor, ...d.sidepod, ...d.mirror, ...d.suspension, ...d.tyre, d.engine].reduce((a, b) => a + b, 0);
+};
+
+/** A car at (x, z) heading for (tx, tz) at `speed`, coasting. */
+function carAt(P, x, z, tx, tz, speed) {
+  const yaw = Math.atan2(tx - x, tz - z);
+  const q = P.query(x, z);
+  const c = new CarPhysics(P, { x, z, y: P.heightAt(q.s, q.lateral), yaw });
+  c.damageOn = true;
+  c.vel.x = Math.sin(yaw) * speed;
+  c.vel.z = Math.cos(yaw) * speed;
+  c.speed = speed;
+  for (const w of c.wheels) w.omega = speed / w.r;
+  return c;
+}
+
+/**
+ * Drive `car` (coasting, wheel straight) for up to `seconds`, the boards stepped after it as in
+ * the game, stopping 0.4 s after it breaks one (the car would go on into the barrier behind it).
+ * Returns { broke (how many), at (its speed just before the step it broke one), after }.
+ */
+function drive(field, car, seconds) {
+  const out = { broke: 0, at: null, after: null };
+  let until = seconds;
+  for (let t = 0; t < until; t += DT) {
+    car.step({ throttle: 0, brake: 0, steer: 0 }, DT);
+    const v0 = Math.hypot(car.vel.x, car.vel.z);
+    const n = field.step([car]);
+    if (n && out.at === null) {
+      out.at = v0;
+      out.after = Math.hypot(car.vel.x, car.vel.z);
+      until = Math.min(until, t + 0.4); // then stop, before it reaches the barrier behind
+    }
+    out.broke += n;
+  }
+  return out;
+}
+
+const ids = process.argv.slice(2);
+for (const id of ids.length ? ids : ['spa', 'silverstone', 'monaco']) {
+  const P = new TrackPath(TRACKS.find((t) => t.id === id));
+  const plan = planFurniture(P, racingLine(P));
+  const field = new BoardField(P, plan.boards);
+  console.log(`\n${id}: ${field.boards.length} boards (${plan.boards.filter((b) => b.mount === 'runoff').length} on the run-off)`);
+  // the first board on the run-off with a clear run at it from the road (a straight bit)
+  const runoff = field.boards.find((b) => b.plan.mount === 'runoff');
+  if (runoff) {
+    const b = runoff.plan, i = b.ground.i, side = Math.sign(b.ground.lat);
+    const from = P.wrap(i - Math.round(45 / P.ds)); // 45 m before it, on the road's edge on its side
+    const lat0 = side * (P.hwI[from] - 1.2);
+    const sx = P.px[from] + P.leftX(from) * lat0, sz = P.pz[from] + P.leftZ(from) * lat0;
+    for (const speed of [45, 15]) {
+      field.reset();
+      const car = carAt(P, sx, sz, b.x, b.z, speed);
+      const r = drive(field, car, 45 / speed + 3);
+      check(r.broke === 1 && runoff.broken, `${id}: a car into the ${b.face} board at ${(speed * 3.6).toFixed(0)} km/h breaks it`, `broke ${r.broke}`);
+      if (r.at !== null) {
+        const lost = 1 - r.after / r.at;
+        check(lost > 0 && lost <= BOARDS.knock + 1e-9, `${id}:   it only takes the small knock`, `${(lost * 100).toFixed(1)}% of its speed, ${((r.at - r.after) * 3.6).toFixed(1)} km/h`);
+      }
+      check(damageTotal(car) === 0 && car.damage.events.length === 0, `${id}:   and no damage`, `damage ${damageTotal(car).toFixed(3)}, ${car.damage.events.length} events`);
+      // another car through the same spot: it's down already
+      const again = carAt(P, sx, sz, b.x, b.z, speed);
+      check(drive(field, again, (45 / speed) * 1.3).broke === 0 && field.broken === 1, `${id}:   a broken board stays broken (another car through it counts nothing)`);
+    }
+    // passing a metre clear of it, on its track side, parallel to the track
+    field.reset();
+    {
+      const clear = side * (Math.abs(b.ground.lat) - b.hw - 1.0 - 1.0); // the car's side 1 m from its near edge (half a car is 1 m wide)
+      const px = P.px[from] + P.leftX(from) * clear, pz = P.pz[from] + P.leftZ(from) * clear;
+      const to = P.wrap(i + Math.round(40 / P.ds));
+      const car = carAt(P, px, pz, P.px[to] + P.leftX(to) * clear, P.pz[to] + P.leftZ(to) * clear, 40);
+      check(drive(field, car, 2.5).broke === 0, `${id}: a car passing a metre clear of the board leaves it standing`);
+    }
+    // reset: every board back
+    for (const x of field.boards) x.broken = true;
+    field.broken = field.boards.length;
+    const was = field.reset();
+    check(was.length === field.boards.length && field.broken === 0 && field.boards.every((x) => !x.broken), `${id}: reset() puts every board back up`, `${was.length} restored`);
+  }
+  // a board on top of a barrier: a car on the road at the kerb beside it goes under its overhang
+  const wall = field.boards.find((x) => x.plan.mount === 'wall');
+  if (wall) {
+    field.reset();
+    const b = wall.plan, i = b.ground.i, side = Math.sign(b.ground.lat);
+    const from = P.wrap(i - Math.round(40 / P.ds)), to = P.wrap(i + Math.round(40 / P.ds));
+    const lat = (k) => side * (P.hwI[k] + 0.6); // its wheels on the kerb
+    const car = carAt(P, P.px[from] + P.leftX(from) * lat(from), P.pz[from] + P.leftZ(from) * lat(from), P.px[to] + P.leftX(to) * lat(to), P.pz[to] + P.leftZ(to) * lat(to), 40);
+    check(drive(field, car, 2).broke === 0, `${id}: a car at the kerb beside the ${b.face} board on the barrier goes under it`);
+  }
+  // cheap: along the racing line, the share of spots where a car has any board to test at all
+  {
+    const line = racingLine(P);
+    let some = 0, tests = 0;
+    for (let i = 0; i < P.N; i++) {
+      const lat = line.latAt(i * P.ds);
+      const x = P.px[i] + P.leftX(i) * lat, z = P.pz[i] + P.leftZ(i) * lat;
+      const list = field.grid.get(cellKey(Math.floor(x / 8), Math.floor(z / 8)));
+      if (list) { some++; tests += list.length; }
+    }
+    check(some / P.N < 0.1, `${id}: on the racing line a car has a board to test on only a few spots`, `${((100 * some) / P.N).toFixed(1)}% of the lap, ${(tests / P.N).toFixed(2)} box tests a step on average`);
+  }
+}
+console.log(failures ? `\n${failures} failures` : '\nall ok');
+process.exit(failures ? 1 : 0);
