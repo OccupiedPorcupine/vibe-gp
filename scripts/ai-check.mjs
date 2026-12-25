@@ -241,7 +241,7 @@ for (const e of race.order) {
       wallTouch: sum('touch'), wallHit: sum('wall'), pinned: sum('pinned'), pinnedTime: +sum('pinnedTime').toFixed(1), respawns: sum('respawn'), offTime: +(sum('off') * dt).toFixed(1),
       touches: CONTACTS.touches, hard: CONTACTS.hard, rear: CONTACTS.rear, rearHard: CONTACTS.rearHard, launches: CONTACTS.launches, punctures: tyreDamage.punctures, wheels: tyreDamage.wheels,
       stops: pits.stops, pitWall: pits.wall, pitQueue: +pits.queue.toFixed(1), pitUnsafe: pits.unsafe, pitContacts: pits.contacts, best: best < Infinity ? +best.toFixed(3) : null, yellows: race.flags.stats.yellows, safetyCars: race.flags.stats.safetyCars,
-      passes: rm.passes, swaps: rm.swaps, real: rm.real, where: rm.where, failed: rm.failed, byStyle: rm.byStyle, defends: rm.defends, stuckBehind: +rm.stuckBehindPerCarLap.toFixed(2), stopped: rm.stopped,
+      passes: rm.passes, swaps: rm.swaps, real: rm.real, where: rm.where, failed: rm.failed, byStyle: rm.byStyle, defends: rm.defends, stuckBehind: +rm.stuckBehindPerCarLap.toFixed(2), closePairs: +rm.closePairs.toFixed(1), closeStart: +rm.closeStart.toFixed(1), startTouches: rm.start.touches, startHard: rm.start.hard, stopped: rm.stopped,
     }));
   }
 }
