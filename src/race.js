@@ -28,6 +28,7 @@ export class LapTimer {
     this.best = null;
     this.halfway = false;
     this.prevF = null;
+    this.ahead = false; // started up the road from the line (a grid ahead of it, TrackPath.gridAt): the first crossing ends a part lap
     this.flash = null; // { text, until }
   }
 
@@ -43,7 +44,7 @@ export class LapTimer {
       const crossedBackward = this.prevF < 0.1 && f > 0.9;
       if (crossedForward) this.crossLine();
       if (crossedBackward) this.halfway = false;
-    }
+    } else this.ahead = f > 0 && f < 0.5;
     this.prevF = f;
   }
 
@@ -71,10 +72,11 @@ export class LapTimer {
 
   crossLine() {
     if (this.lap === 0) {
+      // the out lap (or, from a grid up the road from the line, the part lap from it) isn't timed
       this.lap = 1;
       this.lapStart = this.time;
       this.halfway = false;
-      this.flash = { text: 'GO!', until: this.time + 1.5 };
+      if (!this.ahead) this.flash = { text: 'GO!', until: this.time + 1.5 };
       return;
     }
     if (!this.halfway) return;

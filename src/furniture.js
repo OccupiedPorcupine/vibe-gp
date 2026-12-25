@@ -2,7 +2,11 @@
 // signs that src/furniturePlan.js places. Everything is one merged mesh per circuit with one
 // material, so the lot costs a single draw call (plus its shadow): the faces come from one
 // canvas atlas, and the plain parts (legs, cabins, backs) from swatches of solid colour in it.
-// No physics: nothing here collides, and it all stands beyond the barriers.
+// The braking boards stand beside the track and break when a car hits one (src/boards.js): each
+// board's triangles are a known run of the index, so a broken one is cut out of the merged mesh
+// (the run made degenerate, a re-upload of the index and no extra draw), and its face and posts
+// are thrown as two pieces of debris (src/debris.js), each its own mesh until it's cleared.
+// Restoring them writes the runs back. The marshal posts and pit signs stand beyond the barriers.
 //
 // Night (#148: only real light sources glow): the boards and signs are only lit, never
 // self-lit. The marshal posts' LED flag panels are lights, but blank under green running, so
@@ -10,7 +14,7 @@
 import * as THREE from 'three/webgpu';
 import { texture, uv, attribute, float } from 'three/tsl';
 import { nightU } from './night.js';
-import { BOARD, POST } from './furniturePlan.js';
+import { BOARD, POST, WALL_TOP } from './furniturePlan.js';
 import { PIT } from './trackPath.js';
 
 const S = 1024; // atlas size (px)
@@ -26,6 +30,7 @@ const DIGIT = { x: 312, y: 684, w: 60, h: 90, pitch: 64 }; // post-number digits
 const SWATCH = { x: 12, y: 908, size: 40, pitch: 52 };
 const SOLID = { steel: 0x8a8f96, white: 0xecebe6, orange: 0xe8661a, dark: 0x25272b, back: 0x6e7278 };
 const SOLID_KEYS = Object.keys(SOLID);
+const SIGN_BOTTOM = 1.5; // m: the pit-lane signs' lower edge over the road (seen over the wall: they stand behind it)
 const PANEL = { w: 1.0, h: 0.75, bottom: 2.7 }; // m: the LED flag panel, and its height over the road (seen over the wall and the cabin)
 const CABIN_H = 2.3; // m
 const SINK = 0.6; // m: legs and cabins reach this far under the ground they stand on (never floating on a slope)
@@ -231,14 +236,28 @@ function frame(x, y, z, fx, fz) {
 const FACE_TILT = (25 * Math.PI) / 180;
 const faceNormal = (f) => [f.F[0] * Math.cos(FACE_TILT), Math.sin(FACE_TILT), f.F[2] * Math.cos(FACE_TILT)];
 
-/** A board or sign: a face on a back plate on two legs. road: the road height it is set against, ground: the ground under it. */
-function addBoard(b, it, road, ground, cellKey) {
+/**
+ * A board or sign: a face on a back plate on two legs. road: the road height it is set against,
+ * ground: the ground under it. A braking board on top of a barrier (mount 'wall') stands just
+ * over the wall on one post at its outer end, over the concrete. parts: 'plate', 'legs' or both.
+ */
+function addBoard(b, it, road, ground, cellKey, parts = 'both') {
   const w = it.hw * 2, h = BOARD.h, d = BOARD.depth;
   const f = frame(it.x, road, it.z, it.fx, it.fz);
-  const y0 = BOARD.bottom, yc = y0 + h / 2;
-  b.box(f, 0, yc, 0, w, h, d, solidUv('back'));
-  b.quad(f.at(0, yc, d / 2 + 0.004), [f.R[0] * w / 2, 0, f.R[2] * w / 2], [0, h / 2, 0], faceNormal(f), rectUv(CELLS[cellKey]));
-  const low = ground - road - SINK, top = y0 + h * 0.8;
+  const onWall = it.mount === 'wall';
+  const y0 = it.kind === 'board' ? (onWall ? BOARD.wallBottom : BOARD.bottom) : SIGN_BOTTOM, yc = y0 + h / 2;
+  if (parts !== 'legs') {
+    b.box(f, 0, yc, 0, w, h, d, solidUv('back'));
+    b.quad(f.at(0, yc, d / 2 + 0.004), [f.R[0] * w / 2, 0, f.R[2] * w / 2], [0, h / 2, 0], faceNormal(f), rectUv(CELLS[cellKey]));
+  }
+  if (parts === 'plate') return;
+  const top = y0 + h * 0.8;
+  if (onWall) {
+    const low = WALL_TOP - 0.25; // into the wall's top
+    b.box(f, it.outer * (w / 2 - 0.15), (low + top) / 2, -d / 2 - 0.04, 0.09, top - low, 0.07, solidUv('steel'));
+    return;
+  }
+  const low = ground - road - SINK;
   for (const lx of [-1, 1]) b.box(f, lx * (w / 2 - 0.22), (low + top) / 2, -d / 2 - 0.04, 0.09, top - low, 0.07, solidUv('steel'));
 }
 
@@ -283,6 +302,10 @@ function furnitureMaterial() {
 /**
  * Draw a plan (planFurniture) into `group` as one mesh. heightAt(x, z): the ground's height
  * there (the terrain); the road's comes from the track. shadows: cast them (not on Low).
+ * Returns { mesh, hide(board), restore(), pieces(board) } or null (nothing to draw): hide()
+ * cuts a braking board (plan.boards[k]) out of the mesh, restore() puts every one back, and
+ * pieces() gives it as two meshes in the world (its face on the back plate, and its posts),
+ * for debris.
  */
 export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shadows = true } = {}) {
   const b = new Builder();
@@ -292,12 +315,52 @@ export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shad
     const road = g.i !== undefined ? P.roadY(g.i, g.lat) : pit.py[g.j];
     return [road, Math.min(road, groundAt(it.x, it.z))];
   };
-  for (const it of [...plan.boards, ...plan.signs]) addBoard(b, it, ...heights(it), it.face);
+  const runs = []; // per board: [first index, count]
+  for (const it of plan.boards) {
+    const at = b.idx.length;
+    addBoard(b, it, ...heights(it), it.face);
+    runs.push([at, b.idx.length - at]);
+  }
+  for (const it of plan.signs) addBoard(b, it, ...heights(it), it.face);
   for (const it of plan.posts) addPost(b, it, ...heights(it), P.tx[it.ground.i], P.tz[it.ground.i]);
   if (!b.idx.length) return null;
-  const mesh = new THREE.Mesh(b.geometry(), furnitureMaterial());
+  const geo = b.geometry();
+  const mesh = new THREE.Mesh(geo, furnitureMaterial());
   mesh.castShadow = shadows;
   mesh.receiveShadow = true;
+  mesh.userData.dynamic = true; // its index changes when a board breaks: not for mergeStatic
   group.add(mesh);
-  return mesh;
+  const index = geo.index, whole = index.array.slice();
+  let cut = false;
+  return {
+    mesh,
+    hide(board) {
+      const [at, n] = runs[board.id];
+      index.array.fill(0, at, at + n); // degenerate: nothing drawn
+      index.needsUpdate = true;
+      cut = true;
+    },
+    restore() {
+      if (!cut) return;
+      index.array.set(whole);
+      index.needsUpdate = true;
+      cut = false;
+    },
+    pieces(board) {
+      const [road] = heights(board);
+      // built square to its own axes (facing +z) and posed in the world, so its bounding box is
+      // tight (debris measures its size from it); the posts from the ground up, pulled out of it
+      const local = { ...board, x: 0, z: 0, fx: 0, fz: 1 };
+      return ['plate', 'legs'].map((part) => {
+        const pb = new Builder();
+        addBoard(pb, local, 0, SINK, board.face, part);
+        const m = new THREE.Mesh(pb.geometry(), mesh.material);
+        m.position.set(board.x, road, board.z);
+        m.rotation.y = Math.atan2(board.fx, board.fz);
+        m.castShadow = shadows;
+        m.receiveShadow = true;
+        return m;
+      });
+    },
+  };
 }

@@ -2,9 +2,15 @@
 // the pit-lane signs stand. Pure maths on the TrackPath and the AI's racing line, no rendering,
 // so scripts/furniture-check.mjs can check every circuit in Node; src/furniture.js draws it.
 //
-// None of it is physical: nothing collides with it, and it all stands beyond the barriers
-// (behind the concrete, or against its back face where there's no room), clear of every
-// section's road, run-off and barrier and of the pit lane and its garages.
+// The braking boards stand beside the track (#234), as on a real circuit: on the verge or the
+// run-off between the kerb and the barrier, a few metres past the kerb, where a car that runs
+// wide can hit one (src/boards.js breaks it). Where the wall is right at the kerb (the street
+// circuits) they are mounted on top of the barrier instead, overhanging its track face above
+// the cars. They keep off every section's asphalt and kerbs, the pit lane, the strip between
+// it and the track and its entry and exit, and every barrier but the one they are mounted on.
+// The marshal posts and the pit-lane signs stand beyond the barriers, behind the concrete (or
+// against its back face where there's no room), clear of every section's road, run-off and
+// barrier and of the pit lane and its garages. None of those are physical.
 //
 // Braking boards. A real circuit puts 300 / 200 / 100 / 50 m boards on the approach to its big
 // stops, numbered with the distance left to the corner (drivers brake "at the 100"), on the
@@ -27,8 +33,21 @@ const FAR_BOARD = { 300: 150 / 3.6, 200: 110 / 3.6 };
 const APPROACH_CLEAR = 60; // m: boards stand this far past the corner before at least (the car is still turning out of it there)
 // Sizes (m). A little bigger than the ~1.2 x 0.9 m of a real board, so the numbers read at the
 // game's resolution from where a driver needs them (100-200 m out).
-export const BOARD = { w: 1.8, h: 1.2, depth: 0.12, bottom: 1.5 }; // bottom: over the 1.1 m wall from the cockpit
+// bottom: the face's lower edge over the ground on the run-off (real boards stand low on two
+// posts, about 0.5-1 m up), and over the road on top of a barrier: just over the 1.1 m wall
+export const BOARD = { w: 1.8, h: 1.2, depth: 0.12, bottom: 0.8, wallBottom: 1.25 };
+export const BOARD_HD = BOARD.depth / 2 + 0.05; // half its depth with the posts behind the face (m)
 const TOE = (12 * Math.PI) / 180; // boards turn this far from square towards the track, as real ones do
+// On the run-off: the board's near edge this far past the kerb's outer edge (m), a third of the
+// room there is up to OFF_MAX, never nearer than OFF_MIN, and its far edge WALL_KEEP short of the
+// barrier's track face. Narrower than that (a street circuit), it goes on top of the barrier.
+const OFF_MIN = 1.2, OFF_MAX = 4, WALL_KEEP = 0.6;
+// What a run-off board keeps from any road or kerb, and from a barrier (m)
+export const ROAD_KEEP = 0.5;
+// On top of a barrier: turned further towards the track where its width would otherwise
+// overhang the kerb (a face square to the cars would reach 1.8 m out over a 1.2 m verge)
+const WALL_TOES = [TOE, (30 * Math.PI) / 180, (45 * Math.PI) / 180];
+export const WALL_TOP = 1.1; // m: the barriers' height (src/barriers.js WALL_HEIGHT)
 // Marshal posts: real circuits have one every 200-400 m, each in sight of the next
 export const POST_EVERY = 320; // m
 export const POST = { along: 1.9, deep: 1.5 }; // the cabin's footprint (roof overhang included)
@@ -177,11 +196,47 @@ export class Clearance {
     return -lat - Math.max(PIT.hw, Math.abs(pit.mainLat[j])); // the track side: all of it, up to the track
   }
 
+  /**
+   * For a braking board (#234), which stands inside the barriers: the least distance (m) off
+   * every section's asphalt and kerbs, off the pit lane (its walls, its garages and the strip
+   * between it and the track) and, with `walls`, off every barrier. Negative: on one of them.
+   */
+  boardGap(x, z, walls = true) {
+    const P = this.P, c = this.cell, n = Math.ceil(this.reach / c);
+    const gx = Math.floor(x / c), gz = Math.floor(z / c);
+    let best = Infinity;
+    for (let a = gx - n; a <= gx + n; a++) {
+      for (let b = gz - n; b <= gz + n; b++) {
+        for (const v of this.grid.get(`${a},${b}`) ?? []) {
+          if (v < 0) { best = Math.min(best, this.laneGap(-1 - v, x, z)); continue; }
+          // the road out to the kerb's outer edge, abeam of the sample or in its disc
+          const dx = x - P.px[v], dz = z - P.pz[v];
+          const along = dx * P.tx[v] + dz * P.tz[v], edge = P.hwI[v] + KERB_WIDTH;
+          best = Math.min(best, Math.abs(along) <= P.ds * 1.5 ? Math.abs(dx * P.leftX(v) + dz * P.leftZ(v)) - edge : Math.hypot(dx, dz) - edge);
+        }
+      }
+    }
+    if (walls) {
+      // every barrier segment near it (the track's, the pit lane's, the walls closing the run-off)
+      const S = P.seg, sc = P.segCell, r = 4;
+      for (let a = Math.floor((x - r) / sc); a <= Math.floor((x + r) / sc); a++) {
+        for (let b = Math.floor((z - r) / sc); b <= Math.floor((z + r) / sc); b++) {
+          for (const k of P.segGrid.get(cellKey(a, b)) ?? []) {
+            const ex = S.bx[k] - S.ax[k], ez = S.bz[k] - S.az[k], l2 = ex * ex + ez * ez || 1;
+            const t = Math.min(1, Math.max(0, ((x - S.ax[k]) * ex + (z - S.az[k]) * ez) / l2));
+            best = Math.min(best, Math.hypot(x - S.ax[k] - ex * t, z - S.az[k] - ez * t) - WALL_THICKNESS / 2);
+          }
+        }
+      }
+    }
+    return best;
+  }
+
   /** The least gap over a footprint: centre (x, z), facing (fx, fz), half sizes across (hw) and along the facing (hd). */
-  footprint(x, z, fx, fz, hw, hd) {
+  footprint(x, z, fx, fz, hw, hd, gap = (px, pz) => this.gap(px, pz)) {
     const rx = fz, rz = -fx;
-    let g = this.gap(x, z);
-    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) g = Math.min(g, this.gap(x + rx * hw * a + fx * hd * b, z + rz * hw * a + fz * hd * b));
+    let g = gap(x, z);
+    for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, 0], [1, 0]]) g = Math.min(g, gap(x + rx * hw * a + fx * hd * b, z + rz * hw * a + fz * hd * b));
     return g;
   }
 }
@@ -190,8 +245,11 @@ export class Clearance {
  * Everything to place on a circuit: { zones, boards, posts, signs }. Each item: { kind, x, z, fx,
  * fz (the way it faces, unit), hw, hd (half sizes across and along that, m), ground: { i, lat }
  * on the lap or { j, lat } on the pit lane (for its height) } plus, for boards and signs, `face`
- * (the atlas cell), and for posts `n` (its number). `postEvery`: m between marshal posts.
- * `blocked(x, z, r)`: anything else in the way (buildings, stands: src/track.js).
+ * (the atlas cell), and for posts `n` (its number). A braking board also has `mount` ('runoff' or
+ * 'wall': on top of the barrier), `outer` (+1 or -1: which way along its width, the drawing
+ * frame's R, is away from the track) and `id` (its index in boards). `postEvery`: m between
+ * marshal posts. `blocked(x, z, r)`: anything else in the way of the posts and signs (buildings,
+ * stands, masts: src/track.js), all beyond the barriers; the boards stand in front of them.
  */
 export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () => false } = {}) {
   const C = new Clearance(P);
@@ -204,8 +262,9 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
   const inTunnel = (i) => P.tunnels.some(([a, b]) => i * P.ds >= a - 20 && i * P.ds <= b + 20);
   const spans = (P.def.land?.bridges ?? []).map((e) => P.anchorIndex(Array.isArray(e) ? e[0] : e)).filter((i) => i >= 0);
   const underSpan = (i) => spans.some((k) => Math.abs(((i - k + P.N * 1.5) % P.N) - P.N / 2) * P.ds < 12);
-  // the start gantry's posts stand on the wall lines at the line (src/track.js gantry)
-  const atGantry = (i) => Math.min(i, P.N - i) * P.ds < 6;
+  // the start gantry's posts stand on the wall lines at the grid's start line (src/track.js gantry)
+  const gi = P.gridAt / P.ds;
+  const atGantry = (i) => { const d = Math.abs(i - gi) % P.N; return Math.min(d, P.N - d) * P.ds < 6; };
   const unusable = (i) => nearBridge(i) || inTunnel(i) || underSpan(i) || atGantry(i);
 
   /** An item at lap sample i on `side`, its near edge `back` m beyond the barrier's back face. */
@@ -228,9 +287,57 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
     return it;
   };
 
-  // braking boards
+  // braking boards: beside the track (#234), on the run-off or on top of the barrier. They keep
+  // apart from each other only: the posts and signs stand beyond the barriers, so neither is in
+  // the other's way, and the boards come out the same whatever the posts' spacing (Low)
   const zones = brakingZones(P, line);
   const boards = [];
+  const boardSpots = [];
+  const boardFree = (x, z, r) => !boardSpots.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + r + 0.5);
+  /** A board at lap sample i on `side`, its centre `lat` m from the centreline, turned `toe` towards the track. */
+  const boardItem = (i, side, lat, toe, mount) => {
+    const x = P.px[i] + P.leftX(i) * lat, z = P.pz[i] + P.leftZ(i) * lat;
+    const inX = -P.leftX(i) * side, inZ = -P.leftZ(i) * side;
+    let fx = -P.tx[i] * Math.cos(toe) + inX * Math.sin(toe), fz = -P.tz[i] * Math.cos(toe) + inZ * Math.sin(toe);
+    const l = Math.hypot(fx, fz);
+    fx /= l; fz /= l;
+    // outer: which way along its width (the frame's R, src/furniture.js) is away from the track
+    const outer = fz * -inX + -fx * -inZ > 0 ? 1 : -1;
+    return { x, z, fx, fz, hw: BOARD.w / 2, hd: BOARD_HD, mount, outer, ground: { i, lat } };
+  };
+  const span = (toe) => 2 * ((BOARD.w / 2) * Math.cos(toe) + BOARD_HD * Math.sin(toe)); // how far it reaches across
+  const boardFits = (c, walls, keep) => C.footprint(c.x, c.z, c.fx, c.fz, c.hw, c.hd, (x, z) => C.boardGap(x, z, walls)) >= keep &&
+    boardFree(c.x, c.z, Math.hypot(c.hw, c.hd));
+  /** Where a board at lap sample i on `side` stands: on the run-off if there's room, else on the barrier, else nowhere. */
+  const boardAt = (i, side) => {
+    const L = side > 0;
+    if ((L ? P.openL : P.openR)[i]) return null; // the barrier opens for the pit lane there
+    const wall = L ? P.wallL[i] : P.wallR[i], tyre = L ? P.tyreL[i] : P.tyreR[i];
+    const kerb = P.hwI[i] + KERB_WIDTH; // the kerb's outer edge (or where it would be)
+    const face = wall - WALL_THICKNESS / 2; // the barrier's track face (the tyres' where there are some)
+    const E = span(TOE);
+    const room = face - WALL_KEEP - E - kerb; // the most its near edge can stand past the kerb
+    if (room >= OFF_MIN) {
+      const off = Math.min(OFF_MAX, Math.max(OFF_MIN, room / 3));
+      for (const o of [off, off + 1, off - 0.6, off + 2]) {
+        if (o < OFF_MIN || o > room) continue;
+        const c = boardItem(i, side, side * (kerb + o + E / 2), TOE, 'runoff');
+        if (boardFits(c, true, ROAD_KEEP)) return c;
+      }
+    }
+    // on top of the barrier: its outer end over the concrete (behind the tyres where there are
+    // some) or flush with its back, its inner end over the verge, short of the kerb
+    const top = wall + tyre;
+    for (const toe of WALL_TOES) {
+      for (const out of [top, top + WALL_THICKNESS / 2]) {
+        const e = span(toe);
+        if (out - e < kerb + 0.05) continue;
+        const c = boardItem(i, side, side * (out - e / 2), toe, 'wall');
+        if (boardFits(c, false, 0.05)) return c;
+      }
+    }
+    return null;
+  };
   zones.forEach((z, n) => {
     const prev = zones[(n + zones.length - 1) % zones.length];
     const approach = zones.length > 1 ? (((z.corner - prev.low) % P.N) + P.N) % P.N * P.ds : P.length;
@@ -245,19 +352,18 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
         for (const shift of NUDGE) {
           const i = P.wrap(z.corner - Math.round((d + shift) / P.ds));
           if (unusable(i)) continue;
-          for (const back of SETBACK) {
-            const c = atLap(i, side, back, BOARD.w / 2, BOARD.depth / 2 + 0.05, true);
-            if (fits(c)) { it = c; break; }
-          }
+          it = boardAt(i, side);
           if (it) break;
         }
         if (it) break;
       }
       if (!it) { z.missed.push(d); continue; }
-      boards.push(keep({ kind: 'board', face: String(d), d, ...it }));
+      boardSpots.push([it.x, it.z, Math.hypot(it.hw, it.hd)]);
+      boards.push({ kind: 'board', face: String(d), d, ...it });
       z.boards.push(d);
     }
   });
+  boards.forEach((b, k) => { b.id = k; });
 
   // pit-lane signs: the entry board on the track before the lane leaves it, the speed limit
   // and its end where the limit lines are, and the exit sign where the lane rejoins

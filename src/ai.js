@@ -1933,7 +1933,7 @@ export class Entry {
     this.physics = physics;
     this.isPlayer = isPlayer;
     this.driver = null; // AIDriver for AI cars
-    this.progress = gridS; // metres since the start line (negative on the grid)
+    this.progress = gridS; // metres since the start/finish line (negative behind it on the grid)
     this.prevS = null;
     this.lap = 0; // laps started (0 = before the line)
     this.finished = false;
@@ -2154,7 +2154,8 @@ export class Race {
       if (!e.isPlayer) {
         e.physics.reset(pose);
       }
-      // grid slot sits behind the line: progress starts negative
+      // progress starts where the car sits: negative behind the start/finish line, positive ahead
+      // of it where the grid's start line is up the straight (TrackPath.gridAt): lap 1 is then the run to the line
       e.progress = this.path.gridS(e.slot); // lap metres, as the car sits (gridPose)
       e.sec?.reset();
       e.prevS = null;

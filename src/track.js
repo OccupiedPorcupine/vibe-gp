@@ -25,6 +25,7 @@ import { TerrainJobs } from './terrainJobs.js';
 import { racingLine } from './ai.js';
 import { planFurniture, POST_EVERY } from './furniturePlan.js';
 import { buildFurniture } from './furniture.js';
+import { BoardField } from './boards.js';
 import { MOBILE } from './quality.js';
 
 // Night look for scenery.illuminated circuits: towers every `spacing` m, the dark beyond
@@ -193,14 +194,18 @@ export class Track {
     yield [0.6, 'Building the pit lane'];
     if (P.pit) this.buildPitLane();
 
-    // start line, gantry, grid boxes
+    // start/finish line, gantry, grid boxes. Where the grid has a start line of its own up the
+    // straight (P.gridAt), the chequered line stays the finish (timing) line and the gantry stands
+    // over the grid's line, a plain white one, as on the real circuit
     const start = P.poseAt(0);
     const line = this.mesh(
       this.roadPaint(start, -P.hwAt(0), -0.6, P.hwAt(0), 0.6),
       layered(checkerMaterial(P.hwAt(0) * 2 / 0.6, 2), 3),
     );
     g.add(line);
-    g.add(this.gantry(start));
+    const gridLine = P.gridAt ? P.poseAt(P.gridAt) : start;
+    if (P.gridAt) g.add(this.mesh(this.roadPaint(gridLine, -P.hwAt(P.gridAt), -0.15, P.hwAt(P.gridAt), 0.15), layered(simpleMaterial(0xf0f0f0, 0.6), 3)));
+    g.add(this.gantry(gridLine));
     g.add(this.gridSlots());
 
     yield [0.64, 'Raising the grandstands'];
@@ -274,7 +279,9 @@ export class Track {
 
   /**
    * The trackside furniture (src/furniturePlan.js, src/furniture.js), placed from the AI's speed
-   * plan. Returns the plan (items and braking zones), for scripts and the free camera.
+   * plan. Returns the plan (items and braking zones), for scripts and the free camera. The
+   * braking boards (only their plan, which doesn't depend on the stands, buildings and masts: they
+   * all stand beyond the barriers) are the same as the headless races' (scripts/ai-check.mjs).
    */
   buildFurniture(masts = []) {
     const P = this.path, stands = this.stands ?? [];
@@ -285,7 +292,10 @@ export class Track {
     const blocked = (x, z, r) => onStand(x, z, r) || (this.city?.roofAt(x, z, r + 0.3) ?? null) !== null ||
       masts.some((m) => Math.hypot(m.x - x, m.z - z) < r + MAST_CLEAR);
     const plan = planFurniture(P, racingLine(P), { postEvery: MOBILE ? POST_EVERY * 2 : POST_EVERY, blocked });
-    buildFurniture(P, plan, this.group, { groundAt: (x, z) => this.field.sample(x, z).y, shadows: !MOBILE });
+    this.furnitureMesh = buildFurniture(P, plan, this.group, { groundAt: (x, z) => this.field.sample(x, z).y, shadows: !MOBILE });
+    // the braking boards stand beside the track, and break when a car hits one (src/boards.js;
+    // main.js steps them and throws the pieces)
+    this.boards = new BoardField(P, plan.boards);
     return plan;
   }
 
@@ -751,7 +761,7 @@ export class Track {
     this.textures = buildGarageFronts(pit, g, front, (pose, ...rect) => this.lanePaint(pose, ...rect));
   }
 
-  /** Overhead start gantry with five start lights, spanning the track at s = 0. */
+  /** Overhead start gantry with five start lights, spanning the track at the grid's start line (s = 0, or P.gridAt). */
   gantry(pose) {
     const P = this.path;
     const g = new THREE.Group();

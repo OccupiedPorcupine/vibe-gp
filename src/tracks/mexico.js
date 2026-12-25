@@ -14,6 +14,14 @@ export default {
   country: "Mexico",
   realLength: 4304, // metres, official lap length
   width: 14,
+  // TrackPath.gridAt, true lap metres from the start/finish line: the grid boxes and the start gantry
+  // go from it; laps, sectors and the flag stay on the start/finish (timing) line.
+  // the grid's start line: the white line painted across the straight 228 m on from the
+  // timing line, the grid boxes running back from it under the podium bridge (Esri World Imagery,
+  // Wayback release 64776; the current capture has only another series' boxes, to 110 m). F1's race
+  // distance agrees: 71 laps of 4.304 km less 305.354 km is 230 m. OSM's 'Start Line' node 13826403209,
+  // 134 m on, is at the podium bridge, with no line there.
+  gridAt: 227.6,
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 19.4062871, lon: -99.094917, projLat: 19.4042 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)

@@ -76,6 +76,7 @@ const METRICS = [
   ['retirements', (r) => r.retired, -1, null, true],
   ['off track (s, all cars)', (r) => r.offTime, -1],
   ['punctures + wheels lost', (r) => r.punctures + r.wheels, -1, null, true],
+  ['braking boards broken', (r) => r.boards ?? 0, -1, null, true],
   // the race
   ['pit stops', (r) => r.stops, 0, 'race'],
   ['pit-lane wall frames', (r) => r.pitWall, -1, null, true],

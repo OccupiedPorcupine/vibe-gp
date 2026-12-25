@@ -5,6 +5,11 @@
 //   points: [[x, y], ...] closed loop of centreline control points in metres,
 //           map coordinates with +x = east and +y = north. points[0] is the
 //           start/finish line and the order of points is the racing direction.
+//   gridAt (optional): where the starting grid's start line is, in true lap metres from the
+//           start/finish line, where the circuit starts the race from a line of its own further
+//           up the straight (Silverstone, Mexico City, Las Vegas, Singapore). The grid slots,
+//           their painted boxes and the start gantry go from it; the start/finish line (s = 0)
+//           stays the timing line: laps, sectors and the flag. Without it the grid starts at s = 0.
 //   width:  asphalt width in metres (default 14)
 //   elevation (optional): [h, ...] centreline heights in metres, evenly spaced around
 //           the lap from the start line. The road is level across its width; world
@@ -73,6 +78,7 @@ export class TrackPath {
   constructor(def) {
     this.def = def;
     this.width = def.width ?? 14; // the default road width: where def.widths has none
+    this.gridAt = def.gridAt ?? 0; // the grid's start line (true lap metres), when it isn't the timing line
     this.runoff = def.runoff ?? DEFAULT_RUNOFF;
     this.sample();
     this.tunnels = (this.def.tunnels ?? []).map(([a, b]) => [this.trueAt(a), this.trueAt(b)]); // true lap metres
@@ -1088,7 +1094,7 @@ export class TrackPath {
     return { x, z, y, yaw: this.heading[i], grade: this.grade[i], i };
   }
 
-  /** Starting grid slot i (0 = pole), staggered left/right behind the line. */
+  /** Starting grid slot i (0 = pole), staggered left/right behind the grid's start line (gridAt). */
   gridPose(slot) {
     // 11 m behind the line for pole, then 8 m a slot: real metres along the centreline. The
     // samples aren't evenly spaced in the world (denser through corners), so lap metres (s)
@@ -1100,17 +1106,33 @@ export class TrackPath {
   }
 
   /**
-   * Where grid slot `slot` sits along the lap, signed: negative lap metres behind the start line
-   * (what a car's race progress starts at, and its trackS minus the lap length). Race.reset and
+   * Where grid slot `slot` sits along the lap, signed, from the start/finish (timing) line: what a
+   * car's race progress starts at. Behind the line it's negative (the car's trackS minus the lap
+   * length); where the grid's start line is up the straight from it (gridAt), the front of the grid
+   * is ahead of it, positive (the car's trackS), so lap 1 is the run from there to the line. Race.reset and
    * gridPose both use it, so the cars' progress and their places can't drift apart.
    */
   gridS(slot) {
-    return this.lapMetresBehind(11 + slot * 8) - this.length;
+    if (!this.gridAt) return this.lapMetresBehind(11 + slot * 8) - this.length;
+    const s = this.lapMetresBehind(11 + slot * 8, this.gridAt);
+    return s > this.length / 2 ? s - this.length : s;
   }
 
-  /** The lap metre (s) `dist` real metres behind the start line, walking the samples back from it. */
-  lapMetresBehind(dist) {
+  /**
+   * The lap metre (s) `dist` real metres behind lap metre `from` (default the start line), walking
+   * the samples back from it.
+   */
+  lapMetresBehind(dist, from = 0) {
     let i = 0, left = dist;
+    if (from) {
+      // from part-way along the segment from sample i to the next one: back to sample i first
+      const f0 = (((from % this.length) + this.length) % this.length) / this.ds;
+      i = Math.floor(f0) % this.N;
+      const fr = f0 - Math.floor(f0), j = this.wrap(i + 1);
+      const seg = Math.hypot(this.px[j] - this.px[i], this.pz[j] - this.pz[i]);
+      if (fr * seg >= left) return (i + (seg > 0 ? fr - left / seg : 0)) * this.ds;
+      left -= fr * seg;
+    }
     for (let n = 0; n < this.N; n++) {
       const p = this.wrap(i - 1);
       const seg = Math.hypot(this.px[i] - this.px[p], this.pz[i] - this.pz[p]);
@@ -1121,7 +1143,7 @@ export class TrackPath {
       left -= seg;
       i = p;
     }
-    return ((-dist % this.length) + this.length) % this.length;
+    return (((from - dist) % this.length) + this.length) % this.length;
   }
 
   bounds() {

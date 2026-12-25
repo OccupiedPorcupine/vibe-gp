@@ -133,7 +133,7 @@ console.log(`tightest radius:  ${tight.radius.toFixed(1)} m at s=${tight.s.toFix
   if (min < 7) problems.push(`grid slots ${at} are ${min.toFixed(1)} m apart (less than 7 m: the cars overlap on the grid)`);
 }
 // Race.reset starts each entry's progress where its car sits on the grid (the car's trackS, signed:
-// negative behind the line). They drifted apart once, by up to 17 m a slot, and that error
+// negative behind the line, positive ahead of it for a grid up the straight: TrackPath.gridAt). They drifted apart once, by up to 17 m a slot, and that error
 // lasted the whole race: order, gaps and lap counts (#133)
 {
   const { Race } = await import('../src/ai.js');
