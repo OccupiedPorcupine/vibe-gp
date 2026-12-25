@@ -194,14 +194,18 @@ export class Track {
     yield [0.6, 'Building the pit lane'];
     if (P.pit) this.buildPitLane();
 
-    // start line, gantry, grid boxes
+    // start/finish line, gantry, grid boxes. Where the grid has a start line of its own up the
+    // straight (P.gridAt), the chequered line stays the finish (timing) line and the gantry stands
+    // over the grid's line, a plain white one, as on the real circuit
     const start = P.poseAt(0);
     const line = this.mesh(
       this.roadPaint(start, -P.hwAt(0), -0.6, P.hwAt(0), 0.6),
       layered(checkerMaterial(P.hwAt(0) * 2 / 0.6, 2), 3),
     );
     g.add(line);
-    g.add(this.gantry(start));
+    const gridLine = P.gridAt ? P.poseAt(P.gridAt) : start;
+    if (P.gridAt) g.add(this.mesh(this.roadPaint(gridLine, -P.hwAt(P.gridAt), -0.15, P.hwAt(P.gridAt), 0.15), layered(simpleMaterial(0xf0f0f0, 0.6), 3)));
+    g.add(this.gantry(gridLine));
     g.add(this.gridSlots());
 
     yield [0.64, 'Raising the grandstands'];
@@ -757,7 +761,7 @@ export class Track {
     this.textures = buildGarageFronts(pit, g, front, (pose, ...rect) => this.lanePaint(pose, ...rect));
   }
 
-  /** Overhead start gantry with five start lights, spanning the track at s = 0. */
+  /** Overhead start gantry with five start lights, spanning the track at the grid's start line (s = 0, or P.gridAt). */
   gantry(pose) {
     const P = this.path;
     const g = new THREE.Group();

@@ -13,6 +13,12 @@ export default {
   country: "United States",
   realLength: 6201, // metres, official lap length
   width: 14,
+  // TrackPath.gridAt, true lap metres from the start/finish line: the grid boxes and the start gantry
+  // go from it; laps, sectors and the flag stay on the start/finish (timing) line.
+  // the grid's start line: OSM node 13016217986 raceway=start, 92 m on from the timing line;
+  // the imagery (Esri World Imagery) has a white line across the road there with the grid boxes behind
+  // it. F1's race distance agrees: 50 laps of 6.201 km less 309.958 km is 92 m.
+  gridAt: 92,
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 36.1086642, lon: -115.1625609, projLat: 36.1147 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)

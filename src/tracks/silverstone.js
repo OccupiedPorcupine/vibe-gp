@@ -46,6 +46,14 @@ export default {
     { at: 4846, width: 15 }, // Stowe, Vale, Club: 14.4-15.5 m
     { at: 5775, width: 15 },
   ],
+  // TrackPath.gridAt, true lap metres from the start/finish line: the grid boxes and the start gantry
+  // go from it; laps, sectors and the flag stay on the start/finish (timing) line.
+  // the grid's start line: the white line painted across the Hamilton Straight just before the
+  // bridge, 133.5 m on from the timing line, with the grid boxes behind it (Esri World Imagery: the
+  // current capture, and the 2018-2023 ones, which have the boxes painted). F1's race distance agrees:
+  // 52 laps of 5.891 km less 306.198 km is 134 m. OSM's raceway=start/finish node 13036050130 is 15 m
+  // further on, past the bridge.
+  gridAt: 135.6,
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 52.0682614, lon: -1.0234861, projLat: 52.0717 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)

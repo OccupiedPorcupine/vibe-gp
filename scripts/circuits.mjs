@@ -349,6 +349,14 @@ export const CIRCUITS = {
     },
     // "National Pit Straight" (Woodcote to Copse) is a lap way, not a pit lane, whatever its name says
     lapWays: [3571477],
+    // the race starts from a line of its own up the Hamilton Straight (#235): OSM's raceway=finish
+    // node at the exit of Club is the timing line
+    grid: [52.0692308, -1.0222824],
+    gridNote: `the grid's start line: the white line painted across the Hamilton Straight just before the
+      bridge, 133.5 m on from the timing line, with the grid boxes behind it (Esri World Imagery: the
+      current capture, and the 2018-2023 ones, which have the boxes painted). F1's race distance agrees:
+      52 laps of 5.891 km less 306.198 km is 134 m. OSM's raceway=start/finish node 13036050130 is 15 m
+      further on, past the bridge.`,
     about: `Silverstone, United Kingdom: the "Arena" Grand Prix layout used since 2011, driven
       clockwise. Start/finish on the Hamilton Straight between Club and Abbey, then Abbey, Farm,
       Village, The Loop, Aintree, the Wellington Straight, Brooklands, Luffield, Woodcote, the
@@ -439,6 +447,10 @@ export const CIRCUITS = {
     center: [1.2914, 103.864], relation: 421263,
     // OSM node 13826310653 name="Finish Line" (not tagged raceway=finish)
     start: [1.290463, 103.8643543],
+    grid: [1.2916929, 103.8642117], // OSM node 4281759834 name="Start Line" (#235)
+    gridNote: `the grid's start line: OSM node 4281759834 "Start Line" (race course=start_end), 137 m on
+      from the timing line; the imagery (Esri World Imagery) has a white line across the road there
+      with the grid boxes behind it. F1's race distance agrees: 62 laps of 4.927 km less 305.337 km is 137 m.`,
     about: `Marina Bay Street Circuit, Singapore: the 2023 layout (without the old T16-T19
       section under the grandstand), driven anticlockwise around the Padang and Marina Bay.`,
     kerbNote: 'red/white kerbs',
@@ -471,8 +483,16 @@ export const CIRCUITS = {
   mexico: {
     name: 'Autodromo Hermanos Rodriguez', country: 'Mexico', realLength: 4304, dir: 'cw',
     center: [19.4042, -99.0907], relation: 16251935,
-    // OSM has the timing line only as a node named 'Finish Line' (no raceway tag); the grid's 'Start Line' is 130 m further on
+    // OSM has the timing line only as a node named 'Finish Line' (no raceway tag)
     start: [19.4062874, -99.0949202],
+    // the grid's start line (#235): OSM's 'Start Line' node 13826403209, 134 m on, is at the podium
+    // bridge, where the imagery has no line; the F1 grid's is 228 m on
+    grid: [19.4060017, -99.0927681],
+    gridNote: `the grid's start line: the white line painted across the straight 228 m on from the
+      timing line, the grid boxes running back from it under the podium bridge (Esri World Imagery,
+      Wayback release 64776; the current capture has only another series' boxes, to 110 m). F1's race
+      distance agrees: 71 laps of 4.304 km less 305.354 km is 230 m. OSM's 'Start Line' node 13826403209,
+      134 m on, is at the podium bridge, with no line there.`,
     // Formula E links and the pre-2015 full Peraltada (the F1 lap goes through the Foro Sol)
     skipWays: [772754604, 772754607, 823823138, 772754609, 772754606, 1128592397, 772755822, 605367312, 823823139],
     about: `Autodromo Hermanos Rodriguez, Mexico City: driven clockwise, 2,240 m above sea level.
@@ -505,6 +525,11 @@ export const CIRCUITS = {
   lasvegas: {
     name: 'Las Vegas Strip Circuit', country: 'United States', realLength: 6201, dir: 'ccw', width: 14,
     center: [36.1147, -115.1640], relation: 16696508, radius: 2500,
+    // the start line is OSM's raceway=finish node 13016217985, the timing line (#235)
+    grid: [36.1092838, -115.1618816], // OSM node 13016217986 raceway=start
+    gridNote: `the grid's start line: OSM node 13016217986 raceway=start, 92 m on from the timing line;
+      the imagery (Esri World Imagery) has a white line across the road there with the grid boxes behind
+      it. F1's race distance agrees: 50 laps of 6.201 km less 309.958 km is 92 m.`,
     about: `Las Vegas Strip Circuit: a night street circuit, driven anticlockwise, with a 1.9 km
       flat-out run up the Strip past the casinos.`,
     kerbNote: 'red/white kerbs',
