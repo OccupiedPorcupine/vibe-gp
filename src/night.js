@@ -124,9 +124,10 @@ const REACH = 3.2; // arm length out over the fence, towards the track (m)
  * Towers just beyond the walls on both sides of the lap: a steel mast, an arm reaching
  * towards the track and a bank of lamps aimed down at the racing surface, with a soft
  * halo. Skips anywhere a tower would stand on another part of the track, in the pit
- * lane or on a grandstand. Returns the lamp-head positions (for the point-light pool).
+ * lane or on a grandstand. Returns the lamp-head positions (for the point-light pool);
+ * `masts` (if given) gets each tower's { x, z }, for the trackside furniture to keep clear of.
  */
-export function buildFloodlights(P, field, stands, group, spacing = SPACING) {
+export function buildFloodlights(P, field, stands, group, spacing = SPACING, masts = null) {
   const pit = P.pit;
   // centreline points on a coarse grid, to check a tower is clear of every other section
   const G = 40, grid = new Map();
@@ -184,6 +185,7 @@ export function buildFloodlights(P, field, stands, group, spacing = SPACING) {
       towers.push({ x, z, y0: ground - 1, y1: P.py[i] + HEIGHT, yaw: Math.atan2(-P.leftX(i) * side, -P.leftZ(i) * side) });
     }
   }
+  masts?.push(...towers.map(({ x, z }) => ({ x, z })));
   if (!towers.length) return [];
 
   const steel = new THREE.MeshStandardNodeMaterial({ color: 0x8c9096, roughness: 0.55, metalness: 0.6 });
