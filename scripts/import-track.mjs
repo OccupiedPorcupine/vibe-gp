@@ -451,9 +451,30 @@ out body;`;
   }
   if (merged.length) console.log(`  tunnels: ${merged.map(([a, b]) => `${a.toFixed(0)}-${b.toFixed(0)} m`).join(', ')}`);
 
-  const widths = widthRuns(c, loop, adj, pos, lap, lapL);
+  const widths = c.widths?.at ? await measuredWidths(c, points, (la, lo) => proj(la, lo).map((v, k) => v - origin[k])) : widthRuns(c, loop, adj, pos, lap, lapL);
 
   writeTrack(id, c, { points, pit: pitOut, geo, corners, wayIds, rels, L, widths, tunnels: merged.map(([a, b]) => [Math.round(a), Math.round(b)]) });
+}
+
+/**
+ * Road width measured along the lap where OSM has no `width` tags (c.widths.at: [lat, lon,
+ * width, note] knots, in lap order): each knot goes where the lap passes closest to it, in the
+ * lap metres TrackPath.hwAt reads def.widths in (the legacy sampling's, TrackPath.legacyAt).
+ */
+async function measuredWidths(c, points, toLocal) {
+  globalThis.Path2D ??= class {};
+  const { TrackPath } = await import('../src/trackPath.js');
+  const P = new TrackPath({ points });
+  return c.widths.at.map(([la, lo, w, note]) => {
+    const [x, y] = toLocal(la, lo);
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < P.N; i++) {
+      const d = Math.hypot(P.px[i] - x, P.pz[i] + y); // TrackPath's z is -y
+      if (d < bd) { bd = d; bi = i; }
+    }
+    if (bd > 25) throw new Error(`${c.name}: width knot [${la}, ${lo}] is ${bd.toFixed(0)} m off the lap`);
+    return { at: [P.legacyS[bi]], w, note };
+  }).sort((a, b) => a.at[0] - b.at[0]);
 }
 
 /**
@@ -522,9 +543,9 @@ export default {
   realLength: ${c.realLength}, // metres, official lap length
   width: ${c.width ?? 14},${widths ? `
   // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
-  // each stretch has the width of the OSM way the lap runs along, from OSM's \`width\` tag
+${c.widths.about ? c.widths.about.trim().split('\n').map((l) => `  // ${l.trim()}`).join('\n') : '  // each stretch has the width of the OSM way the lap runs along, from OSM\'s `width` tag'}
   widths: [
-${widths.map((k) => `    ${k.at.map((a) => `{ at: ${Math.round(a)}, width: ${k.w} },`).join(' ')} // ${Math.round(k.from)}-${Math.round(k.to)} m: ${k.src}`).join('\n')}
+${widths.map((k) => k.note !== undefined ? `    { at: ${Math.round(k.at[0])}, width: ${k.w} },${k.note ? ` // ${k.note}` : ''}` : `    ${k.at.map((a) => `{ at: ${Math.round(a)}, width: ${k.w} },`).join(' ')} // ${Math.round(k.from)}-${Math.round(k.to)} m: ${k.src}`).join('\n')}
   ],` : ''}${c.minRadius ? `
   minRadius: ${c.minRadius}, // the tightest real corner (scripts/track-check.mjs accepts down to this)` : ''}
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
