@@ -18,6 +18,10 @@
 //     are road-traffic directions, so they are ignored), else the config's `dir`.
 //  4. Start line: the circuit's raceway=finish (or start-finish) node (the timing line), else
 //     raceway=start, else `start` (lat/lon), else abeam the middle of the pit lane.
+//     `grid: [lat, lon]` (and `gridNote`, its source): where the race starts from a line of its own
+//     further up the straight (the grid's start line, with the grid boxes behind it and the start
+//     gantry over it): written as `gridAt`, in true lap metres from the start line (TrackPath.gridAt).
+//     The start line itself stays the timing line.
 //  5. Pit lane (`pitFrom: [lat, lon]` near its entry where the lap can't tell which end that is;
 //     `pitOpen: { at: [[from, to]], note }` in the config: lap metres where only paint
 //     separates it from the track, so the game builds no pit wall there): raceway ways tagged as a pit lane (raceway=pit_lane/pitlane, service=pit_lane
@@ -454,7 +458,24 @@ out body;`;
 
   const widths = c.widths?.at ? await measuredWidths(c, points, (la, lo) => proj(la, lo).map((v, k) => v - origin[k])) : widthRuns(c, loop, adj, pos, lap, lapL);
 
-  writeTrack(id, c, { points, pit: pitOut, geo, corners, wayIds, rels, L, widths, tunnels: merged.map(([a, b]) => [Math.round(a), Math.round(b)]) });
+  const gridAt = c.grid ? await gridLine(c, points, (la, lo) => proj(la, lo).map((v, k) => v - origin[k])) : null;
+
+  writeTrack(id, c, { points, pit: pitOut, geo, corners, wayIds, rels, L, widths, gridAt, tunnels: merged.map(([a, b]) => [Math.round(a), Math.round(b)]) });
+}
+
+/**
+ * The grid's start line (c.grid: [lat, lon]) in true lap metres from the start line, as
+ * TrackPath.gridAt reads it: where the lap passes closest to it, to 0.1 m.
+ */
+async function gridLine(c, points, toLocal) {
+  globalThis.Path2D ??= class {};
+  const { TrackPath } = await import('../src/trackPath.js');
+  const P = new TrackPath({ points });
+  const [x, y] = toLocal(...c.grid);
+  const q = P.query(x, -y); // TrackPath's z is -y
+  if (Math.abs(q.lateral) > 25) throw new Error(`${c.name}: grid line [${c.grid}] is ${Math.abs(q.lateral).toFixed(0)} m off the lap`);
+  console.log(`  grid start line ${q.s.toFixed(1)} m up the lap from the start line`);
+  return +q.s.toFixed(1);
 }
 
 /**
@@ -520,7 +541,7 @@ function widthRuns(c, loop, adj, pos, lap, lapL) {
   return knots;
 }
 
-function writeTrack(id, c, { points, pit, geo, corners, wayIds, rels, tunnels, widths }) {
+function writeTrack(id, c, { points, pit, geo, corners, wayIds, rels, tunnels, widths, gridAt }) {
   const fmt = (arr) => {
     const rows = [];
     for (let k = 0; k < arr.length; k += 8) rows.push('    ' + arr.slice(k, k + 8).map(([x, y]) => `[${x}, ${y}]`).join(', ') + ',');
@@ -549,7 +570,11 @@ ${c.widths.about ? c.widths.about.trim().split('\n').map((l) => `  // ${l.trim()
 ${widths.map((k) => k.note !== undefined ? `    { at: ${Math.round(k.at[0])}, width: ${k.w} },${k.note ? ` // ${k.note}` : ''}` : `    ${k.at.map((a) => `{ at: ${Math.round(a)}, width: ${k.w} },`).join(' ')} // ${Math.round(k.from)}-${Math.round(k.to)} m: ${k.src}`).join('\n')}
   ],` : ''}${c.minRadius ? `
   minRadius: ${c.minRadius}, // the tightest real corner (scripts/track-check.mjs accepts down to this)` : ''}
-  // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
+${gridAt !== null && gridAt !== undefined ? `  // TrackPath.gridAt, true lap metres from the start/finish line: the grid boxes and the start gantry
+  // go from it; laps, sectors and the flag stay on the start/finish (timing) line.
+${c.gridNote.trim().split('\n').map((l) => `  // ${l.trim()}`).join('\n')}
+  gridAt: ${gridAt},
+` : ''}  // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: ${geo.lat}, lon: ${geo.lon}, projLat: ${geo.projLat} },
   elevation, // m above sea level around the lap (real terrain, see the generated file)${c.runoff !== undefined ? `
   runoff: ${c.runoff}, // m between the kerbs and the walls: a street circuit` : ''}${c.city ? `
