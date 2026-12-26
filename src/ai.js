@@ -51,6 +51,7 @@ import { SectorBoard, SectorClock, sectorBounds } from './sectors.js';
 
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
+const NARROW_REF = 14; // m: racing cars take corners on a road narrower than this (or the track's default width) slower, see narrow
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_BACK = 3; // m a recovering car backs off (from a wall, a car) before it drives away
 const STAMP = 20, STAMP_OFFSET = 400; // timing loops every 20 m, from 400 m behind the line
@@ -178,11 +179,14 @@ export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PAC
     const crest = -P.vcurv[i];
     vcap[i] = Math.min(95, crest > 0 ? Math.sqrt((9.81 * 0.7) / crest) : 95);
   }
-  // a road narrower than the track's default leaves less room for a slide: racing cars (not the
-  // lone learner, whose profile is fitted to a clean lap) take its corners slower, by how much
-  // narrower it is. Only a track with its own widths (P.widthKnots) has any.
+  // a narrow road leaves less room for a slide: racing cars (not the lone learner, whose profile is
+  // fitted to a clean lap) take its corners slower, by how much narrower it is than the track's
+  // default width or NARROW_REF, whichever is wider. The room a slide needs is in metres, so a
+  // track whose default is its narrowest stretch (Bahrain: 11 m) still gets a margin there.
+  // Only a track with its own widths (P.widthKnots) has any.
   const NP = 0.45; // exponent: a road 0.6 times the default width takes corners 0.79 times as fast (measured: Nordschleife)
-  const narrow = P.widthKnots ? Float64Array.from(P.hwI, (h) => Math.min(1, (h / (P.width / 2)) ** NP)) : null;
+  const refHw = Math.max(P.width, NARROW_REF) / 2;
+  const narrow = P.widthKnots ? Float64Array.from(P.hwI, (h) => Math.min(1, (h / refHw) ** NP)) : null;
   // The learned segments: AI_SEG true metres each, or where the entry has `edges` (true metres from the line
   // where each segment starts, in order: the profile of a track converted from the old uneven sampling's
   // lap metres, whose 20 m segments are not 20 true metres long) those.
@@ -1929,7 +1933,7 @@ export class Entry {
     this.physics = physics;
     this.isPlayer = isPlayer;
     this.driver = null; // AIDriver for AI cars
-    this.progress = gridS; // metres since the start line (negative on the grid)
+    this.progress = gridS; // metres since the start/finish line (negative behind it on the grid)
     this.prevS = null;
     this.lap = 0; // laps started (0 = before the line)
     this.finished = false;
@@ -2150,7 +2154,8 @@ export class Race {
       if (!e.isPlayer) {
         e.physics.reset(pose);
       }
-      // grid slot sits behind the line: progress starts negative
+      // progress starts where the car sits: negative behind the start/finish line, positive ahead
+      // of it where the grid's start line is up the straight (TrackPath.gridAt): lap 1 is then the run to the line
       e.progress = this.path.gridS(e.slot); // lap metres, as the car sits (gridPose)
       e.sec?.reset();
       e.prevS = null;

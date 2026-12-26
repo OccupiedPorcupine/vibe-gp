@@ -62,6 +62,54 @@ export const CIRCUITS = {
   suzuka: {
     name: 'Suzuka', country: 'Japan', realLength: 5807,
     center: [34.8431, 136.5407], relation: 284570,
+    // Road width (#131), between the painted edge lines (the track limits). OSM has `width` tags on
+    // every lap way, but in whole metres that look like estimates: the imagery agrees with them
+    // through the S curves (11 m) and roughly on the main straight (15 m), not elsewhere (14 m at the
+    // First Turn, Spoon and the back straight, 13 m at the hairpin and 130R, where the road is 10-11
+    // m). Suzuka Circuit's own figure is 10-16 m. So the widths are measured off aerial imagery:
+    // Esri World Imagery, which has no zoom 19 here, so zoom 18 (~0.49 m a pixel), straightened
+    // along the lap by scripts/research/aerial-width.mjs --lines: per 10 m of lap the median
+    // brightness across the road and the width between the two edge lines' centres (the brightness
+    // peaks either side of the asphalt); then the median over each stretch of three captures
+    // (current, Wayback releases 25285 and 47963, 2026-02 and 2023; the notes give the three
+    // medians), which differ by up to 1.5 m, the 2023 one the widest. Rounded to 0.5 m: take them
+    // as +-1 m. Degner, the run under the bridge to the
+    // hairpin, the run to 200R, the back straight, 130R and the chicane read 9.5-10 m, at or just
+    // under the official 10 m minimum: 10 m. `width` is the default and the narrowest stretch;
+    // minGap keeps the import's separation of the lap's close sections as it was with the old
+    // constant 14 m (14 + 7.5 m).
+    width: 10, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        zoom 18: the current capture and Wayback releases 25285 and 47963) by
+        scripts/research/aerial-width.mjs --lines: the median over each stretch, rounded to 0.5 m (+-1 m);
+        see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [34.843570, 136.540064, 16, 'main straight: 15.5-17.6 m (official maximum 16 m; OSM: 15 m)'],
+        [34.842389, 136.541247, 16, ''],
+        [34.840857, 136.542773, 11, 'First Turn to Dunlop: 10.5-11.0 m (OSM: 14 m to the S curves, then 11 m)'],
+        [34.844816, 136.534424, 11, ''],
+        [34.844443, 136.533811, 10, 'Degner, under the bridge to the hairpin: 9.4-10.4 m (OSM: 11 m)'],
+        [34.846737, 136.530531, 10, ''],
+        [34.847154, 136.530592, 15, 'hairpin: 14.1-15.3 m (OSM: 13 m)'],
+        [34.847116, 136.530212, 15, ''],
+        [34.846733, 136.529925, 10, 'to 200R: 9.3-9.9 m (OSM: 12 m)'],
+        [34.845606, 136.528857, 10, ''],
+        [34.845424, 136.528360, 11.5, '200R: 10.8-12.1 m (OSM: 12 m)'],
+        [34.845426, 136.526946, 11.5, ''],
+        [34.845579, 136.526316, 10.5, 'to Spoon, Spoon: 9.7-11.0 m (OSM: 12 m, then 14 m)'],
+        [34.847316, 136.522122, 10.5, ''],
+        [34.846994, 136.522502, 10, 'back straight, the bridge, 130R, the chicane: 9.5-10.0 m (OSM: 14, 13, 11 m)'],
+        [34.845673, 136.535489, 10, ''],
+        [34.845948, 136.535921, 11.5, 'out of the chicane: 10.9-11.7 m (OSM: 13 m)'],
+        [34.845964, 136.537292, 11.5, ''],
+        [34.845620, 136.537930, 16, ''],
+      ],
+    },
+    // the underpass between Degner and the hairpin is one OSM way tagged covered for all of its
+    // 240 m; the bridge over it is ~15 m (the crossover comes from the elevation's `bridge`)
+    notTunnels: [183391655],
     about: `Suzuka International Racing Course: the figure-of-eight Grand Prix layout. The back
       straight from Spoon to 130R crosses over the section between Degner and the hairpin on a
       bridge. Start/finish on the downhill pit straight, then the S curves, Dunlop, Degner,
@@ -81,6 +129,69 @@ export const CIRCUITS = {
   bahrain: {
     name: 'Bahrain International Circuit', country: 'Bahrain', realLength: 5412, dir: 'cw',
     center: [26.0325, 50.5106], relation: 11987743,
+    // Road width (#131), between the painted edge lines (the track limits; kerbs and run-off are
+    // outside it in the game too). OSM has no `width` tags on the lap but does have a road-surface
+    // polygon (area:highway=raceway, sport=motor; scripts/research/polygon-width.mjs), and Esri World
+    // Imagery (scripts/research/aerial-width.mjs, zoom 19; a Vantor capture of 2025-02-21, 0.5 m
+    // source pixels) has clear lines everywhere. Where both read the same stretch they agree to
+    // 0.5 m; the widths are the imagery's median per stretch (lines found every 0.5 m), rounded to
+    // 0.5 m, so take them as +-1 m. The two disagree in three places:
+    // - the pit straight: the imagery reads 14.2-14.6 m between the white line on the grandstand
+    //   side and the line along the pit wall (the 2017 and 2024 captures: 14-15 m; the grid boxes are
+    //   centred in it). The polygon (23 m) and RaceFans' "22 m wide" run to the pit lane: they take
+    //   in the pit wall and the team stands on it, which are not road;
+    // - Turn 1-2 (imagery 16.3-17.0 m, polygon 15.3-15.8 m): the imagery, read by eye, ~16.4 m;
+    // - junctions (the outer and inner loops, the pit lanes), where the polygon runs out along the
+    //   other road: the imagery. At Turn 4 both read 21-23 m on the exit and up to 29 m where the
+    //   outer circuit joins; 22 m is used.
+    // `width` is the default and the narrowest stretch (Turn 11-12); minGap keeps the import's
+    // separation of the lap's close sections as it was with the old constant 14 m (14 + 7.5 m).
+    width: 11, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        a 2025-02-21 capture) by scripts/research/aerial-width.mjs and checked against OSM's road
+        polygon: the median over each stretch, rounded to 0.5 m (+-1 m); see the comment in
+        scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [26.032119, 50.510478, 14.5, 'pit straight: 14.2-14.6 m to the line along the pit wall (polygon: 23 m, with the pit wall)'],
+        [26.035713, 50.510636, 14.5, ''],
+        [26.036612, 50.510677, 16.5, 'Turn 1, Turn 2: 16.3-17.0 m (polygon: 15.3-15.8 m)'],
+        [26.036371, 50.511729, 16.5, ''],
+        [26.036596, 50.512888, 13, 'Turn 3 to Turn 4: 13.0-13.2 m (polygon: 12.8-13.0 m)'],
+        [26.035867, 50.517166, 13, ''],
+        [26.035612, 50.518318, 22, 'Turn 4: 21-23 m on the exit (polygon: 22-23.5 m), 29 m where the outer circuit joins'],
+        [26.034963, 50.517933, 22, ''],
+        [26.034421, 50.517200, 13.5, 'Turn 5: 13.2-14.0 m (polygon: 12.8-13.0 m)'],
+        [26.033084, 50.515467, 13.5, ''],
+        [26.033119, 50.515220, 12, 'Turn 6: 12.1-12.2 m (polygon: 12.0 m)'],
+        [26.032973, 50.514710, 12, ''],
+        [26.032779, 50.514503, 13.5, 'Turn 6 to Turn 7: 13.0-14.1 m (polygon: 12.8-13.5 m)'],
+        [26.031780, 50.513650, 13.5, ''],
+        [26.031566, 50.513467, 14.5, 'Turn 7: 14.8-14.9 m (polygon: 14.3-14.5 m)'],
+        [26.031503, 50.513201, 14.5, ''],
+        [26.031735, 50.513074, 13.5, 'Turn 7 to Turn 8: 13.2-14.0 m (polygon: 13.3-13.5 m)'],
+        [26.033602, 50.513372, 13.5, ''],
+        [26.034313, 50.513497, 12, 'Turn 8: 11.7-12.4 m (polygon: 11.8-12.0 m)'],
+        [26.035101, 50.513149, 12, ''],
+        [26.035222, 50.512728, 15, 'Turn 9: 15.5 m over 25 m (polygon: 17 m)'],
+        [26.034961, 50.512666, 13, 'Turn 9 to the back straight: 12.7-13.2 m (polygon: 12.5-12.8 m)'],
+        [26.033979, 50.512532, 13, ''],
+        [26.033620, 50.512506, 12, 'back straight to Turn 10: 11.6-12.1 m (polygon: 11.8-12.0 m)'],
+        [26.029262, 50.512315, 12, ''],
+        [26.028951, 50.512347, 13, 'Turn 10 to Turn 11: 12.9-13.3 m (polygon: 12.5-13.3 m)'],
+        [26.029727, 50.514241, 13, ''],
+        [26.030107, 50.514396, 11, 'Turn 11, Turn 12: 11.1-11.2 m (polygon: 10.8-11.0 m)'],
+        [26.030716, 50.515936, 11, ''],
+        [26.030627, 50.516166, 12, 'Turn 12 to Turn 13: 12.0-12.2 m (polygon: 11.8-12.3 m)'],
+        [26.029179, 50.516956, 12, ''],
+        [26.029003, 50.516606, 13, 'Turn 13 to Turn 14: 12.9-13.4 m (polygon: 13.0-13.5 m)'],
+        [26.026538, 50.511719, 13, ''],
+        [26.026231, 50.511107, 16, 'Turn 14, Turn 15: 15.5-16.2 m (polygon: 15.3-16.3 m)'],
+        [26.026897, 50.510258, 16, ''],
+        [26.027436, 50.510276, 14.5, 'Turn 15 to the pit straight: 13.8-14.7 m (polygon: 14.0-14.8 m)'],
+      ],
+    },
     about: `Bahrain International Circuit, Sakhir: the Grand Prix layout, driven clockwise through
       the desert. (On the 2026 calendar but cancelled in March 2026.)`,
     kerbNote: 'red/white kerbs',
@@ -238,6 +349,14 @@ export const CIRCUITS = {
     },
     // "National Pit Straight" (Woodcote to Copse) is a lap way, not a pit lane, whatever its name says
     lapWays: [3571477],
+    // the race starts from a line of its own up the Hamilton Straight (#235): OSM's raceway=finish
+    // node at the exit of Club is the timing line
+    grid: [52.0692308, -1.0222824],
+    gridNote: `the grid's start line: the white line painted across the Hamilton Straight just before the
+      bridge, 133.5 m on from the timing line, with the grid boxes behind it (Esri World Imagery: the
+      current capture, and the 2018-2023 ones, which have the boxes painted). F1's race distance agrees:
+      52 laps of 5.891 km less 306.198 km is 134 m. OSM's raceway=start/finish node 13036050130 is 15 m
+      further on, past the bridge.`,
     about: `Silverstone, United Kingdom: the "Arena" Grand Prix layout used since 2011, driven
       clockwise. Start/finish on the Hamilton Straight between Club and Abbey, then Abbey, Farm,
       Village, The Loop, Aintree, the Wellington Straight, Brooklands, Luffield, Woodcote, the
@@ -328,6 +447,10 @@ export const CIRCUITS = {
     center: [1.2914, 103.864], relation: 421263,
     // OSM node 13826310653 name="Finish Line" (not tagged raceway=finish)
     start: [1.290463, 103.8643543],
+    grid: [1.2916929, 103.8642117], // OSM node 4281759834 name="Start Line" (#235)
+    gridNote: `the grid's start line: OSM node 4281759834 "Start Line" (race course=start_end), 137 m on
+      from the timing line; the imagery (Esri World Imagery) has a white line across the road there
+      with the grid boxes behind it. F1's race distance agrees: 62 laps of 4.927 km less 305.337 km is 137 m.`,
     about: `Marina Bay Street Circuit, Singapore: the 2023 layout (without the old T16-T19
       section under the grandstand), driven anticlockwise around the Padang and Marina Bay.`,
     kerbNote: 'red/white kerbs',
@@ -419,8 +542,16 @@ export const CIRCUITS = {
   mexico: {
     name: 'Autodromo Hermanos Rodriguez', country: 'Mexico', realLength: 4304, dir: 'cw',
     center: [19.4042, -99.0907], relation: 16251935,
-    // OSM has the timing line only as a node named 'Finish Line' (no raceway tag); the grid's 'Start Line' is 130 m further on
+    // OSM has the timing line only as a node named 'Finish Line' (no raceway tag)
     start: [19.4062874, -99.0949202],
+    // the grid's start line (#235): OSM's 'Start Line' node 13826403209, 134 m on, is at the podium
+    // bridge, where the imagery has no line; the F1 grid's is 228 m on
+    grid: [19.4060017, -99.0927681],
+    gridNote: `the grid's start line: the white line painted across the straight 228 m on from the
+      timing line, the grid boxes running back from it under the podium bridge (Esri World Imagery,
+      Wayback release 64776; the current capture has only another series' boxes, to 110 m). F1's race
+      distance agrees: 71 laps of 4.304 km less 305.354 km is 230 m. OSM's 'Start Line' node 13826403209,
+      134 m on, is at the podium bridge, with no line there.`,
     // Formula E links and the pre-2015 full Peraltada (the F1 lap goes through the Foro Sol)
     skipWays: [772754604, 772754607, 823823138, 772754609, 772754606, 1128592397, 772755822, 605367312, 823823139],
     about: `Autodromo Hermanos Rodriguez, Mexico City: driven clockwise, 2,240 m above sea level.
@@ -453,6 +584,11 @@ export const CIRCUITS = {
   lasvegas: {
     name: 'Las Vegas Strip Circuit', country: 'United States', realLength: 6201, dir: 'ccw', width: 14,
     center: [36.1147, -115.1640], relation: 16696508, radius: 2500,
+    // the start line is OSM's raceway=finish node 13016217985, the timing line (#235)
+    grid: [36.1092838, -115.1618816], // OSM node 13016217986 raceway=start
+    gridNote: `the grid's start line: OSM node 13016217986 raceway=start, 92 m on from the timing line;
+      the imagery (Esri World Imagery) has a white line across the road there with the grid boxes behind
+      it. F1's race distance agrees: 50 laps of 6.201 km less 309.958 km is 92 m.`,
     about: `Las Vegas Strip Circuit: a night street circuit, driven anticlockwise, with a 1.9 km
       flat-out run up the Strip past the casinos.`,
     kerbNote: 'red/white kerbs',

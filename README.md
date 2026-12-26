@@ -133,7 +133,7 @@ The gear in the top-right corner opens **Settings**: traction control (traction,
 
 ### Checks and benchmarks
 
-Everything below runs from the repository root. The headless scripts run the real physics and AI in Node with no browser. `collision-check`, `grid-check`, `sc-check`, `sector-check` and `track-hash` exit 1 when a check fails. `scripts/` also holds the importers and data fetchers (`import-track.mjs`, `fetch-*.mjs`, `ai-learn.mjs`, `tyre-work.mjs`, `track-cards.mjs`); each starts with a comment saying what it does.
+Everything below runs from the repository root. The headless scripts run the real physics and AI in Node with no browser. `collision-check`, `grid-check`, `lap-check`, `sc-check`, `sector-check` and `track-hash` exit 1 when a check fails. `scripts/` also holds the importers and data fetchers (`import-track.mjs`, `fetch-*.mjs`, `ai-learn.mjs`, `tyre-work.mjs`, `track-cards.mjs`); each starts with a comment saying what it does.
 
 | Command | What it checks |
 | --- | --- |
@@ -142,6 +142,7 @@ Everything below runs from the repository root. The headless scripts run the rea
 | `node scripts/ai-scenarios.mjs [track ...] [--level hard] [--compare]` | Scripted two-car overtaking trials (braking zone, straight, corner) and how often they end in a clean pass, contact or a car off |
 | `node scripts/collision-check.mjs` | The car-box geometry and scripted crashes: walls, car-to-car contact, launches, landings |
 | `node scripts/grid-check.mjs [track] [seed] [seconds]` | A player who sits on the grid doesn't cause a yellow or a safety car |
+| `node scripts/lap-check.mjs [track ...]` | Lap counting from the grid to the flag, on a track whose grid starts ahead of the timing line and on one that doesn't: crossings, the flag, the finish order and no part lap timed. Exits 1 on a failure |
 | `node scripts/sc-check.mjs [track] [seed]` | A stopped car brings the safety car out, the field queues behind it, and racing resumes |
 | `node scripts/sector-check.mjs [track ...]` | Sector timing adds up to the lap time, for AI races with a clock on every car |
 | `node scripts/track-check.mjs <track> [outDir]` | A track definition: lap length, tightest corner, sections too close together, an autopilot lap and a pit-lane lap. Writes an SVG map to `track-check/<track>.svg` |
@@ -150,7 +151,7 @@ Everything below runs from the repository root. The headless scripts run the rea
 | `node scripts/load-bench.mjs [track ...]` | Where a track's loading time goes, cold and warm |
 | `node scripts/track-hash.mjs [track ...]` | A track builds identically with and without the terrain workers. Exits 1 on any difference |
 
-There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `launch-check`, `debris-check`, `giveback-check`, `road-pit-check`, `brake-check`, `vlim-check`, `carshape-check`); each documents itself in its first lines.
+There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `launch-check`, `debris-check`, `furniture-check`, `boards-check`, `giveback-check`, `road-pit-check`, `brake-check`, `vlim-check`, `carshape-check`); each documents itself in its first lines.
 
 `perf-bench`, `load-bench` and `track-hash` drive a real Chrome. Start a dev server first (`pnpm dev`; they use port 5173 unless `PORT=` or `URL=` says otherwise) and have [playwright-core](https://www.npmjs.com/package/playwright-core) installed somewhere: `PLAYWRIGHT_FROM` is the `node_modules` directory it is loaded from, and `CHROME` is the Chrome executable (the default is the macOS path). Their defaults are set for one developer's machine, so set both. They open a visible window and want a quiet machine, since they measure timing.
 
@@ -166,6 +167,7 @@ There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `l
 - `src/grandstands.js`: picks grandstand sites (opposite the pits and around the tightest corners, clear of the circuit) and builds stepped, roofed stands with an instanced, animated crowd
 - `src/night.js`: night races (`night` in a track definition): floodlight towers with lamp halos, a floodlit-area mask that leaves the land beyond the circuit dark, and a pool of point lights that follows the camera between the nearest towers
 - `src/ads.js`: the canvas atlas of made-up trackside sponsor boards
+- `src/furniturePlan.js`, `src/furniture.js`, `src/boards.js`: the trackside furniture, placed from the AI's speed plan. Braking-distance boards (300, 200, 100, 50 m) stand on the outside of the approach to each big stop, beside the track on the verge or run-off a few metres past the kerb, or on top of the barrier where the wall is right at the kerb (street circuits). A car that runs into one breaks it: it loses a little speed but takes no damage, the board's face and posts fly off as debris, and it stays down until the race is restarted. Marshal posts and the pit-lane signs stand behind the barriers. Everything is one merged mesh per circuit
 - `src/car.js`: the car model (current-era F1 shape: multi-element wings, downwash sidepods, sculpted floor, working mirrors)
 - `src/freecam.js`: the free camera (V)
 - `src/director.js`: director mode (M): every car's onboard monitor down the left of the view, with the main view and the highlights
@@ -185,7 +187,7 @@ There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `l
 - `src/flags.js`, `src/safetyCar.js`, `src/safetyCarView.js`, `src/gtCar.js`: yellow flags, the safety car's behaviour, and its on-screen body
 - `src/pitStop.js`, `src/pitCrew.js`, `src/pitBoxes.js`, `src/boxMarker.js`: pit stops in the player's own box, the crews, and the garage fronts and box markings
 - `src/sectors.js`: the three timed sectors per lap
-- `src/debris.js`, `src/marshals.js`: parts that break off in a crash, and the crane that removes a retired car
+- `src/debris.js`, `src/marshals.js`: parts that break off in a crash (and the pieces of a broken braking board), and the crane that removes a retired car
 - `src/terrain.js`, `src/terrainCore.js`, `src/terrainJobs.js`, `src/terrainWorker.js`, `src/land.js`, `src/cityscape.js`, `src/horizon.js`, `src/runoffPlan.js`: the ground, trees, land cover, city blocks, skyline and run-off around a circuit (the terrain's heavy part runs in a Web Worker)
 - `src/staticScene.js`, `src/post.js`, `src/quality.js`: merged static meshes, the post-processing pipeline, and the graphics quality profiles
 - `src/settings.js`, `src/pause.js`, `src/touch.js`: the Settings popup, the pause menu and the touch controls
@@ -204,7 +206,7 @@ node scripts/import-track.mjs <id>     # centreline, pit lane, start line and co
 node scripts/fetch-elevation.mjs <id>  # real height profile (DEM or LiDAR), calibrated to published figures
 ```
 
-The importer joins the circuit's raceway ways (and, for street circuits, its OSM relation's roads) into a graph and takes the lap as the cycle closest to the official length; `via` / `avoid` points pick between layouts of similar length. Direction comes from the raceway ways' oneway tags, the start line from the `raceway=finish` node where mapped. A track's `scenery` sets tree cover, conifers, palms, desert or dune ground, and city blocks around street circuits.
+The importer joins the circuit's raceway ways (and, for street circuits, its OSM relation's roads) into a graph and takes the lap as the cycle closest to the official length; `via` / `avoid` points pick between layouts of similar length. Direction comes from the raceway ways' oneway tags, the start line from the `raceway=finish` node where mapped. That is the timing line: laps, sectors and the chequered flag go from it. Some circuits start the race from a line of their own further up the straight (Silverstone, Mexico City, Las Vegas, Singapore): `grid: [lat, lon]` in the circuit's entry gives the track a `gridAt` (lap metres past the timing line), and the grid boxes, a white start line and the start gantry go there. The grid is built back from its start line, pole 11 m behind it and 8 m a slot; the front of such a grid sits ahead of the timing line, so lap 1 is the shorter run from the grid to the line, as in real F1, and the race is that much shorter than its laps. A track's `scenery` sets tree cover, conifers, palms, desert or dune ground, and city blocks around street circuits.
 
 Made-up tracks: create `src/tracks/<id>.js` (see `oval.js` for the format) and register it in `src/tracks/index.js`.
 
@@ -298,6 +300,7 @@ Measured in the model: about 2 g in slow corners, about 4.5 g at 230 km/h, 0–1
 
 - Circuit centrelines, pit lanes and surrounding land: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 - Circuit elevation: Mapzen terrain tiles, EU-DEM 25 m and USGS 3DEP / NED 10 m, looked up through the [OpenTopoData](https://www.opentopodata.org) API; Environment Agency LiDAR Composite DTM 1 m (© Environment Agency); NRCan HRDEM Mosaic DTM (Open Government Licence - Canada).
+- Track widths on some circuits (Silverstone, Bahrain): measured off [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) (Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community). Only the widths read off it are kept in the repo, not the imagery.
 - Rendering: [three.js](https://threejs.org/).
 - The original game: [bhouston/vibe-gp](https://github.com/bhouston/vibe-gp) by Ben Houston.
 

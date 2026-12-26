@@ -616,6 +616,30 @@ async function start() {
   /** Every car on the track, as { car, physics } (the player's first). */
   const fleet = () => [{ car, physics }, ...(race?.ai ?? []).map((e) => ({ car: e.car, physics: e.physics }))];
 
+  /**
+   * A braking board a car (its physics) just ran into (boards.js): cut out of the furniture mesh,
+   * its face and posts thrown on ahead of the car as debris that does no damage, and cleared
+   * with the rest of the car's debris. The car's speed before it hit, m/s.
+   */
+  function breakBoard(board, physicsHit, speed) {
+    const f = fleet().find((x) => x.physics === physicsHit);
+    const furniture = track.furnitureMesh;
+    if (!f || !furniture) return;
+    furniture.hide(board.plan);
+    const yaw = Math.atan2(board.plan.fx, board.plan.fz); // the board's box along its facing
+    // it comes to rest lying face up (stood up from that: up turned to its facing)
+    const tilt = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(board.plan.fx, 0, board.plan.fz));
+    const vx = physicsHit.vel.x, vz = physicsHit.vel.z, k = speed > 0.1 ? 1 / speed : 0;
+    furniture.pieces(board.plan).forEach((mesh, n) => {
+      // the face is knocked on ahead of the car, the posts snap off and drop nearer
+      const throwOn = n === 0 ? 0.6 + Math.random() * 0.25 : 0.3 + Math.random() * 0.2;
+      const side = (Math.random() - 0.5) * 0.3 * speed;
+      const v = new THREE.Vector3(vx * throwOn + vz * k * side, Math.min(6, 1.5 + speed * (n === 0 ? 0.06 : 0.03)) * (0.7 + Math.random() * 0.6), vz * throwOn - vx * k * side);
+      const spin = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(Math.min(20, 4 + speed * 0.3));
+      f.car.throwPiece(mesh, v, spin, physicsHit, { yaw, harmless: true, tilt });
+    });
+  }
+
   /** The player's starting spot: their grid slot in a race, pole when driving alone. */
   const playerGrid = () => (race ? race.playerGrid() : track.path.gridPose(0));
 
@@ -778,6 +802,7 @@ async function start() {
     applySettings();
     sound.setTrack(def);
     car.clearDebris();
+    track.boards.onBreak = breakBoard;
     rig.tvCams = track.tvCams;
     rig.track = track.path;
     rig.initialised = false;
@@ -835,6 +860,9 @@ async function start() {
     startLights.reset(track.startLamps);
     pitStop.reset();
     car.clearDebris();
+    // the braking boards back up (their pieces went with the cars' debris)
+    track.boards.reset();
+    track.furnitureMesh?.restore();
     rig.initialised = false;
   }
 
@@ -1038,7 +1066,10 @@ async function start() {
         // the AI cars, then car-to-car contact (after the timer, so a finish flash wins)
         race?.stepAI(startLights.holding, FIXED, { damage: settings.get('damage'), resets: aiResets(), safetyCar: settings.get('safetyCar'), takeover: driving ? watching : null, controls });
         // debris from crashes: flying, sliding, and in the way of every car (debris.js)
-        stepDebris(fleet(), track.path, FIXED);
+        const cars = fleet();
+        stepDebris(cars, track.path, FIXED);
+        // the braking boards beside the track: a car that runs into one breaks it (boards.js)
+        track.boards.step(cars.map((f) => f.physics));
         wreckCheck();
         acc -= FIXED;
       }

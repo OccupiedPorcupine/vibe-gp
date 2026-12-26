@@ -44,7 +44,7 @@ for (const id of ids) {
         for (let a = 0; a < es.length; a++) for (let b = a + 1; b < es.length; b++) gap = Math.min(gap, Math.hypot(es[a].physics.position.x - es[b].physics.position.x, es[a].physics.position.z - es[b].physics.position.z));
       }
     }
-    for (const e of race.entries) if (!e.retired && e.physics.speed < 5 && e.progress < 400) crawl++;
+    for (const e of race.entries) if (!e.retired && e.physics.speed < 5 && e.progress < P.gridAt + 400) crawl++; // (the grid area: up to 400 m past its start line)
     touches += CONTACTS.touches - before.t; hard += CONTACTS.hard - before.h;
     const last = race.entries.reduce((m, e) => (e.slot > m.slot ? e : m), race.entries[0]);
     gain += lastStart - (race.entries.slice().sort((a, b) => b.progress - a.progress).indexOf(last) + 1);

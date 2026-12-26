@@ -2,7 +2,7 @@
 // pixel at 52 deg N). Research tool for issue #131: where OSM has no `width` tags and no road
 // surface polygons, the painted edge lines in the imagery are the next best source.
 //
-//   node scripts/research/aerial-width.mjs <track> [--release N] [--block 25] [--strips dir] [--from m --to m]
+//   node scripts/research/aerial-width.mjs <track> [--release N] [--zoom 19] [--block 25] [--strips dir] [--from m --to m] [--lines]
 //
 // 1. The imagery is straightened along the track's centreline (src/tracks/<id>.js projected
 //    back to lat/lon through its `geo`): a row every 0.5 m of lap, 0.1 m pixels across, HALF m
@@ -19,6 +19,12 @@
 //    page, the left of the road on the left) with the found edges (red / blue), the game's
 //    current road edges (yellow) and a tick every metre across (white, longer every 5 m), to
 //    check the detection by eye.
+//
+// --lines: instead of 2.-3., the width between the two painted edge lines' centres, per block
+// (--block 10 suits it): the median brightness across the road over the block, the asphalt its
+// darkest 3 m within 6 m of the centreline, and either side the first brightness peak beyond the
+// asphalt (sub-pixel). Where the imagery is zoom 18 (~0.5 m a pixel; Esri has no zoom 19 at
+// Suzuka) the threshold edges of 2. read ~1 m inside the blurred lines; their peaks don't move.
 //
 // --release N: an Esri World Imagery Wayback release (an older capture, where the current one is
 // cloudy); the list is https://s3-us-west-2.amazonaws.com/config.maptiles.arcgis.com/waybackconfig.json
@@ -100,6 +106,36 @@ else {
     if (r % 2000 === 0) process.stderr.write(`  ${s.toFixed(0)} m\r`);
   }
   writeFileSync(rgbFile, img);
+}
+
+if (args.includes('--lines')) {
+  const C = (M - 1) / 2, lumAt = (r, k) => { const q = (r * M + k) * 3; return 0.299 * img[q] + 0.587 * img[q + 1] + 0.114 * img[q + 2]; };
+  const blocks = [];
+  console.log(`${def.name}: lap ${L.toFixed(0)} m (true); game width ${def.width}; imagery ${RELEASE ? `Wayback release ${RELEASE}` : 'current'}, zoom ${Z}; edge line to edge line`);
+  console.log('   from    to  legacy  left  right  width');
+  for (let b = FROM; b + BLOCK <= TO; b += BLOCK) {
+    const r0 = Math.floor(b / DS), r1 = Math.floor((b + BLOCK) / DS), p = [];
+    for (let k = 0; k < M; k++) { const v = []; for (let r = r0; r < r1; r++) v.push(lumAt(r, k)); v.sort((x, y) => x - y); p.push(v[v.length >> 1]); }
+    const ps = p.map((_, k) => (p[Math.max(0, k - 1)] + p[k] + p[Math.min(M - 1, k + 1)]) / 3);
+    let best = Infinity, bc = C;
+    for (let k = C - 60; k <= C + 60; k++) { let m = 0; for (let j = -15; j <= 15; j++) m += ps[k + j]; if (m < best) { best = m; bc = k; } }
+    const aL = best / 31;
+    const side = (dir) => { // dir -1: towards column 0, the left
+      let k = bc;
+      while (k > 2 && k < M - 3 && ps[k] < aL + 18) k += dir;
+      if (k <= 2 || k >= M - 3) return null;
+      let pk = k;
+      for (let j = 0; j < 12 && pk + dir > 1 && pk + dir < M - 2; j++) { const n = k + dir * j; if (ps[n] > ps[pk]) pk = n; }
+      if (ps[pk] < aL + 30) return null;
+      const a = ps[pk - 1], b0 = ps[pk], c = ps[pk + 1], d = (a - c) / (2 * (a - 2 * b0 + c) || 1);
+      return dir * (pk + d - C) * RES; // metres out from the centreline on that side
+    };
+    const l = side(-1), r = side(1), w = l !== null && r !== null ? l + r : null;
+    blocks.push({ from: b, to: b + BLOCK, legacy: +P.legacyAt(b + BLOCK / 2).toFixed(0), l, r, w });
+    console.log(`${String(b).padStart(7)} ${String(b + BLOCK).padStart(5)} ${P.legacyAt(b + BLOCK / 2).toFixed(0).padStart(7)} ${l?.toFixed(1).padStart(5) ?? '    -'} ${r?.toFixed(1).padStart(6) ?? '     -'} ${w?.toFixed(1).padStart(6) ?? '     -'}`);
+  }
+  if (opt('json', null)) writeFileSync(opt('json'), JSON.stringify({ track: id, release: RELEASE, zoom: Z, lines: true, blocks }));
+  process.exit(0);
 }
 
 // ---- 2. edges

@@ -5,6 +5,7 @@
 //   CHAOS=0..1 node scripts/ai-check.mjs ...    (the AI chaos setting; default 0.4)
 //   SC=0 node scripts/ai-check.mjs ...          (no safety car)
 //   JSON=1 node scripts/ai-check.mjs ...        also prints one 'RESULT {...}' line with every metric (scripts/ai-compare.mjs reads it)
+//   BOARDS=0 node scripts/ai-check.mjs ...      the braking boards beside the track can't be hit (src/boards.js; they are by default, as in the game)
 //
 // Also prints the racecraft counters (scripts/race-metrics.mjs: passes by class, failed attempts, defend moves, time
 // stuck behind a slower car, cars stopped dead) and a digest of the race, equal for equal runs of one SEED.
@@ -22,7 +23,7 @@ const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
-const { Race, AIDriver, teamPace, CONTACTS, LEVELS, TOW, LINE } = await import('../src/ai.js');
+const { Race, AIDriver, teamPace, CONTACTS, LEVELS, TOW, LINE, racingLine } = await import('../src/ai.js');
 if (process.env.OLDLINE && LINE) LINE.minCurv = false; // the old smoothed line and its profiles (#206)
 if (process.env.NOTOW) TOW.max = 0; // experiment: no slipstream
 const { formatTime } = await import('../src/race.js');
@@ -61,6 +62,23 @@ const scPeriods = [];
     else if (scPeriods.length && ['scIn', 'restart', 'green'].includes(kind)) scPeriods.at(-1)[kind] ??= race.sinceGreen;
   };
 }
+
+// the braking boards beside the track (#234): a car that runs into one breaks it, as in the game
+// (src/main.js steps them after the cars and the debris). An older src without them (the other
+// version ai-compare runs this harness against) races without.
+let boards = null;
+if (process.env.BOARDS !== '0') {
+  try {
+    const { BoardField } = await import('../src/boards.js');
+    const { planFurniture } = await import('../src/furniturePlan.js');
+    boards = new BoardField(P, planFurniture(P, racingLine(P)).boards);
+  } catch (err) {
+    if (err?.code !== 'ERR_MODULE_NOT_FOUND') throw err;
+  }
+}
+const boardCars = race.entries.map((e) => e.physics);
+const boardHits = [];
+if (boards) boards.onBreak = (b, car, speed) => boardHits.push(`${race.entries.find((e) => e.physics === car)?.racer.code ?? '?'} ${b.plan.face} at s ${(b.plan.ground.i * P.ds).toFixed(0)} ${(speed * 3.6).toFixed(0)} km/h, lap ${race.entries.find((e) => e.physics === car)?.lap}`);
 
 globalThis.__hits = new Map();
 const stats = new Map(race.entries.map((e) => [e, { wall: 0, touch: 0, pinRun: 0, pinned: 0, pinnedTime: 0, off: 0, respawn: 0, lapStart: null, best: Infinity, lastLap: 0, laps: [] }]));
@@ -106,6 +124,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   const ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
   player.step(holding ? { ...ctl, hold: true } : ctl, dt);
   race.stepAI(holding, dt, { resets: !process.env.NORESETS, safetyCar: process.env.SC !== '0' });
+  boards?.step(boardCars);
   frames++;
   metrics.step(dt, holding);
   // a contact (a touch) while two or more cars are in the pit lane
@@ -173,13 +192,14 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
       inLane.delete(e);
       e._wl = false;
     }
-    if (['grass', 'gravel', 'runoff'].includes(e.physics.surface)) s.off++;
+    if (['grass', 'gravel', 'runoff'].includes(e.physics.surface)) { s.off++; if (process.env.OFFLOG) { const b = Math.floor((e.physics.trackS ?? 0) / 50); (globalThis.__off ??= new Map()).set(b, (globalThis.__off.get(b) ?? 0) + dt); } }
     if (e.lap !== s.lastLap && e.lap >= 1) {
       if (s.lapStart !== null && (!e.finished || s.lastLap < e.lap)) {
         s.best = Math.min(s.best, race.time - s.lapStart);
         s.laps[s.lastLap - 1] = race.time - s.lapStart;
       }
-      s.lapStart = race.time;
+      // (not from the grid ahead of the line, TrackPath.gridAt: lap 1 is then a part lap, untimed)
+      s.lapStart = e.progress - (e.lap - 1) * P.length < 50 ? race.time : null;
       s.lastLap = e.lap;
     }
   }
@@ -240,6 +260,7 @@ for (const e of race.order) {
   const entries = race.order.map((e) => { const st = stats.get(e); return [e.slot, e.position, Math.round(race.raceTime(e) * 1000), st.touch, st.wall, st.respawn].join(','); });
   const digest = createHash('sha1').update(entries.join(';') + `|${CONTACTS.touches},${CONTACTS.hard},${CONTACTS.launches}|${JSON.stringify(rm.passes)},${rm.swaps},${rm.failed.clean},${rm.failed.contact},${rm.defends.moves}`).digest('hex').slice(0, 12);
   console.log(`digest: ${digest}`);
+  console.log(boards ? `braking boards broken: ${boards.broken} of ${boards.boards.length}${boardHits.length ? ` (${boardHits.join('; ')})` : ''}` : 'braking boards: none to hit');
   if (process.env.JSON) {
     const all = [...stats.values()], sum = (k) => all.reduce((a, x) => a + x[k], 0);
     const best = Math.min(...all.map((x) => x.best));
@@ -248,6 +269,7 @@ for (const e of race.order) {
       time: +race.time.toFixed(1), finished: race.entries.filter((e) => e.finished).length, retired: race.entries.filter((e) => e.retired).length,
       wallTouch: sum('touch'), wallHit: sum('wall'), pinned: sum('pinned'), pinnedTime: +sum('pinnedTime').toFixed(1), respawns: sum('respawn'), offTime: +(sum('off') * dt).toFixed(1),
       touches: CONTACTS.touches, hard: CONTACTS.hard, rear: CONTACTS.rear, rearHard: CONTACTS.rearHard, launches: CONTACTS.launches, punctures: tyreDamage.punctures, wheels: tyreDamage.wheels,
+      boards: boards?.broken ?? 0,
       stops: pits.stops, pitWall: pits.wall, pitQueue: +pits.queue.toFixed(1), pitUnsafe: pits.unsafe, pitContacts: pits.contacts, best: best < Infinity ? +best.toFixed(3) : null, yellows: race.flags.stats.yellows, safetyCars: race.flags.stats.safetyCars,
       passes: rm.passes, swaps: rm.swaps, real: rm.real, where: rm.where, failed: rm.failed, byStyle: rm.byStyle, defends: rm.defends, stuckBehind: +rm.stuckBehindPerCarLap.toFixed(2), closePairs: +rm.closePairs.toFixed(1), closeStart: +rm.closeStart.toFixed(1), startTouches: rm.start.touches, startHard: rm.start.hard, stopped: rm.stopped,
     }));
@@ -255,3 +277,5 @@ for (const e of race.order) {
 }
 
 if (process.env.HITS) console.log('HITS', JSON.stringify([...globalThis.__hits].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k * 50}:${n}`)));
+
+if (process.env.OFFLOG && globalThis.__off) console.log('OFFBINS ' + JSON.stringify([...globalThis.__off].sort((a, b) => a[0] - b[0]).map(([b, t]) => [b * 50, +t.toFixed(1)])));
