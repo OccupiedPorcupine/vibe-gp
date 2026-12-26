@@ -12,7 +12,60 @@ export default {
   name: "Marina Bay",
   country: "Singapore",
   realLength: 4940, // metres, official lap length
-  width: 13,
+  width: 9,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the carriageway's width, kerb to kerb, read by eye off aerial imagery (Esri World Imagery,
+  // 2026-12) on scripts/research/aerial-width.mjs's straightened strips and top-down crops,
+  // checked against OSM's lanes tags; rounded to 0.5 m (+-1 m); see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 0, width: 14 }, // pit straight at the timing line: 13.5-14.5 m, pit wall to the yellow kerb
+    { at: 98, width: 15 }, // pit straight along the grid: 15-15.5 m
+    { at: 280, width: 15 },
+    { at: 322, width: 14 }, // run to Turn 1 under the flyovers: 13-14 m
+    { at: 430, width: 13.5 }, // Turn 1: 13.5 m
+    { at: 540, width: 15 }, // Turn 2: 14.5-16 m
+    { at: 599, width: 14 },
+    { at: 640, width: 13 }, // Turn 3: ~13 m (by eye off a top-down crop)
+    { at: 699, width: 12 }, // Turn 3 to Turn 4: 12-12.5 m (the western carriageway)
+    { at: 839, width: 12 },
+    { at: 879, width: 10.5 }, // Republic Boulevard to Turn 5: 10-11.5 m (two lanes, OSM lanes=2)
+    { at: 989, width: 10.5 },
+    { at: 1039, width: 14 }, // Turn 5: ~14 m
+    { at: 1080, width: 14.5 }, // out of Turn 5, under the flyovers: 14.5-16 m
+    { at: 1176, width: 16 },
+    { at: 1239, width: 20 }, // Raffles Boulevard: 20-21 m (one way, six lanes)
+    { at: 1389, width: 20 },
+    { at: 1459, width: 15.5 }, // Raffles Boulevard past Suntec: 14-16.5 m (five lanes)
+    { at: 1757, width: 15.5 },
+    { at: 1809, width: 16 }, // Turn 7: ~16 m
+    { at: 1859, width: 14 }, // Nicoll Highway: 13.5-14 m (the southbound carriageway, four lanes)
+    { at: 1988, width: 14 },
+    { at: 2028, width: 13 }, // Turn 8 and Stamford Road: ~13 m (four lanes; its right side under trees)
+    { at: 2178, width: 13 },
+    { at: 2228, width: 12 }, // Turn 9: ~12 m
+    { at: 2278, width: 10 }, // St Andrew's Road along the Padang: 9.5-10.5 m
+    { at: 2535, width: 9.5 }, // end of St Andrew's Road: 8.5-9.5 m
+    { at: 2609, width: 10 },
+    { at: 2696, width: 10 }, // Turn 10 to Anderson Bridge: 9.5-10.5 m
+    { at: 2878, width: 9.5 },
+    { at: 2912, width: 9 }, // Anderson Bridge: 9 m between the arch trusses
+    { at: 2971, width: 9 },
+    { at: 3017, width: 11 }, // Turn 13 hairpin: ~11 m (by eye)
+    { at: 3078, width: 15 }, // Esplanade Bridge and Esplanade Drive: 14.5-15.5 m (four lanes)
+    { at: 3535, width: 14.5 },
+    { at: 3586, width: 14 }, // Turn 14: ~14 m
+    { at: 3639, width: 16 }, // Raffles Avenue past the Esplanade: 15.5-16 m (five lanes)
+    { at: 3796, width: 14.5 },
+    { at: 3908, width: 12.5 },
+    { at: 3955, width: 12 }, // Raffles Avenue: 12-13 m (four lanes)
+    { at: 4233, width: 12 },
+    { at: 4376, width: 12 }, // Turn 16, under the Benjamin Sheares Bridge: ~12 m
+    { at: 4463, width: 11.5 }, // the bay straight (2023): 11-11.5 m
+    { at: 4583, width: 11.5 },
+    { at: 4676, width: 13 }, // the last corners: 13-13.5 m
+    { at: 4755, width: 13.5 },
+    { at: 4838, width: 15 }, // onto the pit straight: 15 m
+  ],
   // TrackPath.gridAt, true lap metres from the start/finish line: the grid boxes and the start gantry
   // go from it; laps, sectors and the flag stay on the start/finish (timing) line.
   // the grid's start line: OSM node 4281759834 "Start Line" (race course=start_end), 137 m on
