@@ -582,8 +582,82 @@ export const CIRCUITS = {
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 60, tol: 3, range: 43 },
   },
   lasvegas: {
-    name: 'Las Vegas Strip Circuit', country: 'United States', realLength: 6201, dir: 'ccw', width: 14,
+    name: 'Las Vegas Strip Circuit', country: 'United States', realLength: 6201, dir: 'ccw',
     center: [36.1147, -115.1640], relation: 16696508, radius: 2500,
+    // Road width (#131). OSM has no `width` tags and no road-surface polygons here, and there is no
+    // published figure. The widths are read by eye off aerial imagery (Esri World Imagery, zoom 19,
+    // ~0.24 m a pixel) on the straightened strips of scripts/research/aerial-width.mjs --strips
+    // (--half 30): the edge detection alone stops at lane lines, shadows and traffic. There is no
+    // capture from race week (the captures are 2022-01, 2022-08, 2023-04 and 2025-09), so the
+    // barriers and the F1 edge lines on the public roads are not in the imagery. On the purpose-built
+    // paddock section the painted edge lines are, and the width is between them (current capture).
+    // On the public roads it is the carriageway the OSM line follows, kerb to median: every lap way
+    // is a one-way carriageway, and F1 races the Strip southbound only. OSM's `lanes` tags are the
+    // check (about 3.4 m a lane). The Strip and Harmon Avenue are read off the 2023-04 capture
+    // (Wayback release 47963; the current one has the casinos' long shadows across the Strip), and
+    // the Sphere and the paddock off the current one (both rebuilt since 2023). Rounded to 0.5 m:
+    // take them as +-1 m (+-1.5 m in the junctions and on Harmon Avenue's east end). `width` is the
+    // default and the narrowest stretch; minGap keeps the import's separation of the lap's close
+    // sections as it was with the old constant 14 m (14 + 7.5 m).
+    width: 9.5, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines on the paddock section, and kerb to median of the
+        carriageway the lap follows on the public roads, read by eye off aerial imagery (Esri World
+        Imagery: 2025-09, and the 2023-04 capture on the Strip and Harmon Avenue) on
+        scripts/research/aerial-width.mjs's straightened strips, checked against OSM's lanes tags;
+        rounded to 0.5 m (+-1 m); see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [36.108664, -115.162561, 14, 'pit straight: 13.5-14.5 m between the painted edge lines'],
+        [36.110549, -115.160495, 14, ''],
+        [36.110956, -115.160401, 15, 'Turn 1: 14.5-16 m'],
+        [36.111162, -115.160876, 14.5, ''],
+        [36.111109, -115.161420, 11, 'the paddock section to Koval Lane: 10-11.5 m between the painted edge lines'],
+        [36.110961, -115.163803, 11, ''],
+        [36.111442, -115.163933, 13, 'Koval Lane, south end: 12.5-14 m (the northbound carriageway and its turn lane)'],
+        [36.112647, -115.163941, 13, ''],
+        [36.113187, -115.163953, 11, 'Koval Lane: 10.5-11 m, kerb to the double yellow line (the northbound carriageway; OSM lanes 2-3)'],
+        [36.118402, -115.163990, 11, ''],
+        [36.118942, -115.163995, 12, 'the turn off Koval Lane: ~12 m'],
+        [36.119207, -115.163689, 9.5, 'east to the Sphere: 9-10 m (the eastbound carriageway, a planted median on its left)'],
+        [36.119195, -115.162465, 9.5, ''],
+        [36.119184, -115.161909, 11.5, 'round the Sphere: 11-12.5 m (current capture)'],
+        [36.120992, -115.160282, 11.5, ''],
+        [36.121290, -115.160602, 14, 'past the Sphere: 13-16 m'],
+        [36.121886, -115.160420, 14, ''],
+        [36.122219, -115.160503, 11, 'Sands Avenue beside the Sphere: 10.5-11.5 m (the westbound carriageway)'],
+        [36.122291, -115.163837, 11, ''],
+        [36.122480, -115.164415, 12, 'Sands Avenue: 11.5-12 m'],
+        [36.122601, -115.165288, 12, ''],
+        [36.122922, -115.165819, 14, 'Sands Avenue west: 13.5-14.5 m'],
+        [36.125259, -115.167721, 14, ''],
+        [36.125370, -115.168145, 15, 'into Turn 12: 14-16.5 m (2023 capture)'],
+        [36.125511, -115.169018, 15, ''],
+        [36.125395, -115.169483, 16, 'Turn 12, onto the Strip: ~16 m'],
+        [36.124833, -115.169833, 13, 'the Strip (southbound, median to kerb): 13-13.5 m (2023 capture)'],
+        [36.123480, -115.170712, 13, ''],
+        [36.123321, -115.170816, 16, 'the Strip at Fashion Show: 16-17 m (turn lanes)'],
+        [36.122228, -115.171591, 16, ''],
+        [36.121901, -115.171776, 14, 'the Strip: 13.5-14 m (2023 capture; four lanes)'],
+        [36.116549, -115.172990, 14, ''],
+        [36.116099, -115.172991, 16, 'the Strip at Flamingo Road: 15.5-20 m (turn lanes)'],
+        [36.114750, -115.172985, 16, ''],
+        [36.114211, -115.173019, 15, 'the Strip: 15-16 m'],
+        [36.112773, -115.173058, 15, ''],
+        [36.112324, -115.173079, 18, 'the Strip past the Bellagio: 19-21 m'],
+        [36.111964, -115.173093, 16, 'the Strip to Harmon Avenue: 15-17 m'],
+        [36.109357, -115.173143, 16, ''],
+        [36.108684, -115.172991, 16, 'onto Harmon Avenue: ~16 m'],
+        [36.108300, -115.172522, 12, 'Harmon Avenue: 11.5-13 m (the eastbound carriageway; 2023 capture)'],
+        [36.107968, -115.171205, 12, ''],
+        [36.107968, -115.170648, 14.5, '14-15 m'],
+        [36.107964, -115.170091, 14.5, ''],
+        [36.107958, -115.169535, 12, 'Harmon Avenue east: ~12 m (OSM lanes 3-4; the imagery can\'t separate the two directions here)'],
+        [36.107952, -115.164192, 12, ''],
+        [36.108079, -115.163550, 14, 'into the paddock: 14-15 m'],
+        [36.108516, -115.162723, 14, ''],
+      ],
+    },
     // the start line is OSM's raceway=finish node 13016217985, the timing line (#235)
     grid: [36.1092838, -115.1618816], // OSM node 13016217986 raceway=start
     gridNote: `the grid's start line: OSM node 13016217986 raceway=start, 92 m on from the timing line;

@@ -12,7 +12,63 @@ export default {
   name: "Las Vegas Strip Circuit",
   country: "United States",
   realLength: 6201, // metres, official lap length
-  width: 14,
+  width: 9.5,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines on the paddock section, and kerb to median of the
+  // carriageway the lap follows on the public roads, read by eye off aerial imagery (Esri World
+  // Imagery: 2025-09, and the 2023-04 capture on the Strip and Harmon Avenue) on
+  // scripts/research/aerial-width.mjs's straightened strips, checked against OSM's lanes tags;
+  // rounded to 0.5 m (+-1 m); see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 0, width: 14 }, // pit straight: 13.5-14.5 m between the painted edge lines
+    { at: 280, width: 14 },
+    { at: 330, width: 15 }, // Turn 1: 14.5-16 m
+    { at: 380, width: 14.5 },
+    { at: 430, width: 11 }, // the paddock section to Koval Lane: 10-11.5 m between the painted edge lines
+    { at: 689, width: 11 },
+    { at: 747, width: 13 }, // Koval Lane, south end: 12.5-14 m (the northbound carriageway and its turn lane)
+    { at: 880, width: 13 },
+    { at: 939, width: 11 }, // Koval Lane: 10.5-11 m, kerb to the double yellow line (the northbound carriageway; OSM lanes 2-3)
+    { at: 1522, width: 11 },
+    { at: 1579, width: 12 }, // the turn off Koval Lane: ~12 m
+    { at: 1635, width: 9.5 }, // east to the Sphere: 9-10 m (the eastbound carriageway, a planted median on its left)
+    { at: 1738, width: 9.5 },
+    { at: 1781, width: 11.5 }, // round the Sphere: 11-12.5 m (current capture)
+    { at: 2098, width: 11.5 },
+    { at: 2148, width: 14 }, // past the Sphere: 13-16 m
+    { at: 2218, width: 14 },
+    { at: 2257, width: 11 }, // Sands Avenue beside the Sphere: 10.5-11.5 m (the westbound carriageway)
+    { at: 2557, width: 11 },
+    { at: 2617, width: 12 }, // Sands Avenue: 11.5-12 m
+    { at: 2697, width: 12 },
+    { at: 2757, width: 14 }, // Sands Avenue west: 13.5-14.5 m
+    { at: 3077, width: 14 },
+    { at: 3118, width: 15 }, // into Turn 12: 14-16.5 m (2023 capture)
+    { at: 3196, width: 15 },
+    { at: 3248, width: 16 }, // Turn 12, onto the Strip: ~16 m
+    { at: 3322, width: 13 }, // the Strip (southbound, median to kerb): 13-13.5 m (2023 capture)
+    { at: 3481, width: 13 },
+    { at: 3518, width: 16 }, // the Strip at Fashion Show: 16-17 m (turn lanes)
+    { at: 3646, width: 16 },
+    { at: 3690, width: 14 }, // the Strip: 13.5-14 m (2023 capture; four lanes)
+    { at: 4296, width: 14 },
+    { at: 4350, width: 16 }, // the Strip at Flamingo Road: 15.5-20 m (turn lanes)
+    { at: 4497, width: 16 },
+    { at: 4553, width: 15 }, // the Strip: 15-16 m
+    { at: 4717, width: 15 },
+    { at: 4760, width: 18 }, // the Strip past the Bellagio: 19-21 m
+    { at: 4806, width: 16 }, // the Strip to Harmon Avenue: 15-17 m
+    { at: 5094, width: 16 },
+    { at: 5176, width: 16 }, // onto Harmon Avenue: ~16 m
+    { at: 5233, width: 12 }, // Harmon Avenue: 11.5-13 m (the eastbound carriageway; 2023 capture)
+    { at: 5369, width: 12 },
+    { at: 5415, width: 14.5 }, // 14-15 m
+    { at: 5473, width: 14.5 },
+    { at: 5516, width: 12 }, // Harmon Avenue east: ~12 m (OSM lanes 3-4; the imagery can't separate the two directions here)
+    { at: 5995, width: 12 },
+    { at: 6056, width: 14 }, // into the paddock: 14-15 m
+    { at: 6146, width: 14 },
+  ],
   // TrackPath.gridAt, true lap metres from the start/finish line: the grid boxes and the start gantry
   // go from it; laps, sectors and the flag stay on the start/finish (timing) line.
   // the grid's start line: OSM node 13016217986 raceway=start, 92 m on from the timing line;
