@@ -730,6 +730,44 @@ export const CIRCUITS = {
   sepang: {
     name: 'Sepang International Circuit', country: 'Malaysia', realLength: 5543, dir: 'cw',
     center: [2.7608, 101.738],
+    // Road width (#131), between the painted edge lines (the track limits; kerbs and run-off are
+    // outside it in the game too). OSM has no `width` tags on the lap; its road-surface polygon
+    // (area:highway=raceway, sport=motor; scripts/research/polygon-width.mjs) reads 14.5-16 m nearly
+    // all round (median 15.3 m, 16-17 m at T1 and T2). Wikipedia: "wide straights from 16-22 m"
+    // (nothing per section). Esri World Imagery (scripts/research/aerial-width.mjs, zoom 19: the
+    // current capture, a Vantor one of 2025-07-31 with 0.34 m source pixels, and Wayback release 1034,
+    // 2023, for the back straight, where the current one has the main grandstand's roof leaning over
+    // it) puts the edge lines 15.8-16.4 m apart on every straight and through most corners (the
+    // --lines mode, line centre to line centre: 15.7-16.3 m), so 16 m. The 22-25 m some sources give
+    // at T1-T2 and the T15 hairpin is the asphalt run-off and the link roads that join there, not the
+    // track: between the lines T1 reads 16-18 m (17.5), T2 17-19 m (18), T15 16-16.5 m. Before T1
+    // the line that keeps the pit-exit lane apart on the right, until it joins at T1, closes the
+    // track to 13.5 m for ~100 m (current capture 13.3-13.7 m, lines 13.8-14.0, 2023 13.4). Rounded to 0.5 m: take them
+    // as +-1 m. Many 25 m blocks read wider than the road, where the detection runs past a kerb onto
+    // run-off or a link road (T4, T6, T9-T11, T14): those were read by eye off the straightened
+    // strips (--strips). `width` is the default and the narrowest stretch; minGap keeps the import's
+    // separation of the lap's close sections as it was with the old constant 14 m (14 + 7.5 m).
+    width: 13.5, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        the 2025-07 capture and Wayback release 1034 for the back straight) by
+        scripts/research/aerial-width.mjs: the median over each stretch, rounded to 0.5 m (+-1 m);
+        see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [2.760753, 101.738257, 16, 'main straight: 15.6-16.6 m (lines 15.6-16.2 m; OSM polygon 15-16 m)'],
+        [2.760455, 101.734577, 16, ''],
+        [2.760429, 101.734272, 13.5, 'beside the pit exit lane, a painted line between: 13.3-14.0 m (2023: 13.4 m)'],
+        [2.760370, 101.733554, 13.5, ''],
+        [2.760342, 101.733195, 17.5, 'Turn 1: 16-18 m (2023: 17.4-17.7 m; OSM polygon 16.3-17.3 m)'],
+        [2.760579, 101.732603, 17.5, ''],
+        [2.760928, 101.732765, 16.5, 'between Turn 1 and Turn 2: 16.3-16.4 m'],
+        [2.760929, 101.733028, 18, 'Turn 2: 17-19 m (OSM polygon 16.3-18.3 m)'],
+        [2.761262, 101.733484, 18, ''],
+        [2.761503, 101.733296, 16, 'Turn 3 to Turn 15 and the back straight: 15.3-16.5 m (back straight, 2023: 16.1-16.6 m; OSM polygon 14-16 m)'],
+        [2.760770, 101.738490, 16, ''],
+      ],
+    },
     // the named raceway ways' mid-points (the numbered ones are only "3", "10"...)
     corners: [
       ['Pangkor Laut Chicane', 2.7608921, 101.7330728], ['Turn 3', 2.7626831, 101.7335949],
