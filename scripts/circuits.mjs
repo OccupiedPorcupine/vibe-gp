@@ -237,7 +237,40 @@ export const CIRCUITS = {
   monaco: {
     name: 'Circuit de Monaco', country: 'Monaco', realLength: 3337, dir: 'cw',
     // narrow streets; the Grand Hotel hairpin is about 10 m radius and its two legs ~18 m apart
-    width: 10, minRadius: 9,
+    // Road width (#131). A street circuit: the road is what the barriers leave of the streets. OSM has
+    // no `width` tags on the lap's ways and no road-surface polygons, and there are no published
+    // figures per section. Aerial imagery (Esri World Imagery, straightened along the lap by
+    // scripts/research/aerial-width.mjs --strips and read by eye against a metre grid): the Wayback
+    // release 9486, captured on 2013-05-26, the day of that year's Grand Prix, with the barriers up,
+    // and the current capture (2025-08-07), kerb to kerb. Most of the lap reads 9-10.5 m; the Swimming
+    // Pool 10.5-13 m and the quay from there to Rascasse 12-14 m. The tunnel can't be seen (its ends
+    // read 9-10 m). The start straight reads 9-12.5 m (parked cars and the median trees in the way):
+    // it stays at 10 m, as before, from Anthony Noghes to Sainte-Devote, which keeps the pit lane laid
+    // out as it was (PitPath lays it out against the widest road beside it). Rounded to 0.5 m: take
+    // them as +-1.5 m. `width` is the default and the narrowest stretch; minGap keeps the import's
+    // separation of the lap's close sections as it was with the old constant 10 m (10 + 7.5 m).
+    width: 9, minRadius: 9, minGap: 17.5,
+    widths: {
+      about: `the width between the barriers, measured off aerial imagery (Esri World Imagery: the 2013 race-day
+        capture, barriers up, and the 2025-08 one) by scripts/research/aerial-width.mjs --strips, read by eye;
+        rounded to 0.5 m (+-1.5 m), see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [43.735292, 7.421237, 10, 'start straight to Sainte-Devote: 10 m, as before (imagery 9-12.5 m); the pit lane runs beside it'],
+        [43.737005, 7.421944, 10, ''],
+        [43.737054, 7.422437, 9, 'Beau Rivage (Avenue d\'Ostende), Massenet, Casino: 9 m (2013 race day: 9 m between the barriers; 2025: 9-9.5 m)'],
+        [43.739803, 7.427386, 9, ''],
+        [43.740093, 7.427681, 9.5, 'Spelugues, Mirabeau, the Grand Hotel hairpin, Portier: 9.5 m (9-10.5 m)'],
+        [43.740999, 7.430355, 9.5, ''],
+        [43.740641, 7.430344, 10, 'the tunnel (not visible; its ends 9-10 m), the Nouvelle Chicane, the harbour, Tabac: 10 m (9.5-10.5 m)'],
+        [43.735628, 7.421776, 10, ''],
+        [43.735320, 7.421994, 11, 'Swimming Pool: 11 m (10.5 m on the way in, 12-13 m through it)'],
+        [43.734406, 7.422386, 11, ''],
+        [43.734055, 7.422443, 12, 'the quay from the Swimming Pool to Rascasse: 12 m (12-14 m)'],
+        [43.732526, 7.423474, 12, ''],
+        [43.732400, 7.423073, 10, 'Anthony Noghes and the start straight, beside the pit lane: 10 m, as before'],
+      ],
+    },
     // a street circuit: walls close to the kerbs; the city around it from scripts/fetch-city.mjs
     runoff: 2, city: true,
     center: [43.7362, 7.4243], relation: 148194, radius: 1500,
