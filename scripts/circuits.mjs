@@ -610,8 +610,8 @@ export const CIRCUITS = {
       at: [
         [36.108664, -115.162561, 14, 'pit straight: 13.5-14.5 m between the painted edge lines'],
         [36.110549, -115.160495, 14, ''],
-        [36.110956, -115.160401, 15, 'Turn 1: 14.5-16 m'],
-        [36.111162, -115.160876, 14.5, ''],
+        [36.110956, -115.160401, 14, 'Turn 1: 14.5-16 m; kept at 14 m, as the pit straight, while the pit lane runs beside it (a wider road here would move the whole lane out: PitPath lays it out against the widest road it passes clear of)'],
+        [36.111162, -115.160876, 14, ''],
         [36.111109, -115.161420, 11, 'the paddock section to Koval Lane: 10-11.5 m between the painted edge lines'],
         [36.110961, -115.163803, 11, ''],
         [36.111442, -115.163933, 13, 'Koval Lane, south end: 12.5-14 m (the northbound carriageway and its turn lane)'],

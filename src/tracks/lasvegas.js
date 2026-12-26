@@ -22,8 +22,8 @@ export default {
   widths: [
     { at: 0, width: 14 }, // pit straight: 13.5-14.5 m between the painted edge lines
     { at: 280, width: 14 },
-    { at: 330, width: 15 }, // Turn 1: 14.5-16 m
-    { at: 380, width: 14.5 },
+    { at: 330, width: 14 }, // Turn 1: 14.5-16 m; kept at 14 m, as the pit straight, while the pit lane runs beside it (a wider road here would move the whole lane out: PitPath lays it out against the widest road it passes clear of)
+    { at: 380, width: 14 },
     { at: 430, width: 11 }, // the paddock section to Koval Lane: 10-11.5 m between the painted edge lines
     { at: 689, width: 11 },
     { at: 747, width: 13 }, // Koval Lane, south end: 12.5-14 m (the northbound carriageway and its turn lane)
