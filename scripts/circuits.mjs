@@ -473,7 +473,55 @@ export const CIRCUITS = {
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 60, tol: 1, maxRange: 25 },
   },
   baku: {
-    name: 'Baku City Circuit', country: 'Azerbaijan', realLength: 6003, dir: 'ccw', width: 12,
+    name: 'Baku City Circuit', country: 'Azerbaijan', realLength: 6003, dir: 'ccw',
+    // Road width (#131). A street circuit: the road is what the barriers leave of the streets, and
+    // they are only up for the race. OSM has no `width` tags on the lap's ways and no road-surface
+    // polygons. The published figures (RaceFans, January 2016, from the organisers): 7.6 m at the
+    // narrowest, Aziz Aliyev Street at the Old City walls (F1.com: "just 7.6 metres" between Turns 8
+    // and 9; "the sequence of corners from turn eight to twelve ... as little as 7.6 metres"), and 13 m
+    // at the widest. Aerial imagery (Esri World Imagery, straightened along the lap by
+    // scripts/research/aerial-width.mjs --strips: the current capture of 2025-10-12, three weeks after
+    // the race, with the pit wall and some race kerbs and lines still there, and the Wayback releases
+    // 46399 and 45441, 2022-04-20 and 2021-05-16) shows the streets kerb to kerb, but trees, shadows and
+    // the lean of tall buildings hide much of the old town; where it can be read the streets are wider
+    // than the track (the barriers stand on the road): the start straight 16-16.5 m between the pit
+    // wall and the outer kerb, Pushkin Street ~15 m, Khagani Street 13-15 m with its parking lanes,
+    // the street from Turn 7 to the castle ~11 m with parked cars, the climb past the walls after Turn 8
+    // 9.5 m between its lines. So: 13 m (the published widest) on Pushkin Street and the seafront, 12 m
+    // (as before) on the town streets and on the start straight and Turn 1 (13 m there would lay the
+    // pit lane out against a wider road: its garages start 26 m later and the boxes come 2.4 m closer
+    // together, and 22-car races hit the pit-lane wall in the queue at the boxes), 9.5 m from Turn 7 to the castle, 7.5 m (7.6 m) from Turn 8 to Turn 9 and 8.5 m
+    // round the walls to Turn 12. Take them as +-1.5 m. `width` is the default and the narrowest
+    // stretch; minGap keeps the import's separation of the lap's close sections (the seafront run
+    // beside the opposite carriageway) as it was with the old constant 12 m (12 + 7.5 m).
+    width: 7.5, minGap: 19.5,
+    widths: {
+      about: `the width between the barriers: the published narrowest (7.6 m, Turns 8-9) and widest (13 m),
+        placed along the lap with aerial imagery (Esri World Imagery 2025-10, 2022-04, 2021-05) of the
+        streets kerb to kerb; +-1.5 m, see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [40.372405, 49.852363, 12, 'start straight and Turn 1: 12 m, as before (imagery: 16-16.5 m from the pit wall to the outer kerb, the outer barrier on the road; 13 m here moves the pit lane\'s garages 26 m and their boxes 2.4 m closer together)'],
+        [40.374357, 49.854670, 12, ''],
+        [40.374682, 49.854467, 13, 'Pushkin Street to Turn 2: the published widest, 13 m (imagery: ~15 m line to line)'],
+        [40.375824, 49.853774, 13, ''],
+        [40.376020, 49.853077, 12, 'Turn 2 to Turn 7 (Khagani St, Bulbul Ave, Zarifa Aliyeva St): 12 m (imagery: 13-15 m kerb to kerb with parking lanes, 11.5-13 m at Turns 5-6)'],
+        [40.367360, 49.838472, 12, ''],
+        [40.367456, 49.837921, 9.5, 'Turn 7 to the castle (Aziz Aliyev St): 9.5 m (imagery: ~11 m kerb to kerb, parked cars along it)'],
+        [40.368479, 49.837467, 9.5, ''],
+        [40.368693, 49.837349, 7.5, 'Castle (Turn 8) to Turn 9: 7.6 m between the walls, the narrowest (F1.com, RaceFans)'],
+        [40.368847, 49.836765, 7.5, ''],
+        [40.368848, 49.836413, 8.5, 'Turn 9 to Turn 12 round the walls: 8.5 m ("as little as 7.6 m" from Turn 8 to 12; imagery: 9.5 m between the street\'s lines)'],
+        [40.369405, 49.835821, 8.5, ''],
+        [40.369301, 49.835256, 12.5, 'Turn 12, down Istiglaliyyat St to Turn 14: 12.5 m (imagery: 11.5-13 m)'],
+        [40.364143, 49.831061, 12.5, ''],
+        [40.363773, 49.831472, 11.5, 'Niyazi St, Turn 14 to Turn 15: 11.5 m (imagery: 10-13 m)'],
+        [40.362657, 49.834302, 11.5, ''],
+        [40.362729, 49.834984, 13, 'Turn 15, Turn 16 and the seafront run (Neftchilar Ave) to the line: the published widest, 13 m (imagery: the carriageway 17-22 m kerb to kerb, with its bus lane)'],
+        [40.370856, 49.847584, 13, ''],
+        [40.370997, 49.848018, 12, 'to the start straight'],
+      ],
+    },
     // a street circuit: walls close to the kerbs; the city around it from scripts/fetch-city.mjs
     runoff: 3, city: true,
     center: [40.3685, 49.8433], relation: 11266687, radius: 2500,
