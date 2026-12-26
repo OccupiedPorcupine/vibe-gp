@@ -14,7 +14,26 @@ export default {
   name: "Circuit de Monaco",
   country: "Monaco",
   realLength: 3337, // metres, official lap length
-  width: 10,
+  width: 9,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the barriers, measured off aerial imagery (Esri World Imagery: the 2013 race-day
+  // capture, barriers up, and the 2025-08 one) by scripts/research/aerial-width.mjs --strips, read by eye;
+  // rounded to 0.5 m (+-1.5 m), see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 30, width: 10 }, // start straight to Sainte-Devote: 10 m, as before (imagery 9-12.5 m); the pit lane runs beside it
+    { at: 255, width: 10 },
+    { at: 289, width: 9 }, // Beau Rivage (Avenue d'Ostende), Massenet, Casino: 9 m (2013 race day: 9 m between the barriers; 2025: 9-9.5 m)
+    { at: 945, width: 9 },
+    { at: 978, width: 9.5 }, // Spelugues, Mirabeau, the Grand Hotel hairpin, Portier: 9.5 m (9-10.5 m)
+    { at: 1426, width: 9.5 },
+    { at: 1469, width: 10 }, // the tunnel (not visible; its ends 9-10 m), the Nouvelle Chicane, the harbour, Tabac: 10 m (9.5-10.5 m)
+    { at: 2415, width: 10 },
+    { at: 2465, width: 11 }, // Swimming Pool: 11 m (10.5-13 m)
+    { at: 2632, width: 11 },
+    { at: 2675, width: 12 }, // the quay from the Swimming Pool to Rascasse: 12 m (12-14 m)
+    { at: 2894, width: 12 },
+    { at: 2929, width: 10 }, // Anthony Noghes and the start straight, beside the pit lane: 10 m, as before
+  ],
   minRadius: 9, // the tightest real corner (scripts/track-check.mjs accepts down to this)
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 43.7350233, lon: 7.4212666, projLat: 43.7362 },
