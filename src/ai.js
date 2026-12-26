@@ -51,6 +51,7 @@ import { SectorBoard, SectorClock, sectorBounds } from './sectors.js';
 
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
+const CROWD_BLEND = 0.6, CROWD_MIN = 40, CROWD_AHEAD = 1.5, CROWD_SIDE = 4, CROWD_LANE = 3; // s, m, s, m, m: see AIDriver.crowd
 const NARROW_REF = 14; // m: racing cars take corners on a road narrower than this (or the track's default width) slower, see narrow
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_BACK = 3; // m a recovering car backs off (from a wall, a car) before it drives away
@@ -187,6 +188,9 @@ export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PAC
   const NP = 0.45; // exponent: a road 0.6 times the default width takes corners 0.79 times as fast (measured: Nordschleife)
   const refHw = Math.max(P.width, NARROW_REF) / 2;
   const narrow = P.widthKnots ? Float64Array.from(P.hwI, (h) => Math.min(1, (h / refHw) ** NP)) : null;
+  // in clear air (no car close ahead or alongside, see AIDriver.crowd) only the track's own default width is the
+  // reference: the margin is for a pack, where a slide has a neighbour to hit (#242)
+  const narrowClear = narrow ? Float64Array.from(P.hwI, (h) => Math.min(1, (h / (P.width / 2)) ** NP)) : null;
   // The learned segments: AI_SEG true metres each, or where the entry has `edges` (true metres from the line
   // where each segment starts, in order: the profile of a track converted from the old uneven sampling's
   // lap metres, whose 20 m segments are not 20 true metres long) those.
@@ -205,14 +209,14 @@ export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PAC
    */
   const variants = new Map(); // per-style / per-grip copies of the profile (see variant)
   let current = null; // the scales and braking the profile was last built with
-  function profile(scale = null, brake = 0.6, out = null, corner = 1) {
+  function profile(scale = null, brake = 0.6, out = null, corner = 1, clear = false) {
     if (!out) {
       // the copies follow a rebuilt profile (scripts/ai-learn.mjs tries out new scales)
       variants.clear();
       current = { scale, brake };
     }
     const v = out ?? vlim;
-    for (let i = 0; i < N; i++) v[i] = Math.min(vcap[i], vc[i] * corner * (out && narrow ? narrow[i] : 1) * (scale ? scale[segOf(i)] : 1));
+    for (let i = 0; i < N; i++) v[i] = Math.min(vcap[i], vc[i] * corner * (out && narrow ? (clear ? narrowClear : narrow)[i] : 1) * (scale ? scale[segOf(i)] : 1));
     // the slowest point of a corner governs the few metres around it (hairpin apexes are
     // sharper than a few samples can measure)
     const w = Math.max(1, Math.round(8 / P.ds));
@@ -260,7 +264,13 @@ export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PAC
         const arr = new Float64Array(N);
         profile(current.scale, current.brake * brake, arr, corner);
         const b = current.brake * brake;
-        variants.set(key, { ...line, vlim: arr, vAt: (s) => vAtIn(arr, s), decel: (v) => b * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v) });
+        let vAtClear = null; // the same profile without the narrow-road margin (clear air); null where there is none
+        if (narrow) {
+          const clr = new Float64Array(N);
+          profile(current.scale, current.brake * brake, clr, corner, true);
+          vAtClear = (s) => vAtIn(clr, s);
+        }
+        variants.set(key, { ...line, vlim: arr, vAt: (s) => vAtIn(arr, s), vAtClear, decel: (v) => b * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v) });
       }
       return variants.get(key);
     },
@@ -531,6 +541,7 @@ export class AIDriver {
     this.base = line; // the race's line; this.line: its speed profile for this driver and tyres
     this.margin = margin; // the level's braking margin: the share of the plan's braking the driver uses (LEVELS.brake)
     this.line = line.variant ? line.variant(style.corner, style.brake * margin) : line;
+    this.crowdW = 1; // 0 in clear air, 1 with company: how much of the narrow-road margin applies (see crowd)
     this.state = 'normal'; // 'normal' | 'overtake' | 'defend' (see drive)
     this.stateT = 0;
     this.mistake = null; // { from, len, boost }: a braking point missed (see drive)
@@ -732,6 +743,18 @@ export class AIDriver {
       const g = Math.round(this.tyreGrip(car) * 50) / 50;
       const q = (x, step) => Math.round(x / step) * step;
       this.line = this.base.variant(q(st.corner * Math.sqrt(g), 0.0025), q(st.brake * g * this.margin, 0.01));
+    }
+    // the narrow-road margin only with company (#242): blended in and out over about CROWD_BLEND s
+    if (this.line.vAtClear && !process.env.NOTRAFFIC) {
+      const want = this.crowd(field, s, v) ? 1 : 0;
+      this.crowdW += Math.max(-dt / CROWD_BLEND, Math.min(dt / CROWD_BLEND, want - this.crowdW));
+      const base = this.line;
+      if (this.wrapFor !== base) {
+        this.wrapFor = base;
+        const w = (this.wrap = Object.create(base));
+        w.vAt = (x) => { const c = base.vAt(x); return this.crowdW >= 1 ? c : base.vAtClear(x) * (1 - this.crowdW) + c * this.crowdW; };
+      }
+      this.line = this.wrap;
     }
     // pit stops: decided on the way to the pit entry; then the lane is driven on its own
     if (this.race && this.entry.pitStop?.box) {
@@ -1515,6 +1538,20 @@ export class AIDriver {
     const aim = Math.atan2(tgt.x - car.position.x, tgt.z - car.position.z);
     const err = Math.atan2(Math.sin(aim - car.yaw), Math.cos(aim - car.yaw));
     return { steer: Math.max(-1, Math.min(1, err * 3)), throttle: 0, brake: v > 12 ? 0.6 : 0.3 };
+  }
+
+  /** Company: a car within CROWD_AHEAD seconds (or CROWD_MIN metres) ahead in about our lane, or alongside. */
+  crowd(field, s, v) {
+    const len = this.entry.physics.track.length;
+    const reach = Math.max(CROWD_MIN, v * CROWD_AHEAD);
+    const lat = this.entry.physics.lateral;
+    for (const o of field) {
+      if (o === this.entry || o.physics.ghost || o.retired || o.physics.onPitLane) continue;
+      const d = lapDelta(o.physics.trackS, s, len);
+      if (d < -6 || d > reach) continue;
+      if (Math.abs(o.physics.lateral - lat) < (d < 6 ? CROWD_SIDE : CROWD_LANE)) return true;
+    }
+    return false;
   }
 
   /** Put a stuck car back on the racing line, a little behind where it was, out of the way. */
