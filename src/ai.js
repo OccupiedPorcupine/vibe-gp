@@ -480,6 +480,30 @@ const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+// A car in the lane is in the way (pitDrive follows it) when it comes within PIT_CLEAR m of the
+// car's own width either side of where the car means to be. Below PIT_CRAWL m/s (stopped behind another, waiting for
+// its team's box, pulling into or out of one) it is taken at its corners, as it sits askew: by its
+// centre alone a car waiting half across the fast lane was 'out of the way' of one pulling out of
+// a box behind it, which ran into it at the limiter's speed (#246)
+const PIT_CLEAR = 0.6, PIT_CRAWL = 4;
+/** How far a car's HULL reaches across the pit lane, angled as it sits (q: its pit.query): { lo, hi } lateral (m). */
+function laneReach(pit, q, op, out) {
+  const j = q.j, lx = pit.leftX(j), lz = pit.leftZ(j);
+  const fx = Math.sin(op.yaw), fz = Math.cos(op.yaw), cx = Math.cos(op.yaw), cz = -Math.sin(op.yaw);
+  out.lo = Infinity;
+  out.hi = -Infinity;
+  for (const x of [HULL.x0, HULL.x1]) {
+    for (const y of [HULL.y0, HULL.y1]) {
+      const a = (fx * x + cx * y) * lx + (fz * x + cz * y) * lz;
+      out.lo = Math.min(out.lo, a);
+      out.hi = Math.max(out.hi, a);
+    }
+  }
+  out.lo += q.lateral;
+  out.hi += q.lateral;
+  return out;
+}
+const REACH = {}; // laneReach's scratch
 
 /** m before the lane's turn-off a pit-bound car at v m/s stops racing and crosses over to it. */
 const pitRun = (v) => 120 + v * 2.5;
@@ -1238,7 +1262,7 @@ export class AIDriver {
     const s = car.trackS, v = Math.max(0, car.speed);
     const lineLat = this.line.latAt(s);
     const ahead = (d, opV) => (d > 8 ? Math.sqrt(opV ** 2 + 2 * 4 * (d - 8)) : Math.max(0, opV - 2));
-    let tgt, vt, look, stopping = false;
+    let tgt, vt, look, stopping = false, onLane = false;
     if (pt.phase === 'enter') {
       const dOff = lapDelta(g.offLap, s, L);
       // into the lane phase only once the car is on the lane: past the turn-off point but still
@@ -1267,6 +1291,7 @@ export class AIDriver {
           // the nose of the pit wall: Las Vegas)
           look = 4 + v * 0.3;
           tgt = pit.poseAt(Math.min(pit.length, car.pitS + look), 0);
+          onLane = true;
         }
         vt = Math.min(this.line.vAt(s + 3 + v * 0.08) * this.pace, g.approach(dOff - 3 - v * 0.08));
         // and the bends on the way, on the line it takes across to the pit side: tighter than
@@ -1301,6 +1326,7 @@ export class AIDriver {
       }
     }
     if (pt.phase === 'lane') {
+      onLane = true;
       const sl = car.pitS;
       // knocked back out onto the track before the box: the stop is off (see 'enter'). Only
       // on the track's asphalt, with a wall between it and the lane, and not while getting
@@ -1356,15 +1382,20 @@ export class AIDriver {
         }
       }
       // others in the lane: follow the one ahead, and don't pull out of the box in front of
-      // one coming down the fast lane
+      // one coming down the fast lane, or out of a box behind (still on the garages' side of the
+      // fast lane, it was missed, and came up behind at the limiter's speed: #246)
       const me = pit.query(car.position.x, car.position.z, car.pitIndex);
       for (const o of field) {
         const op = o.physics;
         if (o === e || !op.onPitLane || op.ghost) continue;
         const q = pit.query(op.position.x, op.position.z, op.pitIndex);
         const d = q.s - sl;
-        if (d > 0 && d < 45 && Math.abs(q.lateral - latAt(q.s)) < 2.6) vt = Math.min(vt, ahead(d, Math.max(0, op.speed)));
-        if (pt.served && dB > -8 && d < 0 && d > -45 && op.speed > 4 && Math.abs(q.lateral) < PIT.hw && Math.abs(me.lateral) > PIT.hw - 1) {
+        if (d > 0 && d < 45) {
+          const at = latAt(q.s), r = op.speed < PIT_CRAWL ? laneReach(pit, q, op, REACH) : null;
+          const inPath = r ? r.hi > at - HALF_W - PIT_CLEAR && r.lo < at + HALF_W + PIT_CLEAR : Math.abs(q.lateral - at) < 2 * HALF_W + PIT_CLEAR;
+          if (inPath) vt = Math.min(vt, ahead(d, Math.max(0, op.speed)));
+        }
+        if (pt.served && dB > -8 && d < 0 && d > -45 && op.speed > 4 && Math.abs(q.lateral) < PIT.hw + PIT.apron && Math.abs(me.lateral) > PIT.hw - 1) {
           vt = 0;
           stopping = true;
         }
@@ -1386,9 +1417,17 @@ export class AIDriver {
     }
     // stopped and meaning to stay stopped: hold it (the brake pedal at a standstill reverses)
     if (vt < 0.3 && Math.abs(car.speed) < 0.5) return { steer: 0, throttle: 0, brake: 0, hold: true };
+    // rolling backwards (shoved back by the car it is held up behind): the brake pedal would
+    // select reverse and back it into the lane's wall. Stop it with a little throttle instead (#246)
+    if (vt < 0.3 && car.speed < -0.5) return { steer: 0, throttle: Math.min(1, -car.speed / 3), brake: 0 };
+    // on the lane's line at full lock and still not turned in: off the throttle until it is, the
+    // tyres' grip all going to the turn. Worn tyres coming in, a car opening the throttle on the
+    // way out of one of Las Vegas's lane bends at full lock ran wide into the wall (#246)
+    const steer = Math.max(-1, Math.min(1, err * 3.5));
+    const turning = onLane && v > PIT_CRAWL * 2 && Math.abs(err * 3.5) > 1;
     return {
-      steer: Math.max(-1, Math.min(1, err * 3.5)),
-      throttle: v < vt ? 1 : 0,
+      steer,
+      throttle: v < vt && !turning ? 1 : 0,
       brake: vt < 0.3 ? 1 : v > vt + 0.3 ? Math.min(1, (v - vt) / 1.5) : 0,
     };
   }
