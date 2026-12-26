@@ -51,7 +51,7 @@ import { SectorBoard, SectorClock, sectorBounds } from './sectors.js';
 
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
-const CROWD_BLEND = 0.6, CROWD_MIN = 40, CROWD_AHEAD = 1.5, CROWD_SIDE = 4, CROWD_LANE = 3; // s, m, s, m, m: see AIDriver.crowd
+const CROWD_BLEND = 0.6, CROWD_ALONG = 6, CROWD_SIDE = 4; // s, m, m: see AIDriver.crowd
 const NARROW_REF = 14; // m: racing cars take corners on a road narrower than this (or the track's default width) slower, see narrow
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_BACK = 3; // m a recovering car backs off (from a wall, a car) before it drives away
@@ -746,7 +746,7 @@ export class AIDriver {
     }
     // the narrow-road margin only with company (#242): blended in and out over about CROWD_BLEND s
     if (this.line.vAtClear) {
-      const want = this.crowd(field, s, v) ? 1 : 0;
+      const want = this.crowd(field, s) ? 1 : 0;
       this.crowdW += Math.max(-dt / CROWD_BLEND, Math.min(dt / CROWD_BLEND, want - this.crowdW));
       const base = this.line;
       if (this.wrapFor !== base) {
@@ -1540,16 +1540,13 @@ export class AIDriver {
     return { steer: Math.max(-1, Math.min(1, err * 3)), throttle: 0, brake: v > 12 ? 0.6 : 0.3 };
   }
 
-  /** Company: a car within CROWD_AHEAD seconds (or CROWD_MIN metres) ahead in about our lane, or alongside. */
-  crowd(field, s, v) {
+  /** Company: a car alongside, overlapping us within CROWD_ALONG metres along the road and CROWD_SIDE across it. */
+  crowd(field, s) {
     const len = this.entry.physics.track.length;
-    const reach = Math.max(CROWD_MIN, v * CROWD_AHEAD);
     const lat = this.entry.physics.lateral;
     for (const o of field) {
       if (o === this.entry || o.physics.ghost || o.retired || o.physics.onPitLane) continue;
-      const d = lapDelta(o.physics.trackS, s, len);
-      if (d < -6 || d > reach) continue;
-      if (Math.abs(o.physics.lateral - lat) < (d < 6 ? CROWD_SIDE : CROWD_LANE)) return true;
+      if (Math.abs(lapDelta(o.physics.trackS, s, len)) <= CROWD_ALONG && Math.abs(o.physics.lateral - lat) < CROWD_SIDE) return true;
     }
     return false;
   }
