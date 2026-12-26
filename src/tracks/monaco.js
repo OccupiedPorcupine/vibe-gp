@@ -27,8 +27,8 @@ export default {
     { at: 978, width: 9.5 }, // Spelugues, Mirabeau, the Grand Hotel hairpin, Portier: 9.5 m (9-10.5 m)
     { at: 1426, width: 9.5 },
     { at: 1469, width: 10 }, // the tunnel (not visible; its ends 9-10 m), the Nouvelle Chicane, the harbour, Tabac: 10 m (9.5-10.5 m)
-    { at: 2415, width: 10 },
-    { at: 2465, width: 11 }, // Swimming Pool: 11 m (10.5-13 m)
+    { at: 2485, width: 10 },
+    { at: 2525, width: 11 }, // Swimming Pool: 11 m (10.5 m on the way in, 12-13 m through it)
     { at: 2632, width: 11 },
     { at: 2675, width: 12 }, // the quay from the Swimming Pool to Rascasse: 12 m (12-14 m)
     { at: 2894, width: 12 },
