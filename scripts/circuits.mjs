@@ -435,8 +435,10 @@ export const CIRCUITS = {
     // than the track (the barriers stand on the road): the start straight 16-16.5 m between the pit
     // wall and the outer kerb, Pushkin Street ~15 m, Khagani Street 13-15 m with its parking lanes,
     // the street from Turn 7 to the castle ~11 m with parked cars, the climb past the walls after Turn 8
-    // 9.5 m between its lines. So: 13 m (the published widest) on the boulevards, 12 m (as before) on
-    // the town streets, 9.5 m from Turn 7 to the castle, 7.5 m (7.6 m) from Turn 8 to Turn 9 and 8.5 m
+    // 9.5 m between its lines. So: 13 m (the published widest) on Pushkin Street and the seafront, 12 m
+    // (as before) on the town streets and on the start straight and Turn 1 (13 m there would lay the
+    // pit lane out against a wider road: its garages start 26 m later and the boxes come 2.4 m closer
+    // together, and 22-car races hit the pit-lane wall in the queue at the boxes), 9.5 m from Turn 7 to the castle, 7.5 m (7.6 m) from Turn 8 to Turn 9 and 8.5 m
     // round the walls to Turn 12. Take them as +-1.5 m. `width` is the default and the narrowest
     // stretch; minGap keeps the import's separation of the lap's close sections (the seafront run
     // beside the opposite carriageway) as it was with the old constant 12 m (12 + 7.5 m).
@@ -447,7 +449,9 @@ export const CIRCUITS = {
         streets kerb to kerb; +-1.5 m, see the comment in scripts/circuits.mjs`,
       // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
       at: [
-        [40.372405, 49.852363, 13, 'start straight, Turn 1, Pushkin Street to Turn 2: the published widest, 13 m (imagery: 16-16.5 m pit wall to outer kerb; Pushkin St ~15 m line to line)'],
+        [40.372405, 49.852363, 12, 'start straight and Turn 1: 12 m, as before (imagery: 16-16.5 m from the pit wall to the outer kerb, the outer barrier on the road; 13 m here moves the pit lane\'s garages 26 m and their boxes 2.4 m closer together)'],
+        [40.374357, 49.854670, 12, ''],
+        [40.374682, 49.854467, 13, 'Pushkin Street to Turn 2: the published widest, 13 m (imagery: ~15 m line to line)'],
         [40.375824, 49.853774, 13, ''],
         [40.376020, 49.853077, 12, 'Turn 2 to Turn 7 (Khagani St, Bulbul Ave, Zarifa Aliyeva St): 12 m (imagery: 13-15 m kerb to kerb with parking lanes, 11.5-13 m at Turns 5-6)'],
         [40.367360, 49.838472, 12, ''],
@@ -462,6 +466,8 @@ export const CIRCUITS = {
         [40.363773, 49.831472, 11.5, 'Niyazi St, Turn 14 to Turn 15: 11.5 m (imagery: 10-13 m)'],
         [40.362657, 49.834302, 11.5, ''],
         [40.362729, 49.834984, 13, 'Turn 15, Turn 16 and the seafront run (Neftchilar Ave) to the line: the published widest, 13 m (imagery: the carriageway 17-22 m kerb to kerb, with its bus lane)'],
+        [40.370856, 49.847584, 13, ''],
+        [40.370997, 49.848018, 12, 'to the start straight'],
       ],
     },
     // a street circuit: walls close to the kerbs; the city around it from scripts/fetch-city.mjs

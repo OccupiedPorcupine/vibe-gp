@@ -19,7 +19,9 @@ export default {
   // placed along the lap with aerial imagery (Esri World Imagery 2025-10, 2022-04, 2021-05) of the
   // streets kerb to kerb; +-1.5 m, see the comment in scripts/circuits.mjs
   widths: [
-    { at: 60, width: 13 }, // start straight, Turn 1, Pushkin Street to Turn 2: the published widest, 13 m (imagery: 16-16.5 m pit wall to outer kerb; Pushkin St ~15 m line to line)
+    { at: 60, width: 12 }, // start straight and Turn 1: 12 m, as before (imagery: 16-16.5 m from the pit wall to the outer kerb, the outer barrier on the road; 13 m here moves the pit lane's garages 26 m and their boxes 2.4 m closer together)
+    { at: 441, width: 12 },
+    { at: 478, width: 13 }, // Pushkin Street to Turn 2: the published widest, 13 m (imagery: ~15 m line to line)
     { at: 616, width: 13 },
     { at: 705, width: 12 }, // Turn 2 to Turn 7 (Khagani St, Bulbul Ave, Zarifa Aliyeva St): 12 m (imagery: 13-15 m kerb to kerb with parking lanes, 11.5-13 m at Turns 5-6)
     { at: 2478, width: 12 },
@@ -34,6 +36,8 @@ export default {
     { at: 3764, width: 11.5 }, // Niyazi St, Turn 14 to Turn 15: 11.5 m (imagery: 10-13 m)
     { at: 4025, width: 11.5 },
     { at: 4096, width: 13 }, // Turn 15, Turn 16 and the seafront run (Neftchilar Ave) to the line: the published widest, 13 m (imagery: the carriageway 17-22 m kerb to kerb, with its bus lane)
+    { at: 5556, width: 13 },
+    { at: 5597, width: 12 }, // to the start straight
   ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 40.3721929, lon: 49.8517115, projLat: 40.3685 },
