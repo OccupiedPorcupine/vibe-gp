@@ -495,8 +495,75 @@ export const CIRCUITS = {
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 100, tol: 2, range: 26.8 },
   },
   singapore: {
-    name: 'Marina Bay', country: 'Singapore', realLength: 4940, dir: 'ccw', width: 13,
+    name: 'Marina Bay', country: 'Singapore', realLength: 4940, dir: 'ccw',
     center: [1.2914, 103.864], relation: 421263,
+    // Road width (#131). OSM has no `width` tags and no road-surface polygons here, and there is no
+    // published figure per section (nor for the lap). Every lap way is one way, so the track takes
+    // the whole carriageway; OSM's `lanes` tags are the check (about 3.3 m a lane). The widths are
+    // measured off aerial imagery (Esri World Imagery, zoom 19, ~0.3 m a pixel, as of 2026-12) by
+    // eye, kerb to kerb (or pit wall / truss / painted edge line where there is one), on the
+    // straightened strips of scripts/research/aerial-width.mjs --strips (--half 30) and, in the
+    // corners, on top-down crops: the edge detection alone stops at lane lines, tree shadow and
+    // parked cars on these public roads. Rounded to 0.5 m; take them as +-1 m (+-1.5 m in the
+    // hairpins and under the flyovers, where the imagery is hidden or bent). `width` is the default
+    // and the narrowest stretch (Anderson Bridge); minGap keeps the import's separation of the
+    // lap's close sections as it was with the old constant 13 m (13 + 7.5 m).
+    width: 9, minGap: 20.5,
+    widths: {
+      about: `the carriageway's width, kerb to kerb, read by eye off aerial imagery (Esri World Imagery,
+        2026-12) on scripts/research/aerial-width.mjs's straightened strips and top-down crops,
+        checked against OSM's lanes tags; rounded to 0.5 m (+-1 m); see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [1.290467, 103.864354, 14, 'pit straight at the timing line: 13.5-14.5 m, pit wall to the yellow kerb'],
+        [1.291360, 103.864250, 15, 'pit straight along the grid: 15-15.5 m'],
+        [1.292963, 103.864022, 15, ''],
+        [1.293408, 103.863955, 14, 'run to Turn 1 under the flyovers: 13-14 m'],
+        [1.294292, 103.863810, 13.5, 'Turn 1: 13.5 m'],
+        [1.294673, 103.862959, 15, 'Turn 2: 14.5-16 m'],
+        [1.294749, 103.862512, 14, ''],
+        [1.294425, 103.862377, 13, 'Turn 3: ~13 m (by eye off a top-down crop)'],
+        [1.293886, 103.862354, 12, 'Turn 3 to Turn 4: 12-12.5 m (the western carriageway)'],
+        [1.292700, 103.862765, 12, ''],
+        [1.292349, 103.862843, 10.5, 'Republic Boulevard to Turn 5: 10-11.5 m (two lanes, OSM lanes=2)'],
+        [1.291417, 103.862741, 10.5, ''],
+        [1.291261, 103.862326, 14, 'Turn 5: ~14 m'],
+        [1.291297, 103.861968, 14.5, 'out of Turn 5, under the flyovers: 14.5-16 m'],
+        [1.291336, 103.861071, 16, ''],
+        [1.291366, 103.860533, 20, 'Raffles Boulevard: 20-21 m (one way, six lanes)'],
+        [1.291457, 103.859187, 20, ''],
+        [1.291595, 103.858576, 15.5, 'Raffles Boulevard past Suntec: 14-16.5 m (five lanes)'],
+        [1.292938, 103.856235, 15.5, ''],
+        [1.293112, 103.855832, 16, 'Turn 7: ~16 m'],
+        [1.292756, 103.855570, 14, 'Nicoll Highway: 13.5-14 m (the southbound carriageway, four lanes)'],
+        [1.291734, 103.855002, 14, ''],
+        [1.291581, 103.854742, 13, 'Turn 8 and Stamford Road: ~13 m (four lanes; its right side under trees)'],
+        [1.292508, 103.853766, 13, ''],
+        [1.292490, 103.853365, 12, 'Turn 9: ~12 m'],
+        [1.292127, 103.853108, 10, 'St Andrew\'s Road along the Padang: 9.5-10.5 m'],
+        [1.290084, 103.851969, 9.5, 'end of St Andrew\'s Road: 8.5-9.5 m'],
+        [1.289455, 103.851620, 10, ''],
+        [1.288884, 103.851727, 10, 'Turn 10 to Anderson Bridge: 9.5-10.5 m'],
+        [1.287653, 103.852620, 9.5, ''],
+        [1.287445, 103.852844, 9, 'Anderson Bridge: 9 m between the arch trusses'],
+        [1.287104, 103.853262, 9, ''],
+        [1.286774, 103.853510, 11, 'Turn 13 hairpin: ~11 m (by eye)'],
+        [1.286921, 103.853823, 15, 'Esplanade Bridge and Esplanade Drive: 14.5-15.5 m (four lanes)'],
+        [1.290913, 103.854862, 14.5, ''],
+        [1.291219, 103.855113, 14, 'Turn 14: ~14 m'],
+        [1.290936, 103.855461, 16, 'Raffles Avenue past the Esplanade: 15.5-16 m (five lanes)'],
+        [1.289994, 103.856549, 14.5, ''],
+        [1.289750, 103.857399, 12.5, ''],
+        [1.289721, 103.857938, 12, 'Raffles Avenue: 12-13 m (four lanes)'],
+        [1.289582, 103.860543, 12, ''],
+        [1.289021, 103.861315, 12, 'Turn 16, under the Benjamin Sheares Bridge: ~12 m'],
+        [1.288788, 103.861955, 11.5, 'the bay straight (2023): 11-11.5 m'],
+        [1.288690, 103.863120, 11.5, ''],
+        [1.288667, 103.863928, 13, 'the last corners: 13-13.5 m'],
+        [1.289237, 103.864352, 13.5, ''],
+        [1.289842, 103.864427, 15, 'onto the pit straight: 15 m'],
+      ],
+    },
     // OSM node 13826310653 name="Finish Line" (not tagged raceway=finish)
     start: [1.290463, 103.8643543],
     grid: [1.2916929, 103.8642117], // OSM node 4281759834 name="Start Line" (#235)
