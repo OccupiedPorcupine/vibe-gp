@@ -1239,7 +1239,7 @@ export class AIDriver {
     const s = car.trackS, v = Math.max(0, car.speed);
     const lineLat = this.line.latAt(s);
     const ahead = (d, opV) => (d > 8 ? Math.sqrt(opV ** 2 + 2 * 4 * (d - 8)) : Math.max(0, opV - 2));
-    let tgt, vt, look, stopping = false;
+    let tgt, vt, look, stopping = false, onLane = false;
     if (pt.phase === 'enter') {
       const dOff = lapDelta(g.offLap, s, L);
       // into the lane phase only once the car is on the lane: past the turn-off point but still
@@ -1268,6 +1268,7 @@ export class AIDriver {
           // the nose of the pit wall: Las Vegas)
           look = 4 + v * 0.3;
           tgt = pit.poseAt(Math.min(pit.length, car.pitS + look), 0);
+          onLane = true;
         }
         vt = Math.min(this.line.vAt(s + 3 + v * 0.08) * this.pace, g.approach(dOff - 3 - v * 0.08));
         // and the bends on the way, on the line it takes across to the pit side: tighter than
@@ -1302,6 +1303,7 @@ export class AIDriver {
       }
     }
     if (pt.phase === 'lane') {
+      onLane = true;
       const sl = car.pitS;
       // knocked back out onto the track before the box: the stop is off (see 'enter'). Only
       // on the track's asphalt, with a wall between it and the lane, and not while getting
@@ -1394,9 +1396,14 @@ export class AIDriver {
     // rolling backwards (shoved back by the car it is held up behind): the brake pedal would
     // select reverse and back it into the lane's wall. Stop it with a little throttle instead (#246)
     if (vt < 0.3 && car.speed < -0.5) return { steer: 0, throttle: Math.min(1, -car.speed / 3), brake: 0 };
+    // on the lane's line at full lock and still not turned in: off the throttle until it is, the
+    // tyres' grip all going to the turn. Worn tyres coming in, a car opening the throttle on the
+    // way out of one of Las Vegas's lane bends at full lock ran wide into the wall (#246)
+    const steer = Math.max(-1, Math.min(1, err * 3.5));
+    const turning = onLane && v > PIT_CRAWL * 2 && Math.abs(err * 3.5) > 1;
     return {
-      steer: Math.max(-1, Math.min(1, err * 3.5)),
-      throttle: v < vt ? 1 : 0,
+      steer,
+      throttle: v < vt && !turning ? 1 : 0,
       brake: vt < 0.3 ? 1 : v > vt + 0.3 ? Math.min(1, (v - vt) / 1.5) : 0,
     };
   }
