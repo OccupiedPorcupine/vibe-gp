@@ -599,36 +599,46 @@ export const CIRCUITS = {
     // take them as +-1 m (+-1.5 m in the junctions and on Harmon Avenue's east end). `width` is the
     // default and the narrowest stretch; minGap keeps the import's separation of the lap's close
     // sections as it was with the old constant 14 m (14 + 7.5 m).
-    width: 9.5, minGap: 21.5,
+    // The floor: no stretch is narrower than 12.5 m. FIA's list of licensed circuits (2025-05-06) gives
+    // Las Vegas a reference width of 13 m, and Appendix O defines that as the circuit's minimum width
+    // rounded up to the next whole metre (Singapore's 9 m there matches its 9 m Anderson Bridge here):
+    // so the lap is more than 12 m wide everywhere. Published figures agree (12-15 m: Motorsport.com,
+    // Sky Sports). On Koval Lane, Sands Avenue, the road to the Sphere, Harmon Avenue and the paddock
+    // section the one carriageway (or the painted lines) is 9.5-12 m, so F1's walls stand partly across
+    // the centre line; the whole road (23-28 m kerb to kerb on Koval Lane and Harmon Avenue) would be far
+    // over 15 m. Without a race-week capture the wall line can't be read, so those stretches take the
+    // floor, 12.5 m (the middle of 12-13 m); the note on each knot keeps what the imagery shows.
+    width: 12.5, minGap: 21.5,
     widths: {
       about: `the width between the painted edge lines on the paddock section, and kerb to median of the
         carriageway the lap follows on the public roads, read by eye off aerial imagery (Esri World
         Imagery: 2025-09, and the 2023-04 capture on the Strip and Harmon Avenue) on
         scripts/research/aerial-width.mjs's straightened strips, checked against OSM's lanes tags;
-        rounded to 0.5 m (+-1 m); see the comment in scripts/circuits.mjs`,
+        rounded to 0.5 m (+-1 m); no stretch below 12.5 m, as FIA's licence gives the lap a minimum width
+        over 12 m (reference width 13 m); see the comment in scripts/circuits.mjs`,
       // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
       at: [
         [36.108664, -115.162561, 14, 'pit straight: 13.5-14.5 m between the painted edge lines'],
         [36.110549, -115.160495, 14, ''],
         [36.110956, -115.160401, 14, 'Turn 1: 14.5-16 m; kept at 14 m, as the pit straight, while the pit lane runs beside it (a wider road here would move the whole lane out: PitPath lays it out against the widest road it passes clear of)'],
         [36.111162, -115.160876, 14, ''],
-        [36.111109, -115.161420, 11, 'the paddock section to Koval Lane: 10-11.5 m between the painted edge lines'],
-        [36.110961, -115.163803, 11, ''],
+        [36.111109, -115.161420, 12.5, 'the paddock section to Koval Lane: 10-11.5 m between the painted edge lines; 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.110961, -115.163803, 12.5, ''],
         [36.111442, -115.163933, 13, 'Koval Lane, south end: 12.5-14 m (the northbound carriageway and its turn lane)'],
         [36.112647, -115.163941, 13, ''],
-        [36.113187, -115.163953, 11, 'Koval Lane: 10.5-11 m, kerb to the double yellow line (the northbound carriageway; OSM lanes 2-3)'],
-        [36.118402, -115.163990, 11, ''],
-        [36.118942, -115.163995, 12, 'the turn off Koval Lane: ~12 m'],
-        [36.119207, -115.163689, 9.5, 'east to the Sphere: 9-10 m (the eastbound carriageway, a planted median on its left)'],
-        [36.119195, -115.162465, 9.5, ''],
-        [36.119184, -115.161909, 11.5, 'round the Sphere: 11-12.5 m (current capture)'],
-        [36.120992, -115.160282, 11.5, ''],
+        [36.113187, -115.163953, 12.5, 'Koval Lane: 10.5-11 m, kerb to the double yellow line (the northbound carriageway; OSM lanes 2-3); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.118402, -115.163990, 12.5, ''],
+        [36.118942, -115.163995, 12.5, 'the turn off Koval Lane: ~12 m; 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.119207, -115.163689, 12.5, 'east to the Sphere: 9-10 m (the eastbound carriageway, a planted median on its left); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.119195, -115.162465, 12.5, ''],
+        [36.119184, -115.161909, 12.5, 'round the Sphere: 11-12.5 m (current capture); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.120992, -115.160282, 12.5, ''],
         [36.121290, -115.160602, 14, 'past the Sphere: 13-16 m'],
         [36.121886, -115.160420, 14, ''],
-        [36.122219, -115.160503, 11, 'Sands Avenue beside the Sphere: 10.5-11.5 m (the westbound carriageway)'],
-        [36.122291, -115.163837, 11, ''],
-        [36.122480, -115.164415, 12, 'Sands Avenue: 11.5-12 m'],
-        [36.122601, -115.165288, 12, ''],
+        [36.122219, -115.160503, 12.5, 'Sands Avenue beside the Sphere: 10.5-11.5 m (the westbound carriageway); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.122291, -115.163837, 12.5, ''],
+        [36.122480, -115.164415, 12.5, 'Sands Avenue: 11.5-12 m; 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.122601, -115.165288, 12.5, ''],
         [36.122922, -115.165819, 14, 'Sands Avenue west: 13.5-14.5 m'],
         [36.125259, -115.167721, 14, ''],
         [36.125370, -115.168145, 15, 'into Turn 12: 14-16.5 m (2023 capture)'],
@@ -648,12 +658,12 @@ export const CIRCUITS = {
         [36.111964, -115.173093, 16, 'the Strip to Harmon Avenue: 15-17 m'],
         [36.109357, -115.173143, 16, ''],
         [36.108684, -115.172991, 16, 'onto Harmon Avenue: ~16 m'],
-        [36.108300, -115.172522, 12, 'Harmon Avenue: 11.5-13 m (the eastbound carriageway; 2023 capture)'],
-        [36.107968, -115.171205, 12, ''],
+        [36.108300, -115.172522, 12.5, 'Harmon Avenue: 11.5-13 m (the eastbound carriageway; 2023 capture); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.107968, -115.171205, 12.5, ''],
         [36.107968, -115.170648, 14.5, '14-15 m'],
         [36.107964, -115.170091, 14.5, ''],
-        [36.107958, -115.169535, 12, 'Harmon Avenue east: ~12 m (OSM lanes 3-4; the imagery can\'t separate the two directions here)'],
-        [36.107952, -115.164192, 12, ''],
+        [36.107958, -115.169535, 12.5, 'Harmon Avenue east: ~12 m (OSM lanes 3-4; the imagery can\'t separate the two directions here); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.107952, -115.164192, 12.5, ''],
         [36.108079, -115.163550, 14, 'into the paddock: 14-15 m'],
         [36.108516, -115.162723, 14, ''],
       ],
