@@ -13,7 +13,28 @@ export default {
   name: "Baku City Circuit",
   country: "Azerbaijan",
   realLength: 6003, // metres, official lap length
-  width: 12,
+  width: 7.5,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the barriers: the published narrowest (7.6 m, Turns 8-9) and widest (13 m),
+  // placed along the lap with aerial imagery (Esri World Imagery 2025-10, 2022-04, 2021-05) of the
+  // streets kerb to kerb; +-1.5 m, see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 60, width: 13 }, // start straight, Turn 1, Pushkin Street to Turn 2: the published widest, 13 m (imagery: 16-16.5 m pit wall to outer kerb; Pushkin St ~15 m line to line)
+    { at: 616, width: 13 },
+    { at: 705, width: 12 }, // Turn 2 to Turn 7 (Khagani St, Bulbul Ave, Zarifa Aliyeva St): 12 m (imagery: 13-15 m kerb to kerb with parking lanes, 11.5-13 m at Turns 5-6)
+    { at: 2478, width: 12 },
+    { at: 2570, width: 9.5 }, // Turn 7 to the castle (Aziz Aliyev St): 9.5 m (imagery: ~11 m kerb to kerb, parked cars along it)
+    { at: 2678, width: 9.5 },
+    { at: 2703, width: 7.5 }, // Castle (Turn 8) to Turn 9: 7.6 m between the walls, the narrowest (F1.com, RaceFans)
+    { at: 2757, width: 7.5 },
+    { at: 2787, width: 8.5 }, // Turn 9 to Turn 12 round the walls: 8.5 m ("as little as 7.6 m" from Turn 8 to 12; imagery: 9.5 m between the street's lines)
+    { at: 2876, width: 8.5 },
+    { at: 2924, width: 12.5 }, // Turn 12, down Istiglaliyyat St to Turn 14: 12.5 m (imagery: 11.5-13 m)
+    { at: 3696, width: 12.5 },
+    { at: 3764, width: 11.5 }, // Niyazi St, Turn 14 to Turn 15: 11.5 m (imagery: 10-13 m)
+    { at: 4025, width: 11.5 },
+    { at: 4096, width: 13 }, // Turn 15, Turn 16 and the seafront run (Neftchilar Ave) to the line: the published widest, 13 m (imagery: the carriageway 17-22 m kerb to kerb, with its bus lane)
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 40.3721929, lon: 49.8517115, projLat: 40.3685 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
