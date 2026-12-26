@@ -388,6 +388,58 @@ export const CIRCUITS = {
   zandvoort: {
     name: 'Zandvoort', country: 'Netherlands', realLength: 4259, dir: 'cw',
     center: [52.3888, 4.5409],
+    // Road width (#131), between the painted edge lines (the track limits; kerbs and run-off are
+    // outside it in the game too). OSM tags every lap way `width=10`, one round figure for the whole
+    // lap, and has no road-surface polygons; neither Wikipedia nor the circuit gives a figure. So the
+    // widths are measured off aerial imagery: Esri World Imagery, zoom 19 (~0.11 m a pixel at 52 deg
+    // N), here the Dutch national orthophoto (Beeldmateriaal.nl, 2025-01-13, 8 cm source pixels),
+    // straightened along the lap by scripts/research/aerial-width.mjs. Its asphalt is pale, brighter
+    // than the script's default cloud cut-off, so the edges were found with --asphalt 215, and checked
+    // against --lines (line centre to line centre, 0.2-0.5 m less) and
+    // by eye on the straightened strips (--strips): the median per stretch, rounded to 0.5 m (+-1 m).
+    // Narrow almost everywhere, 9-10 m from Hunserug to the Mastersbocht; 15 m only from the
+    // Mastersbocht to T10 and through the Hans Ernst chicane. Into
+    // Tarzan the pit-exit lane runs beside the track behind a solid line that closes in on the
+    // racing side until the lane joins (13 m down to ~8.5 m, then 12.5 m through the corner).
+    // The banked corners (land.banking: Hugenholtz 14.5-12 m, Arie Luyendyk 12 m) keep their angles;
+    // the road's tilt reaches out to the new edges. `width` is the default and the narrowest
+    // stretch; minGap keeps the import's separation of the lap's close sections as it was with the
+    // old constant 14 m (14 + 7.5 m).
+    width: 9, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        the Dutch 2025 orthophoto) by scripts/research/aerial-width.mjs: the median over each stretch,
+        rounded to 0.5 m (+-1 m); see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [52.389080, 4.540933, 13, 'main straight: 13.0-13.3 m (lines 12.6-13.6 m; OSM: 10 m on every way)'],
+        [52.391727, 4.542768, 13, ''],
+        [52.391197, 4.543666, 11.5, 'into Tarzan: the line that keeps the pit-exit lane apart closes in, 13 m to ~8 m (by eye)'],
+        [52.390864, 4.543445, 9, ''],
+        [52.390698, 4.543330, 12.5, 'Tarzan, Gerlach: 12.2-12.7 m (lines 11.6-12.8 m)'],
+        [52.388951, 4.542488, 12.5, ''],
+        [52.388835, 4.542025, 14.5, 'Hugenholtz (banked): 14-14.7 m in, 12.5 m out (by eye)'],
+        [52.388606, 4.541306, 14.5, ''],
+        [52.388312, 4.541271, 13, ''],
+        [52.388136, 4.541589, 12, ''],
+        [52.388145, 4.541965, 9.5, 'Hunserug, Slotemaker, Scheivlak, to the Mastersbocht: 8.7-10.2 m (lines 8.7-10.0 m)'],
+        [52.386762, 4.551975, 9.5, ''],
+        [52.386444, 4.551701, 15, 'Mastersbocht to Turn 10: 14.7-15.7 m (lines 14.5-15.4 m)'],
+        [52.388016, 4.550152, 15, ''],
+        [52.388049, 4.549565, 12, 'to Turn 11: 11.8-12.8 m (lines 11.5-11.9 m)'],
+        [52.387616, 4.545087, 12, ''],
+        [52.387449, 4.544403, 15, 'Hans Ernst chicane: 14-16.5 m (lines 15.3-16.3 m)'],
+        [52.387455, 4.542296, 15, ''],
+        [52.387276, 4.541980, 10.5, 'Turn 13, to Arie Luyendyk: 10.2-10.9 m (lines 10.1-11.2 m)'],
+        [52.384407, 4.541997, 10.5, ''],
+        [52.384382, 4.541617, 11, '10.6-11.2 m (lines 10.7-11.4 m)'],
+        [52.384385, 4.540381, 11, ''],
+        [52.384493, 4.539821, 12, 'Arie Luyendyk (banked): 12.1-13.5 m (lines 12.3-13.1 m; by eye 11.5-12 m)'],
+        [52.385935, 4.538821, 12, ''],
+        [52.386319, 4.539070, 13, 'main straight: 12.9-13.2 m'],
+        [52.388930, 4.540833, 13, ''],
+      ],
+    },
     about: `Circuit Zandvoort: a roller-coaster circuit in the dunes by the North Sea, driven
       clockwise, with the banked Hugenholtz hairpin (T3) and Arie Luyendyk bocht (T14).`,
     kerbNote: 'red/white kerbs',
@@ -491,8 +543,75 @@ export const CIRCUITS = {
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 100, tol: 2, range: 26.8 },
   },
   singapore: {
-    name: 'Marina Bay', country: 'Singapore', realLength: 4940, dir: 'ccw', width: 13,
+    name: 'Marina Bay', country: 'Singapore', realLength: 4940, dir: 'ccw',
     center: [1.2914, 103.864], relation: 421263,
+    // Road width (#131). OSM has no `width` tags and no road-surface polygons here, and there is no
+    // published figure per section (nor for the lap). Every lap way is one way, so the track takes
+    // the whole carriageway; OSM's `lanes` tags are the check (about 3.3 m a lane). The widths are
+    // measured off aerial imagery (Esri World Imagery, zoom 19, ~0.3 m a pixel, as of 2026-12) by
+    // eye, kerb to kerb (or pit wall / truss / painted edge line where there is one), on the
+    // straightened strips of scripts/research/aerial-width.mjs --strips (--half 30) and, in the
+    // corners, on top-down crops: the edge detection alone stops at lane lines, tree shadow and
+    // parked cars on these public roads. Rounded to 0.5 m; take them as +-1 m (+-1.5 m in the
+    // hairpins and under the flyovers, where the imagery is hidden or bent). `width` is the default
+    // and the narrowest stretch (Anderson Bridge); minGap keeps the import's separation of the
+    // lap's close sections as it was with the old constant 13 m (13 + 7.5 m).
+    width: 9, minGap: 20.5,
+    widths: {
+      about: `the carriageway's width, kerb to kerb, read by eye off aerial imagery (Esri World Imagery,
+        2026-12) on scripts/research/aerial-width.mjs's straightened strips and top-down crops,
+        checked against OSM's lanes tags; rounded to 0.5 m (+-1 m); see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [1.290467, 103.864354, 14, 'pit straight at the timing line: 13.5-14.5 m, pit wall to the yellow kerb'],
+        [1.291360, 103.864250, 15, 'pit straight along the grid: 15-15.5 m'],
+        [1.292963, 103.864022, 15, ''],
+        [1.293408, 103.863955, 14, 'run to Turn 1 under the flyovers: 13-14 m'],
+        [1.294292, 103.863810, 13.5, 'Turn 1: 13.5 m'],
+        [1.294673, 103.862959, 15, 'Turn 2: 14.5-16 m'],
+        [1.294749, 103.862512, 14, ''],
+        [1.294425, 103.862377, 13, 'Turn 3: ~13 m (by eye off a top-down crop)'],
+        [1.293886, 103.862354, 12, 'Turn 3 to Turn 4: 12-12.5 m (the western carriageway)'],
+        [1.292700, 103.862765, 12, ''],
+        [1.292349, 103.862843, 10.5, 'Republic Boulevard to Turn 5: 10-11.5 m (two lanes, OSM lanes=2)'],
+        [1.291417, 103.862741, 10.5, ''],
+        [1.291261, 103.862326, 14, 'Turn 5: ~14 m'],
+        [1.291297, 103.861968, 14.5, 'out of Turn 5, under the flyovers: 14.5-16 m'],
+        [1.291336, 103.861071, 16, ''],
+        [1.291366, 103.860533, 20, 'Raffles Boulevard: 20-21 m (one way, six lanes)'],
+        [1.291457, 103.859187, 20, ''],
+        [1.291595, 103.858576, 15.5, 'Raffles Boulevard past Suntec: 14-16.5 m (five lanes)'],
+        [1.292938, 103.856235, 15.5, ''],
+        [1.293112, 103.855832, 16, 'Turn 7: ~16 m'],
+        [1.292756, 103.855570, 14, 'Nicoll Highway: 13.5-14 m (the southbound carriageway, four lanes)'],
+        [1.291734, 103.855002, 14, ''],
+        [1.291581, 103.854742, 13, 'Turn 8 and Stamford Road: ~13 m (four lanes; its right side under trees)'],
+        [1.292508, 103.853766, 13, ''],
+        [1.292490, 103.853365, 12, 'Turn 9: ~12 m'],
+        [1.292127, 103.853108, 10, 'St Andrew\'s Road along the Padang: 9.5-10.5 m'],
+        [1.290084, 103.851969, 9.5, 'end of St Andrew\'s Road: 8.5-9.5 m'],
+        [1.289455, 103.851620, 10, ''],
+        [1.288884, 103.851727, 10, 'Turn 10 to Anderson Bridge: 9.5-10.5 m'],
+        [1.287653, 103.852620, 9.5, ''],
+        [1.287445, 103.852844, 9, 'Anderson Bridge: 9 m between the arch trusses'],
+        [1.287104, 103.853262, 9, ''],
+        [1.286774, 103.853510, 11, 'Turn 13 hairpin: ~11 m (by eye)'],
+        [1.286921, 103.853823, 15, 'Esplanade Bridge and Esplanade Drive: 14.5-15.5 m (four lanes)'],
+        [1.290913, 103.854862, 14.5, ''],
+        [1.291219, 103.855113, 14, 'Turn 14: ~14 m'],
+        [1.290936, 103.855461, 16, 'Raffles Avenue past the Esplanade: 15.5-16 m (five lanes)'],
+        [1.289994, 103.856549, 14.5, ''],
+        [1.289750, 103.857399, 12.5, ''],
+        [1.289721, 103.857938, 12, 'Raffles Avenue: 12-13 m (four lanes)'],
+        [1.289582, 103.860543, 12, ''],
+        [1.289021, 103.861315, 12, 'Turn 16, under the Benjamin Sheares Bridge: ~12 m'],
+        [1.288788, 103.861955, 11.5, 'the bay straight (2023): 11-11.5 m'],
+        [1.288690, 103.863120, 11.5, ''],
+        [1.288667, 103.863928, 13, 'the last corners: 13-13.5 m'],
+        [1.289237, 103.864352, 13.5, ''],
+        [1.289842, 103.864427, 15, 'onto the pit straight: 15 m'],
+      ],
+    },
     // OSM node 13826310653 name="Finish Line" (not tagged raceway=finish)
     start: [1.290463, 103.8643543],
     grid: [1.2916929, 103.8642117], // OSM node 4281759834 name="Start Line" (#235)
@@ -630,8 +749,92 @@ export const CIRCUITS = {
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 60, tol: 3, range: 43 },
   },
   lasvegas: {
-    name: 'Las Vegas Strip Circuit', country: 'United States', realLength: 6201, dir: 'ccw', width: 14,
+    name: 'Las Vegas Strip Circuit', country: 'United States', realLength: 6201, dir: 'ccw',
     center: [36.1147, -115.1640], relation: 16696508, radius: 2500,
+    // Road width (#131). OSM has no `width` tags and no road-surface polygons here, and there is no
+    // published figure. The widths are read by eye off aerial imagery (Esri World Imagery, zoom 19,
+    // ~0.24 m a pixel) on the straightened strips of scripts/research/aerial-width.mjs --strips
+    // (--half 30): the edge detection alone stops at lane lines, shadows and traffic. There is no
+    // capture from race week (the captures are 2022-01, 2022-08, 2023-04 and 2025-09), so the
+    // barriers and the F1 edge lines on the public roads are not in the imagery. On the purpose-built
+    // paddock section the painted edge lines are, and the width is between them (current capture).
+    // On the public roads it is the carriageway the OSM line follows, kerb to median: every lap way
+    // is a one-way carriageway, and F1 races the Strip southbound only. OSM's `lanes` tags are the
+    // check (about 3.4 m a lane). The Strip and Harmon Avenue are read off the 2023-04 capture
+    // (Wayback release 47963; the current one has the casinos' long shadows across the Strip), and
+    // the Sphere and the paddock off the current one (both rebuilt since 2023). Rounded to 0.5 m:
+    // take them as +-1 m (+-1.5 m in the junctions and on Harmon Avenue's east end). `width` is the
+    // default and the narrowest stretch; minGap keeps the import's separation of the lap's close
+    // sections as it was with the old constant 14 m (14 + 7.5 m).
+    // The floor: no stretch is narrower than 12.5 m. FIA's list of licensed circuits (2025-05-06) gives
+    // Las Vegas a reference width of 13 m, and Appendix O defines that as the circuit's minimum width
+    // rounded up to the next whole metre (Singapore's 9 m there matches its 9 m Anderson Bridge here):
+    // so the lap is more than 12 m wide everywhere. Published figures agree (12-15 m: Motorsport.com,
+    // Sky Sports). On Koval Lane, Sands Avenue, the road to the Sphere, Harmon Avenue and the paddock
+    // section the one carriageway (or the painted lines) is 9.5-12 m, so F1's walls stand partly across
+    // the centre line; the whole road (23-28 m kerb to kerb on Koval Lane and Harmon Avenue) would be far
+    // over 15 m. Without a race-week capture the wall line can't be read, so those stretches take the
+    // floor, 12.5 m (the middle of 12-13 m); the note on each knot keeps what the imagery shows.
+    width: 12.5, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines on the paddock section, and kerb to median of the
+        carriageway the lap follows on the public roads, read by eye off aerial imagery (Esri World
+        Imagery: 2025-09, and the 2023-04 capture on the Strip and Harmon Avenue) on
+        scripts/research/aerial-width.mjs's straightened strips, checked against OSM's lanes tags;
+        rounded to 0.5 m (+-1 m); no stretch below 12.5 m, as FIA's licence gives the lap a minimum width
+        over 12 m (reference width 13 m); see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [36.108664, -115.162561, 14, 'pit straight: 13.5-14.5 m between the painted edge lines'],
+        [36.110549, -115.160495, 14, ''],
+        [36.110956, -115.160401, 14, 'Turn 1: 14.5-16 m; kept at 14 m, as the pit straight, while the pit lane runs beside it (a wider road here would move the whole lane out: PitPath lays it out against the widest road it passes clear of)'],
+        [36.111162, -115.160876, 14, ''],
+        [36.111109, -115.161420, 12.5, 'the paddock section to Koval Lane: 10-11.5 m between the painted edge lines; 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.110961, -115.163803, 12.5, ''],
+        [36.111442, -115.163933, 13, 'Koval Lane, south end: 12.5-14 m (the northbound carriageway and its turn lane)'],
+        [36.112647, -115.163941, 13, ''],
+        [36.113187, -115.163953, 12.5, 'Koval Lane: 10.5-11 m, kerb to the double yellow line (the northbound carriageway; OSM lanes 2-3); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.118402, -115.163990, 12.5, ''],
+        [36.118942, -115.163995, 12.5, 'the turn off Koval Lane: ~12 m; 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.119207, -115.163689, 12.5, 'east to the Sphere: 9-10 m (the eastbound carriageway, a planted median on its left); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.119195, -115.162465, 12.5, ''],
+        [36.119184, -115.161909, 12.5, 'round the Sphere: 11-12.5 m (current capture); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.120992, -115.160282, 12.5, ''],
+        [36.121290, -115.160602, 14, 'past the Sphere: 13-16 m'],
+        [36.121886, -115.160420, 14, ''],
+        [36.122219, -115.160503, 12.5, 'Sands Avenue beside the Sphere: 10.5-11.5 m (the westbound carriageway); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.122291, -115.163837, 12.5, ''],
+        [36.122480, -115.164415, 12.5, 'Sands Avenue: 11.5-12 m; 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.122601, -115.165288, 12.5, ''],
+        [36.122922, -115.165819, 14, 'Sands Avenue west: 13.5-14.5 m'],
+        [36.125259, -115.167721, 14, ''],
+        [36.125370, -115.168145, 15, 'into Turn 12: 14-16.5 m (2023 capture)'],
+        [36.125511, -115.169018, 15, ''],
+        [36.125395, -115.169483, 16, 'Turn 12, onto the Strip: ~16 m'],
+        [36.124833, -115.169833, 13, 'the Strip (southbound, median to kerb): 13-13.5 m (2023 capture)'],
+        [36.123480, -115.170712, 13, ''],
+        [36.123321, -115.170816, 16, 'the Strip at Fashion Show: 16-17 m (turn lanes)'],
+        [36.122228, -115.171591, 16, ''],
+        [36.121901, -115.171776, 14, 'the Strip: 13.5-14 m (2023 capture; four lanes)'],
+        [36.116549, -115.172990, 14, ''],
+        [36.116099, -115.172991, 16, 'the Strip at Flamingo Road: 15.5-20 m (turn lanes)'],
+        [36.114750, -115.172985, 16, ''],
+        [36.114211, -115.173019, 15, 'the Strip: 15-16 m'],
+        [36.112773, -115.173058, 15, ''],
+        [36.112324, -115.173079, 18, 'the Strip past the Bellagio: 19-21 m'],
+        [36.111964, -115.173093, 16, 'the Strip to Harmon Avenue: 15-17 m'],
+        [36.109357, -115.173143, 16, ''],
+        [36.108684, -115.172991, 16, 'onto Harmon Avenue: ~16 m'],
+        [36.108300, -115.172522, 12.5, 'Harmon Avenue: 11.5-13 m (the eastbound carriageway; 2023 capture); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.107968, -115.171205, 12.5, ''],
+        [36.107968, -115.170648, 14.5, '14-15 m'],
+        [36.107964, -115.170091, 14.5, ''],
+        [36.107958, -115.169535, 12.5, 'Harmon Avenue east: ~12 m (OSM lanes 3-4; the imagery can\'t separate the two directions here); 12.5 m here, the floor from the FIA minimum width (see above)'],
+        [36.107952, -115.164192, 12.5, ''],
+        [36.108079, -115.163550, 14, 'into the paddock: 14-15 m'],
+        [36.108516, -115.162723, 14, ''],
+      ],
+    },
     // the start line is OSM's raceway=finish node 13016217985, the timing line (#235)
     grid: [36.1092838, -115.1618816], // OSM node 13016217986 raceway=start
     gridNote: `the grid's start line: OSM node 13016217986 raceway=start, 92 m on from the timing line;
