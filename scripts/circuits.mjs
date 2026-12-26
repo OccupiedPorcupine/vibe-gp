@@ -394,8 +394,8 @@ export const CIRCUITS = {
     // widths are measured off aerial imagery: Esri World Imagery, zoom 19 (~0.11 m a pixel at 52 deg
     // N), here the Dutch national orthophoto (Beeldmateriaal.nl, 2025-01-13, 8 cm source pixels),
     // straightened along the lap by scripts/research/aerial-width.mjs. Its asphalt is pale, brighter
-    // than the script's cloud cut-off, so the edges were found with that cut-off raised (a local,
-    // uncommitted copy) and checked against --lines (line centre to line centre, 0.2-0.5 m less) and
+    // than the script's default cloud cut-off, so the edges were found with --asphalt 215, and checked
+    // against --lines (line centre to line centre, 0.2-0.5 m less) and
     // by eye on the straightened strips (--strips): the median per stretch, rounded to 0.5 m (+-1 m).
     // Narrow almost everywhere, 9-10 m from Hunserug to the Mastersbocht; 15 m only from the
     // Mastersbocht to T10 and through the Hans Ernst chicane. Into
