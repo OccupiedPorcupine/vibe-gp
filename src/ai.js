@@ -745,7 +745,7 @@ export class AIDriver {
       this.line = this.base.variant(q(st.corner * Math.sqrt(g), 0.0025), q(st.brake * g * this.margin, 0.01));
     }
     // the narrow-road margin only with company (#242): blended in and out over about CROWD_BLEND s
-    if (this.line.vAtClear && !process.env.NOTRAFFIC) {
+    if (this.line.vAtClear) {
       const want = this.crowd(field, s, v) ? 1 : 0;
       this.crowdW += Math.max(-dt / CROWD_BLEND, Math.min(dt / CROWD_BLEND, want - this.crowdW));
       const base = this.line;
