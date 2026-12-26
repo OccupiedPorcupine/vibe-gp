@@ -1359,7 +1359,8 @@ export class AIDriver {
         }
       }
       // others in the lane: follow the one ahead, and don't pull out of the box in front of
-      // one coming down the fast lane
+      // one coming down the fast lane, or out of a box behind (still on the garages' side of the
+      // fast lane, it was missed, and came up behind at the limiter's speed: #246)
       const me = pit.query(car.position.x, car.position.z, car.pitIndex);
       for (const o of field) {
         const op = o.physics;
@@ -1371,7 +1372,7 @@ export class AIDriver {
           const inPath = r ? r.hi > at - HALF_W - PIT_CLEAR && r.lo < at + HALF_W + PIT_CLEAR : Math.abs(q.lateral - at) < 2 * HALF_W + PIT_CLEAR;
           if (inPath) vt = Math.min(vt, ahead(d, Math.max(0, op.speed)));
         }
-        if (pt.served && dB > -8 && d < 0 && d > -45 && op.speed > 4 && Math.abs(q.lateral) < PIT.hw && Math.abs(me.lateral) > PIT.hw - 1) {
+        if (pt.served && dB > -8 && d < 0 && d > -45 && op.speed > 4 && Math.abs(q.lateral) < PIT.hw + PIT.apron && Math.abs(me.lateral) > PIT.hw - 1) {
           vt = 0;
           stopping = true;
         }
