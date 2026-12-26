@@ -1190,13 +1190,18 @@ export class PitPath {
     // would stall the lane's lap distance and put it on that section's side.
     const qa = main.query(...pts[0]), qb = main.query(...pts[pts.length - 1]);
     const span = ((((qb.s - qa.s) % main.length) + main.length) % main.length) / main.ds;
-    // the lane is laid out against one track width: the widest along the stretch it runs beside
-    let hw = 0;
-    for (let k = 0; k <= span; k++) hw = Math.max(hw, main.hwI[main.wrap(Math.round(qa.s / main.ds) + k)]);
     const mid = main.wrap(Math.round(qa.s / main.ds + span / 2));
     const near = (x, z) => main.query(x, z, mid, Math.ceil(span / 2) + 6);
-    const need = hw + PIT.wallGap + PIT.hw;
     let q0 = pts.map(([x, z]) => near(x, z));
+    // the lane is laid out against one track width: the widest along the stretch it runs beside,
+    // leaving out its merges, where it is on the track (a lane that joins as the road opens out
+    // into a corner, as at COTA's Turn 1, would otherwise be laid out against the corner's width);
+    // the whole stretch if it is never clear of the track
+    let hw = 0, hwAll = 0;
+    for (let k = 0; k <= span; k++) hwAll = Math.max(hwAll, main.hwI[main.wrap(Math.round(qa.s / main.ds) + k)]);
+    for (const q of q0) if (Math.abs(q.lateral) >= main.hwI[q.i] + PIT.hw) hw = Math.max(hw, main.hwI[q.i]);
+    if (!hw) hw = hwAll;
+    const need = hw + PIT.wallGap + PIT.hw;
     // hug: rebuild the lane beside the track, its offset at each lap distance taken from
     // the data but capped (a soft minimum) at just past a pit wall's width, then smoothed.
     // It leaves and rejoins where the data does. Once clear of the track it is offset from

@@ -473,6 +473,65 @@ export const CIRCUITS = {
     // on its right limit and off: eased to at least 130 m within 165 m of its middle. The centreline
     // moves up to 4.5 m (at s 4300, OSM's 67 m arc), the lap 10 m shorter.
     ease: [[30.133755, -97.63768, 130, 165]],
+    // Road width (#131), between the painted edge lines (the track limits; kerbs and the painted
+    // run-off are outside it in the game too). OSM has no `width` tags here, but it does have
+    // road-surface polygons (area:highway=raceway, read by scripts/research/polygon-width.mjs),
+    // and the published figures give no width at all (Wikipedia: "a deliberate widening of
+    // corners, to encourage drivers to follow multiple racing lines"). So the widths are measured
+    // off aerial imagery by scripts/research/aerial-width.mjs: Esri World Imagery (zoom 19, ~0.26 m a
+    // pixel at 30 deg N) as of 2026-12, straightened along the lap, the edge lines found every 0.5 m
+    // and the median taken per 25 m. The polygons agree within ~0.5 m nearly everywhere. The
+    // stadium section (T13-T16) is blurry in the current capture and the detection wanders there,
+    // so its widths are read by eye off the straightened strips and checked against the polygons
+    // and the 2023 capture (Wayback release 1034, which reads ~0.8 m narrower than the current one
+    // where both are clear, as at Silverstone). Rounded to 0.5 m; take them as +-1 m. Single
+    // 25 m blocks at apexes that read narrower (T2, T7, T9, T14: 9-11.5 m) are the detection
+    // stopping at kerbs or tyre marks, not the road. `width` is the default and the narrowest
+    // stretch; minGap keeps the import's separation of the lap's close sections as it was with the
+    // old constant 14 m (14 + 7.5 m).
+    width: 12.5, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        2026-12; by eye and against its 2023 capture in the stadium section) by
+        scripts/research/aerial-width.mjs: the median over each stretch, rounded to 0.5 m (+-1 m),
+        checked against OSM's road-surface polygons; see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [30.131784, -97.639668, 14.5, 'start/finish straight: 14.0-14.6 m (polygons 14.8); the centreline runs ~2 m left of the road\'s middle here'],
+        [30.130509, -97.637785, 14.5, ''],
+        [30.130347, -97.637536, 21.5, 'Turn 1 braking zone: the road opens out past the end of the pit exit line, 20-23 m'],
+        [30.130105, -97.637097, 28.5, 'Turn 1 entry: 28-29.5 m (polygons 28)'],
+        [30.130104, -97.636813, 20, 'Turn 1 apex: 18-20 m'],
+        [30.130362, -97.636820, 16, 'Turn 1 exit: 15.5-16.5 m'],
+        [30.130787, -97.636990, 14.5, ''],
+        [30.131511, -97.637272, 12.5, 'Turn 2 to Turn 10 (the climb, the esses): 12.0-13.3 m, esses 12.2-13.0 m (polygons 12.3-13)'],
+        [30.137775, -97.625812, 12.5, ''],
+        [30.138642, -97.624985, 14, ''],
+        [30.139172, -97.624504, 24, 'Turn 11 entry: 18-25 m (polygons 24)'],
+        [30.139432, -97.624662, 16.5, 'Turn 11 exit: 15-17.5 m'],
+        [30.139313, -97.625163, 14.5, ''],
+        [30.139123, -97.625857, 13.5, 'back straight: 12.7-14.3 m (polygons 13.5-14.3)'],
+        [30.137795, -97.632485, 13.5, ''],
+        [30.137678, -97.633516, 15.5, 'run to Turn 12: 15.0-16.0 m (polygons 15-16)'],
+        [30.137473, -97.635634, 16, ''],
+        [30.137389, -97.636460, 18.5, 'Turn 12: 17-19 m (polygons 19.3; 22-24 m for ~15 m on the outside at the apex)'],
+        [30.137113, -97.636515, 15.5, ''],
+        [30.136901, -97.636321, 15, 'Turn 13, Turn 14: 14.5-16 m by eye (2023 capture +0.8 m: 14.5-15.9; polygons 14-15.8)'],
+        [30.135630, -97.636425, 15, ''],
+        [30.136117, -97.636684, 12.5, 'Turn 15: 12-12.5 m'],
+        [30.136419, -97.636996, 12.5, ''],
+        [30.136587, -97.637408, 16, 'Turn 15 exit: 15-18 m (polygons 17.5)'],
+        [30.136502, -97.637770, 12.5, 'Turn 16 to Turn 19: 12.0-12.8 m (polygons 12.5-13)'],
+        [30.135121, -97.636926, 12.5, ''],
+        [30.134815, -97.636845, 15.5, 'Turn 17 entry: 15-16 m (polygons 15)'],
+        [30.134459, -97.636885, 12.5, ''],
+        [30.135520, -97.640754, 12.5, ''],
+        [30.135394, -97.641250, 14, 'Turn 19 to Turn 20: 13.8-14.5 m (polygons 13.8)'],
+        [30.134775, -97.642866, 14, ''],
+        [30.134590, -97.643340, 13, 'Turn 20: 12.6-13.0 m'],
+        [30.134173, -97.643196, 14.5, ''],
+      ],
+    },
     about: `Circuit of the Americas, Austin: driven anticlockwise. The steep climb to the T1
       hairpin, the fast esses, the long back straight and the stadium section.`,
     kerbNote: 'red/white kerbs',
