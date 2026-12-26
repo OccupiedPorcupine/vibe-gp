@@ -388,6 +388,58 @@ export const CIRCUITS = {
   zandvoort: {
     name: 'Zandvoort', country: 'Netherlands', realLength: 4259, dir: 'cw',
     center: [52.3888, 4.5409],
+    // Road width (#131), between the painted edge lines (the track limits; kerbs and run-off are
+    // outside it in the game too). OSM tags every lap way `width=10`, one round figure for the whole
+    // lap, and has no road-surface polygons; neither Wikipedia nor the circuit gives a figure. So the
+    // widths are measured off aerial imagery: Esri World Imagery, zoom 19 (~0.11 m a pixel at 52 deg
+    // N), here the Dutch national orthophoto (Beeldmateriaal.nl, 2025-01-13, 8 cm source pixels),
+    // straightened along the lap by scripts/research/aerial-width.mjs. Its asphalt is pale, brighter
+    // than the script's cloud cut-off, so the edges were found with that cut-off raised (a local,
+    // uncommitted copy) and checked against --lines (line centre to line centre, 0.2-0.5 m less) and
+    // by eye on the straightened strips (--strips): the median per stretch, rounded to 0.5 m (+-1 m).
+    // Narrow almost everywhere, 9-10 m from Hunserug to the Mastersbocht; 15 m only from the
+    // Mastersbocht to T10 and through the Hans Ernst chicane. Into
+    // Tarzan the pit-exit lane runs beside the track behind a solid line that closes in on the
+    // racing side until the lane joins (13 m down to ~8.5 m, then 12.5 m through the corner).
+    // The banked corners (land.banking: Hugenholtz 14.5-12 m, Arie Luyendyk 12 m) keep their angles;
+    // the road's tilt reaches out to the new edges. `width` is the default and the narrowest
+    // stretch; minGap keeps the import's separation of the lap's close sections as it was with the
+    // old constant 14 m (14 + 7.5 m).
+    width: 9, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        the Dutch 2025 orthophoto) by scripts/research/aerial-width.mjs: the median over each stretch,
+        rounded to 0.5 m (+-1 m); see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [52.389080, 4.540933, 13, 'main straight: 13.0-13.3 m (lines 12.6-13.6 m; OSM: 10 m on every way)'],
+        [52.391727, 4.542768, 13, ''],
+        [52.391197, 4.543666, 11.5, 'into Tarzan: the line that keeps the pit-exit lane apart closes in, 13 m to ~8 m (by eye)'],
+        [52.390864, 4.543445, 9, ''],
+        [52.390698, 4.543330, 12.5, 'Tarzan, Gerlach: 12.2-12.7 m (lines 11.6-12.8 m)'],
+        [52.388951, 4.542488, 12.5, ''],
+        [52.388835, 4.542025, 14.5, 'Hugenholtz (banked): 14-14.7 m in, 12.5 m out (by eye)'],
+        [52.388606, 4.541306, 14.5, ''],
+        [52.388312, 4.541271, 13, ''],
+        [52.388136, 4.541589, 12, ''],
+        [52.388145, 4.541965, 9.5, 'Hunserug, Slotemaker, Scheivlak, to the Mastersbocht: 8.7-10.2 m (lines 8.7-10.0 m)'],
+        [52.386762, 4.551975, 9.5, ''],
+        [52.386444, 4.551701, 15, 'Mastersbocht to Turn 10: 14.7-15.7 m (lines 14.5-15.4 m)'],
+        [52.388016, 4.550152, 15, ''],
+        [52.388049, 4.549565, 12, 'to Turn 11: 11.8-12.8 m (lines 11.5-11.9 m)'],
+        [52.387616, 4.545087, 12, ''],
+        [52.387449, 4.544403, 15, 'Hans Ernst chicane: 14-16.5 m (lines 15.3-16.3 m)'],
+        [52.387455, 4.542296, 15, ''],
+        [52.387276, 4.541980, 10.5, 'Turn 13, to Arie Luyendyk: 10.2-10.9 m (lines 10.1-11.2 m)'],
+        [52.384407, 4.541997, 10.5, ''],
+        [52.384382, 4.541617, 11, '10.6-11.2 m (lines 10.7-11.4 m)'],
+        [52.384385, 4.540381, 11, ''],
+        [52.384493, 4.539821, 12, 'Arie Luyendyk (banked): 12.1-13.5 m (lines 12.3-13.1 m; by eye 11.5-12 m)'],
+        [52.385935, 4.538821, 12, ''],
+        [52.386319, 4.539070, 13, 'main straight: 12.9-13.2 m'],
+        [52.388930, 4.540833, 13, ''],
+      ],
+    },
     about: `Circuit Zandvoort: a roller-coaster circuit in the dunes by the North Sea, driven
       clockwise, with the banked Hugenholtz hairpin (T3) and Arie Luyendyk bocht (T14).`,
     kerbNote: 'red/white kerbs',

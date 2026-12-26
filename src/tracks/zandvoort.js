@@ -12,7 +12,39 @@ export default {
   name: "Zandvoort",
   country: "Netherlands",
   realLength: 4259, // metres, official lap length
-  width: 14,
+  width: 9,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // the Dutch 2025 orthophoto) by scripts/research/aerial-width.mjs: the median over each stretch,
+  // rounded to 0.5 m (+-1 m); see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 10, width: 13 }, // main straight: 13.0-13.3 m (lines 12.6-13.6 m; OSM: 10 m on every way)
+    { at: 330, width: 13 },
+    { at: 458, width: 11.5 }, // into Tarzan: the line that keeps the pit-exit lane apart closes in, 13 m to ~8 m (by eye)
+    { at: 496, width: 9 },
+    { at: 514, width: 12.5 }, // Tarzan, Gerlach: 12.2-12.7 m (lines 11.6-12.8 m)
+    { at: 725, width: 12.5 },
+    { at: 760, width: 14.5 }, // Hugenholtz (banked): 14-14.7 m in, 12.5 m out (by eye)
+    { at: 815, width: 14.5 },
+    { at: 849, width: 13 },
+    { at: 879, width: 12 },
+    { at: 905, width: 9.5 }, // Hunserug, Slotemaker, Scheivlak, to the Mastersbocht: 8.7-10.2 m (lines 8.7-10.0 m)
+    { at: 1898, width: 9.5 },
+    { at: 1939, width: 15 }, // Mastersbocht to Turn 10: 14.7-15.7 m (lines 14.5-15.4 m)
+    { at: 2599, width: 15 },
+    { at: 2638, width: 12 }, // to Turn 11: 11.8-12.8 m (lines 11.5-11.9 m)
+    { at: 2947, width: 12 },
+    { at: 2997, width: 15 }, // Hans Ernst chicane: 14-16.5 m (lines 15.3-16.3 m)
+    { at: 3167, width: 15 },
+    { at: 3197, width: 10.5 }, // Turn 13, to Arie Luyendyk: 10.2-10.9 m (lines 10.1-11.2 m)
+    { at: 3537, width: 10.5 },
+    { at: 3568, width: 11 }, // 10.6-11.2 m (lines 10.7-11.4 m)
+    { at: 3647, width: 11 },
+    { at: 3687, width: 12 }, // Arie Luyendyk (banked): 12.1-13.5 m (lines 12.3-13.1 m; by eye 11.5-12 m)
+    { at: 3879, width: 12 },
+    { at: 3925, width: 13 }, // main straight: 12.9-13.2 m
+    { at: 4236, width: 13 },
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 52.3889967, lon: 4.5408775, projLat: 52.3888 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
