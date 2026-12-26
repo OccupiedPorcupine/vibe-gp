@@ -51,6 +51,7 @@ import { SectorBoard, SectorClock, sectorBounds } from './sectors.js';
 
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
+const CROWD_BLEND = 0.6, CROWD_ALONG = 6, CROWD_SIDE = 4; // s, m, m: see AIDriver.crowd
 const NARROW_REF = 14; // m: racing cars take corners on a road narrower than this (or the track's default width) slower, see narrow
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_BACK = 3; // m a recovering car backs off (from a wall, a car) before it drives away
@@ -187,6 +188,9 @@ export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PAC
   const NP = 0.45; // exponent: a road 0.6 times the default width takes corners 0.79 times as fast (measured: Nordschleife)
   const refHw = Math.max(P.width, NARROW_REF) / 2;
   const narrow = P.widthKnots ? Float64Array.from(P.hwI, (h) => Math.min(1, (h / refHw) ** NP)) : null;
+  // in clear air (no car close ahead or alongside, see AIDriver.crowd) only the track's own default width is the
+  // reference: the margin is for a pack, where a slide has a neighbour to hit (#242)
+  const narrowClear = narrow ? Float64Array.from(P.hwI, (h) => Math.min(1, (h / (P.width / 2)) ** NP)) : null;
   // The learned segments: AI_SEG true metres each, or where the entry has `edges` (true metres from the line
   // where each segment starts, in order: the profile of a track converted from the old uneven sampling's
   // lap metres, whose 20 m segments are not 20 true metres long) those.
@@ -205,14 +209,14 @@ export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PAC
    */
   const variants = new Map(); // per-style / per-grip copies of the profile (see variant)
   let current = null; // the scales and braking the profile was last built with
-  function profile(scale = null, brake = 0.6, out = null, corner = 1) {
+  function profile(scale = null, brake = 0.6, out = null, corner = 1, clear = false) {
     if (!out) {
       // the copies follow a rebuilt profile (scripts/ai-learn.mjs tries out new scales)
       variants.clear();
       current = { scale, brake };
     }
     const v = out ?? vlim;
-    for (let i = 0; i < N; i++) v[i] = Math.min(vcap[i], vc[i] * corner * (out && narrow ? narrow[i] : 1) * (scale ? scale[segOf(i)] : 1));
+    for (let i = 0; i < N; i++) v[i] = Math.min(vcap[i], vc[i] * corner * (out && narrow ? (clear ? narrowClear : narrow)[i] : 1) * (scale ? scale[segOf(i)] : 1));
     // the slowest point of a corner governs the few metres around it (hairpin apexes are
     // sharper than a few samples can measure)
     const w = Math.max(1, Math.round(8 / P.ds));
@@ -260,7 +264,13 @@ export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PAC
         const arr = new Float64Array(N);
         profile(current.scale, current.brake * brake, arr, corner);
         const b = current.brake * brake;
-        variants.set(key, { ...line, vlim: arr, vAt: (s) => vAtIn(arr, s), decel: (v) => b * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v) });
+        let vAtClear = null; // the same profile without the narrow-road margin (clear air); null where there is none
+        if (narrow) {
+          const clr = new Float64Array(N);
+          profile(current.scale, current.brake * brake, clr, corner, true);
+          vAtClear = (s) => vAtIn(clr, s);
+        }
+        variants.set(key, { ...line, vlim: arr, vAt: (s) => vAtIn(arr, s), vAtClear, decel: (v) => b * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v) });
       }
       return variants.get(key);
     },
@@ -470,6 +480,30 @@ const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+// A car in the lane is in the way (pitDrive follows it) when it comes within PIT_CLEAR m of the
+// car's own width either side of where the car means to be. Below PIT_CRAWL m/s (stopped behind another, waiting for
+// its team's box, pulling into or out of one) it is taken at its corners, as it sits askew: by its
+// centre alone a car waiting half across the fast lane was 'out of the way' of one pulling out of
+// a box behind it, which ran into it at the limiter's speed (#246)
+const PIT_CLEAR = 0.6, PIT_CRAWL = 4;
+/** How far a car's HULL reaches across the pit lane, angled as it sits (q: its pit.query): { lo, hi } lateral (m). */
+function laneReach(pit, q, op, out) {
+  const j = q.j, lx = pit.leftX(j), lz = pit.leftZ(j);
+  const fx = Math.sin(op.yaw), fz = Math.cos(op.yaw), cx = Math.cos(op.yaw), cz = -Math.sin(op.yaw);
+  out.lo = Infinity;
+  out.hi = -Infinity;
+  for (const x of [HULL.x0, HULL.x1]) {
+    for (const y of [HULL.y0, HULL.y1]) {
+      const a = (fx * x + cx * y) * lx + (fz * x + cz * y) * lz;
+      out.lo = Math.min(out.lo, a);
+      out.hi = Math.max(out.hi, a);
+    }
+  }
+  out.lo += q.lateral;
+  out.hi += q.lateral;
+  return out;
+}
+const REACH = {}; // laneReach's scratch
 
 /** m before the lane's turn-off a pit-bound car at v m/s stops racing and crosses over to it. */
 const pitRun = (v) => 120 + v * 2.5;
@@ -531,6 +565,7 @@ export class AIDriver {
     this.base = line; // the race's line; this.line: its speed profile for this driver and tyres
     this.margin = margin; // the level's braking margin: the share of the plan's braking the driver uses (LEVELS.brake)
     this.line = line.variant ? line.variant(style.corner, style.brake * margin) : line;
+    this.crowdW = 1; // 0 in clear air, 1 with company: how much of the narrow-road margin applies (see crowd)
     this.state = 'normal'; // 'normal' | 'overtake' | 'defend' (see drive)
     this.stateT = 0;
     this.mistake = null; // { from, len, boost }: a braking point missed (see drive)
@@ -732,6 +767,18 @@ export class AIDriver {
       const g = Math.round(this.tyreGrip(car) * 50) / 50;
       const q = (x, step) => Math.round(x / step) * step;
       this.line = this.base.variant(q(st.corner * Math.sqrt(g), 0.0025), q(st.brake * g * this.margin, 0.01));
+    }
+    // the narrow-road margin only with company (#242): blended in and out over about CROWD_BLEND s
+    if (this.line.vAtClear) {
+      const want = this.crowd(field, s) ? 1 : 0;
+      this.crowdW += Math.max(-dt / CROWD_BLEND, Math.min(dt / CROWD_BLEND, want - this.crowdW));
+      const base = this.line;
+      if (this.wrapFor !== base) {
+        this.wrapFor = base;
+        const w = (this.wrap = Object.create(base));
+        w.vAt = (x) => { const c = base.vAt(x); return this.crowdW >= 1 ? c : base.vAtClear(x) * (1 - this.crowdW) + c * this.crowdW; };
+      }
+      this.line = this.wrap;
     }
     // pit stops: decided on the way to the pit entry; then the lane is driven on its own
     if (this.race && this.entry.pitStop?.box) {
@@ -1215,7 +1262,7 @@ export class AIDriver {
     const s = car.trackS, v = Math.max(0, car.speed);
     const lineLat = this.line.latAt(s);
     const ahead = (d, opV) => (d > 8 ? Math.sqrt(opV ** 2 + 2 * 4 * (d - 8)) : Math.max(0, opV - 2));
-    let tgt, vt, look, stopping = false;
+    let tgt, vt, look, stopping = false, onLane = false;
     if (pt.phase === 'enter') {
       const dOff = lapDelta(g.offLap, s, L);
       // into the lane phase only once the car is on the lane: past the turn-off point but still
@@ -1244,6 +1291,7 @@ export class AIDriver {
           // the nose of the pit wall: Las Vegas)
           look = 4 + v * 0.3;
           tgt = pit.poseAt(Math.min(pit.length, car.pitS + look), 0);
+          onLane = true;
         }
         vt = Math.min(this.line.vAt(s + 3 + v * 0.08) * this.pace, g.approach(dOff - 3 - v * 0.08));
         // and the bends on the way, on the line it takes across to the pit side: tighter than
@@ -1278,6 +1326,7 @@ export class AIDriver {
       }
     }
     if (pt.phase === 'lane') {
+      onLane = true;
       const sl = car.pitS;
       // knocked back out onto the track before the box: the stop is off (see 'enter'). Only
       // on the track's asphalt, with a wall between it and the lane, and not while getting
@@ -1333,15 +1382,20 @@ export class AIDriver {
         }
       }
       // others in the lane: follow the one ahead, and don't pull out of the box in front of
-      // one coming down the fast lane
+      // one coming down the fast lane, or out of a box behind (still on the garages' side of the
+      // fast lane, it was missed, and came up behind at the limiter's speed: #246)
       const me = pit.query(car.position.x, car.position.z, car.pitIndex);
       for (const o of field) {
         const op = o.physics;
         if (o === e || !op.onPitLane || op.ghost) continue;
         const q = pit.query(op.position.x, op.position.z, op.pitIndex);
         const d = q.s - sl;
-        if (d > 0 && d < 45 && Math.abs(q.lateral - latAt(q.s)) < 2.6) vt = Math.min(vt, ahead(d, Math.max(0, op.speed)));
-        if (pt.served && dB > -8 && d < 0 && d > -45 && op.speed > 4 && Math.abs(q.lateral) < PIT.hw && Math.abs(me.lateral) > PIT.hw - 1) {
+        if (d > 0 && d < 45) {
+          const at = latAt(q.s), r = op.speed < PIT_CRAWL ? laneReach(pit, q, op, REACH) : null;
+          const inPath = r ? r.hi > at - HALF_W - PIT_CLEAR && r.lo < at + HALF_W + PIT_CLEAR : Math.abs(q.lateral - at) < 2 * HALF_W + PIT_CLEAR;
+          if (inPath) vt = Math.min(vt, ahead(d, Math.max(0, op.speed)));
+        }
+        if (pt.served && dB > -8 && d < 0 && d > -45 && op.speed > 4 && Math.abs(q.lateral) < PIT.hw + PIT.apron && Math.abs(me.lateral) > PIT.hw - 1) {
           vt = 0;
           stopping = true;
         }
@@ -1363,9 +1417,17 @@ export class AIDriver {
     }
     // stopped and meaning to stay stopped: hold it (the brake pedal at a standstill reverses)
     if (vt < 0.3 && Math.abs(car.speed) < 0.5) return { steer: 0, throttle: 0, brake: 0, hold: true };
+    // rolling backwards (shoved back by the car it is held up behind): the brake pedal would
+    // select reverse and back it into the lane's wall. Stop it with a little throttle instead (#246)
+    if (vt < 0.3 && car.speed < -0.5) return { steer: 0, throttle: Math.min(1, -car.speed / 3), brake: 0 };
+    // on the lane's line at full lock and still not turned in: off the throttle until it is, the
+    // tyres' grip all going to the turn. Worn tyres coming in, a car opening the throttle on the
+    // way out of one of Las Vegas's lane bends at full lock ran wide into the wall (#246)
+    const steer = Math.max(-1, Math.min(1, err * 3.5));
+    const turning = onLane && v > PIT_CRAWL * 2 && Math.abs(err * 3.5) > 1;
     return {
-      steer: Math.max(-1, Math.min(1, err * 3.5)),
-      throttle: v < vt ? 1 : 0,
+      steer,
+      throttle: v < vt && !turning ? 1 : 0,
       brake: vt < 0.3 ? 1 : v > vt + 0.3 ? Math.min(1, (v - vt) / 1.5) : 0,
     };
   }
@@ -1515,6 +1577,17 @@ export class AIDriver {
     const aim = Math.atan2(tgt.x - car.position.x, tgt.z - car.position.z);
     const err = Math.atan2(Math.sin(aim - car.yaw), Math.cos(aim - car.yaw));
     return { steer: Math.max(-1, Math.min(1, err * 3)), throttle: 0, brake: v > 12 ? 0.6 : 0.3 };
+  }
+
+  /** Company: a car alongside, overlapping us within CROWD_ALONG metres along the road and CROWD_SIDE across it. */
+  crowd(field, s) {
+    const len = this.entry.physics.track.length;
+    const lat = this.entry.physics.lateral;
+    for (const o of field) {
+      if (o === this.entry || o.physics.ghost || o.retired || o.physics.onPitLane) continue;
+      if (Math.abs(lapDelta(o.physics.trackS, s, len)) <= CROWD_ALONG && Math.abs(o.physics.lateral - lat) < CROWD_SIDE) return true;
+    }
+    return false;
   }
 
   /** Put a stuck car back on the racing line, a little behind where it was, out of the way. */
