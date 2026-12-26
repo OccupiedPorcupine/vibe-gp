@@ -2,7 +2,7 @@
 // pixel at 52 deg N). Research tool for issue #131: where OSM has no `width` tags and no road
 // surface polygons, the painted edge lines in the imagery are the next best source.
 //
-//   node scripts/research/aerial-width.mjs <track> [--release N] [--zoom 19] [--block 25] [--strips dir] [--from m --to m] [--lines]
+//   node scripts/research/aerial-width.mjs <track> [--release N] [--zoom 19] [--block 25] [--strips dir] [--from m --to m] [--lines] [--asphalt 150]
 //
 // 1. The imagery is straightened along the track's centreline (src/tracks/<id>.js projected
 //    back to lat/lon through its `geo`): a row every 0.5 m of lap, 0.1 m pixels across, HALF m
@@ -13,7 +13,8 @@
 //    brighter than the asphalt (the white line, a kerb's white blocks, light run-off), or
 //    coloured (grass, painted run-off, gravel), or much darker (a wall's shadow). Its inner
 //    side is the edge. Rows where the centre itself is not asphalt (cloud, a bridge's shadow)
-//    are skipped.
+//    are skipped. --asphalt N: the brightest the asphalt may be (default 150; Zandvoort's pale
+//    asphalt in the Dutch orthophoto needs 215).
 // 3. Per block of lap metres: median left / right offsets and width, and how many rows found
 //    both edges. --strips writes the straightened imagery in 250 m pieces (lap running up the
 //    page, the left of the road on the left) with the found edges (red / blue), the game's
@@ -39,7 +40,7 @@ const args = process.argv.slice(2);
 const id = args[0];
 const opt = (k, d) => { const i = args.indexOf(`--${k}`); return i < 0 ? d : args[i + 1]; };
 const HALF = +opt('half', 22), STRIPS = opt('strips', null), Z = +opt('zoom', 19), BLOCK = +opt('block', 25);
-const RELEASE = opt('release', null);
+const RELEASE = opt('release', null), ASPHALT = +opt('asphalt', 150);
 const def = TRACKS.find((t) => t.id === id);
 if (!def) throw new Error(`no track ${id}`);
 const P = new TrackPath(def);
@@ -159,7 +160,7 @@ for (let r = Math.floor(FROM / DS); r < Math.floor(TO / DS); r++) {
   // the asphalt: the middle of the road (+-3 m), its median brightness and colour
   const mid = (arr) => [...arr.slice(c - 30, c + 31)].sort((a, b) => a - b)[30];
   const aL = mid(L_), aS = mid(S_), aG = mid(G_);
-  const ok = aL < 150 && aS < 40; // cloud, or not asphalt under the centreline
+  const ok = aL < ASPHALT && aS < 40; // cloud, or not asphalt under the centreline
   const side = (dir) => {
     if (!ok) return null;
     const bright = (k) => L_[k] > aL + Math.max(22, aL * 0.25) && G_[k] <= aG + 10;

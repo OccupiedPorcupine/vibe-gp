@@ -300,7 +300,7 @@ Measured in the model: about 2 g in slow corners, about 4.5 g at 230 km/h, 0–1
 
 - Circuit centrelines, pit lanes and surrounding land: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 - Circuit elevation: Mapzen terrain tiles, EU-DEM 25 m and USGS 3DEP / NED 10 m, looked up through the [OpenTopoData](https://www.opentopodata.org) API; Environment Agency LiDAR Composite DTM 1 m (© Environment Agency); NRCan HRDEM Mosaic DTM (Open Government Licence - Canada).
-- Track widths on some circuits (Silverstone, Bahrain, Suzuka, Circuit of the Americas, Sepang): measured off [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) (Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community). Only the widths read off it are kept in the repo, not the imagery.
+- Track widths on some circuits (Silverstone, Bahrain, Suzuka, Circuit of the Americas, Sepang, Zandvoort, Singapore, Las Vegas, Baku): measured off [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) (Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community). Only the widths read off it are kept in the repo, not the imagery.
 - Rendering: [three.js](https://threejs.org/).
 - The original game: [bhouston/vibe-gp](https://github.com/bhouston/vibe-gp) by Ben Houston.
 
