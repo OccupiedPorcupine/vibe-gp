@@ -470,6 +470,30 @@ const smooth = (a, b, x) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
+// A car in the lane is in the way (pitDrive follows it) when it comes within PIT_CLEAR m of the
+// car's own width either side of where the car means to be. Below PIT_CRAWL m/s (stopped behind another, waiting for
+// its team's box, pulling into or out of one) it is taken at its corners, as it sits askew: by its
+// centre alone a car waiting half across the fast lane was 'out of the way' of one pulling out of
+// a box behind it, which ran into it at the limiter's speed (#246)
+const PIT_CLEAR = 0.6, PIT_CRAWL = 4;
+/** How far a car's HULL reaches across the pit lane, angled as it sits (q: its pit.query): { lo, hi } lateral (m). */
+function laneReach(pit, q, op, out) {
+  const j = q.j, lx = pit.leftX(j), lz = pit.leftZ(j);
+  const fx = Math.sin(op.yaw), fz = Math.cos(op.yaw), cx = Math.cos(op.yaw), cz = -Math.sin(op.yaw);
+  out.lo = Infinity;
+  out.hi = -Infinity;
+  for (const x of [HULL.x0, HULL.x1]) {
+    for (const y of [HULL.y0, HULL.y1]) {
+      const a = (fx * x + cx * y) * lx + (fz * x + cz * y) * lz;
+      out.lo = Math.min(out.lo, a);
+      out.hi = Math.max(out.hi, a);
+    }
+  }
+  out.lo += q.lateral;
+  out.hi += q.lateral;
+  return out;
+}
+const REACH = {}; // laneReach's scratch
 
 /** m before the lane's turn-off a pit-bound car at v m/s stops racing and crosses over to it. */
 const pitRun = (v) => 120 + v * 2.5;
@@ -1340,7 +1364,11 @@ export class AIDriver {
         if (o === e || !op.onPitLane || op.ghost) continue;
         const q = pit.query(op.position.x, op.position.z, op.pitIndex);
         const d = q.s - sl;
-        if (d > 0 && d < 45 && Math.abs(q.lateral - latAt(q.s)) < 2.6) vt = Math.min(vt, ahead(d, Math.max(0, op.speed)));
+        if (d > 0 && d < 45) {
+          const at = latAt(q.s), r = op.speed < PIT_CRAWL ? laneReach(pit, q, op, REACH) : null;
+          const inPath = r ? r.hi > at - HALF_W - PIT_CLEAR && r.lo < at + HALF_W + PIT_CLEAR : Math.abs(q.lateral - at) < 2 * HALF_W + PIT_CLEAR;
+          if (inPath) vt = Math.min(vt, ahead(d, Math.max(0, op.speed)));
+        }
         if (pt.served && dB > -8 && d < 0 && d > -45 && op.speed > 4 && Math.abs(q.lateral) < PIT.hw && Math.abs(me.lateral) > PIT.hw - 1) {
           vt = 0;
           stopping = true;
@@ -1363,6 +1391,9 @@ export class AIDriver {
     }
     // stopped and meaning to stay stopped: hold it (the brake pedal at a standstill reverses)
     if (vt < 0.3 && Math.abs(car.speed) < 0.5) return { steer: 0, throttle: 0, brake: 0, hold: true };
+    // rolling backwards (shoved back by the car it is held up behind): the brake pedal would
+    // select reverse and back it into the lane's wall. Stop it with a little throttle instead (#246)
+    if (vt < 0.3 && car.speed < -0.5) return { steer: 0, throttle: Math.min(1, -car.speed / 3), brake: 0 };
     return {
       steer: Math.max(-1, Math.min(1, err * 3.5)),
       throttle: v < vt ? 1 : 0,
