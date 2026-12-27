@@ -332,6 +332,8 @@ export const SHORT_LOOK = { base: 1.5, perSpeed: 0.04 };
 export const LONG_LOOK = { base: 3, perSpeed: 0.08 };
 export const TIGHT_LOOK = { k: 1.2, base: 2, perSpeed: 0.3, vmax: 15 }; // m: the steering aim point's cap in a tight corner (see drive)
 const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 3, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
+const COLD_CAUTION = 0.2; // grip the AI gives up on a fresh set still short of its window (see tyreGrip)
+const COLD_FROM = 85, COLD_SPAN = 13; // tread (C) below which the caution starts, and how far under it reaches in full
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 /**
@@ -1475,7 +1477,11 @@ export class AIDriver {
     const [cliff] = TYRE.cliff;
     const t = Math.min(1, Math.max(0, (wear - TYRE_CARE_FROM) / (cliff - TYRE_CARE_FROM)));
     const care = this.style.tyreCare + (1 - this.style.tyreCare) * t * t * (3 - 2 * t);
-    return c.grip * warm * (1 - (1 - wearGrip(wear)) * care);
+    // a set fitted at a stop starts on blankets (70 C) and comes in over the out-lap: until the
+    // tread is up the driver leaves some margin (#249; cold, the fronts wash wide, braking and
+    // turning in, and the AI drove them to the grip of a warm set)
+    const caution = this.stintFrom > 0 ? COLD_CAUTION * Math.min(1, Math.max(0, (COLD_FROM - cold) / COLD_SPAN)) : 0;
+    return c.grip * warm * (1 - caution) * (1 - (1 - wearGrip(wear)) * care);
   }
 
   /**
