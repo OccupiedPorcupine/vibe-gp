@@ -587,6 +587,7 @@ export class AIDriver {
     this.pit = null; // pit stop under way: { phase: 'enter' | 'lane', compound, wing, served }
     this.planLap = null; // the lap the last stop-or-not decision was made on
     this.stintFrom = 0; // race progress (m) when the tyres on the car went on
+    this.pitSet = false; // the set on the car was fitted at a stop (it started on blankets: see tyreGrip)
     this.tyreBias0 = (this.rand() - 0.5) * 0.14; // this driver's own idea of how far tyres go
     this.tyreBias = this.tyreBias0;
     this.basePace = pace;
@@ -1353,7 +1354,7 @@ export class AIDriver {
       if (ps.state === 'service') return { steer: 0, throttle: 0, brake: 1 };
       if (!pt.served && (ps.state === 'done' || sl > box.s + 2.5)) {
         pt.served = true; // stopped and serviced (or overshot the box: no stop this time)
-        if (ps.state === 'done') this.stintFrom = e.progress;
+        if (ps.state === 'done') { this.stintFrom = e.progress; this.pitSet = true; }
         else this.missedBox = (this.missedBox ?? 0) + 1;
       }
       const latAt = (x) => box.lat * (pt.served ? 1 - smooth(box.s + 4, box.s + 40, x) : smooth(box.s - 50, box.s - 12, x));
@@ -1480,7 +1481,7 @@ export class AIDriver {
     // a set fitted at a stop starts on blankets (70 C) and comes in over the out-lap: until the
     // tread is up the driver leaves some margin (#249; cold, the fronts wash wide, braking and
     // turning in, and the AI drove them to the grip of a warm set)
-    const caution = this.stintFrom > 0 ? COLD_CAUTION * Math.min(1, Math.max(0, (COLD_FROM - cold) / COLD_SPAN)) : 0;
+    const caution = this.pitSet ? COLD_CAUTION * Math.min(1, Math.max(0, (COLD_FROM - cold) / COLD_SPAN)) : 0;
     return c.grip * warm * (1 - caution) * (1 - (1 - wearGrip(wear)) * care);
   }
 
@@ -2255,6 +2256,7 @@ export class Race {
         e.driver.pit = null;
         e.driver.planLap = null;
         e.driver.stintFrom = e.progress;
+        e.driver.pitSet = false;
         e.driver.gridLat = undefined;
         e.driver.offset = e.driver.offsetTarget = 0;
         e.driver.stuck = 0;
