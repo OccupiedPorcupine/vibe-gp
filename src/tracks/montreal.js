@@ -49,8 +49,8 @@ export default {
     { at: 2800, width: 12.5 }, // the Casino straight's start: 12-13 m (no imagery rows at 2875-3050: the bridge's shadow; the strip reads 12.5-13 m)
     { at: 3300, width: 11 }, // the Casino straight down the rowing basin: 10.5-11 m
     { at: 3475, width: 10 }, // 10 m down to the final chicane
-    { at: 3850, width: 10 }, // 10 m down to the final chicane
-    { at: 3880, width: 14 }, // the pit entry (3893 m) to the pit straight, kept at the old 14 m: the lane is laid out against it (the final chicane reads 11-13 m)
+    { at: 3640, width: 10 }, // 10 m down to the final chicane
+    { at: 3700, width: 14 }, // the approach to the pit entry (3893 m: cars bound for the lane start moving across ~190 m before it) to the pit straight, kept at the old 14 m: the lane is laid out against it (the final chicane reads 11-13 m)
   ],
   // projection origin of the points (the start line; scale taken at 45.505 N), for scripts/fetch-elevation.mjs
   geo: { lat: 45.500082, lon: -73.5227086, projLat: 45.505 },
