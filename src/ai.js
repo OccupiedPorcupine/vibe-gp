@@ -1791,6 +1791,8 @@ const CONTACT = {
   wingSnap: 6,
   fragileHurt: 0.3, // damage a wing does to what it hits, relative to a solid part
   damageScale: 0.8, // closing speed × this, then like a wall impact (cars give a little)
+  keep: 6, // steps since a pair last touched in which it counts as rubbing ...
+  rubDamp: 0.7, // ... and the share of the two cars' relative yaw rate their friction takes out each step
   fresh: 60, // steps (0.5 s) apart before a pair's next touch counts as a new one
 };
 // Launches: a front tyre running into the back of another car's rear tyre. That tyre's back
@@ -1843,7 +1845,7 @@ function collidePair(A, B, dt) {
   if (Math.abs((A.height ?? 0) - (B.height ?? 0)) > 3) return; // Suzuka's crossover: one is on the bridge
   if (!boxOverlap(carHull(A, hullA), carHull(B, hullB))) return;
   const ba = carBoxes(A), bb = carBoxes(B);
-  let n = 0, solid = null, fragile = null;
+  let n = 0, solid = null, fragile = null, wheels = false;
   for (let i = 0; i < N_BOX; i++) {
     if (gone(A, ba[i].def)) continue;
     for (let j = 0; j < N_BOX; j++) {
@@ -1854,6 +1856,7 @@ function collidePair(A, B, dt) {
       t.i = i; t.j = j; t.hit = hit;
       if (isSolid(ba[i].def) && isSolid(bb[j].def)) {
         if (!solid || hit.depth > solid.depth) solid = hit;
+        wheels = true;
       }
     }
   }
@@ -1931,14 +1934,22 @@ function collidePair(A, B, dt) {
     spin(B, px, pz, nx * j + tx * ft, nz * j + tz * ft);
   }
 
+  // a rub: a pair that has been touching, by now one pair of parts and now another (the rear wheels, then a
+  // wing tip as the yaw swings it in), keeps rocking the two cars against each other, a yaw see-saw. The touching
+  // bodies' friction resists their turning relative to each other, as it would. (A first touch, and a wing
+  // pressed on its own, are untouched.)
+  const seen = (A.touches ??= new Map());
+  let rec = seen.get(B);
+  if (!rec) seen.set(B, (rec = { step: -1e9, peakA: new Float64Array(N_BOX), peakB: new Float64Array(N_BOX) }));
+  if (wheels && stepNo - rec.step <= CONTACT.keep) {
+    const d = (A.yawRate - B.yawRate) * CONTACT.rubDamp * 0.5;
+    A.yawRate -= d; B.yawRate += d;
+  }
   if (speed > 0) {
     impactSound(A, sx, sz, speed);
     impactSound(B, -sx, -sz, speed);
   }
   // a new touch, not the same one carried over: this pair hasn't touched for half a second
-  const seen = (A.touches ??= new Map());
-  let rec = seen.get(B);
-  if (!rec) seen.set(B, (rec = { step: -1e9, peakA: new Float64Array(N_BOX), peakB: new Float64Array(N_BOX) }));
   const fresh = stepNo - rec.step > CONTACT.fresh;
   rec.step = stepNo;
   if (fresh) { rec.peakA.fill(0); rec.peakB.fill(0); }
