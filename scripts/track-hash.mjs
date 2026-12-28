@@ -1,7 +1,7 @@
 // Is a track built the same with and without the terrain workers? (issue #149)
 //
 //   pnpm dev                       (or PORT=... / URL=...)
-//   node scripts/track-hash.mjs [track ...]        (default: every track)
+//   node scripts/track-hash.mjs [track ...]        (default: every track; headless on the WebGL backend, HEADED=1 for a window)
 //
 // For each track it loads ?track=X once with ?workers=0 (everything on the main thread) and once
 // with the workers, and compares a hash of what was built: every mesh's geometry buffers and
@@ -11,12 +11,14 @@ import { createRequire } from 'node:module';
 import { rmSync } from 'node:fs';
 const require = createRequire(process.env.PLAYWRIGHT_FROM ?? '/Users/chinmunyau/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/');
 const { chromium } = require('playwright-core');
+// Headless by default, on the WebGL backend (?webgl=1; headless Chrome has no WebGPU adapter); HEADED=1: a window, WebGPU.
+const HEADED = !!process.env.HEADED, GL = HEADED ? '' : '&webgl=1';
 const base = process.env.URL ?? `http://localhost:${process.env.PORT ?? 5173}/`;
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const profile = '/tmp/vibegp-track-hash-profile';
 rmSync(profile, { recursive: true, force: true });
 const browser = await chromium.launchPersistentContext(profile, {
-  executablePath: CHROME, headless: false, viewport: { width: 1280, height: 800 },
+  executablePath: CHROME, headless: !HEADED, viewport: { width: 1280, height: 800 },
   args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'],
 });
 const page = browser.pages()[0] ?? (await browser.newPage());
@@ -53,7 +55,7 @@ let bad = 0;
 for (const id of ids) {
   const res = [];
   for (const mode of ['&workers=0', '']) {
-    await page.goto(`${base}?track=${id}&ai=1${mode}`);
+    await page.goto(`${base}?track=${id}&ai=1${mode}${GL}`);
     await page.waitForFunction(() => window.__game?.track?.def && window.__loadDone !== false, null, { timeout: 300000 });
     await page.waitForTimeout(500);
     res.push(await page.evaluate(hashIn));
