@@ -230,6 +230,30 @@ export const CIRCUITS = {
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
     scenery: { trees: 0.12, conifer: 0, palms: true },
+    // The pit entry (s 4998-5215, on the exit of T18): Esri World Imagery (the current release, fetched 2026-12-28, zoom 19,
+    // `node scripts/research/aerial-width.mjs miami --from 4900 --to 5400 --half 35 --strips dir`) shows a painted blue gore with
+    // kerbs between the track and the entry road, widening to ~23 m and closing at s ~5215, where the pit wall starts; the curved
+    // red/white barrier at 21-29 m off the line (s 4965-5065) is on the lane's far side. The game built the wall at 0.7 m off the
+    // asphalt from s 5030, a nose on the exit of the corner that cars ran into.
+    pitOpen: { at: [[4998, 5215]], note: 'painted gore and kerbs, no wall, between the track and the entry road (aerial imagery)' },
+    // the tight points of the imported lap, in racing order
+    corners: [
+      ['Turn 1', 25.95787, -80.2353],
+      ['Turn 2', 25.9572, -80.23592],
+      ['Turn 3', 25.95721, -80.24075],
+      ['Turn 4', 25.95719, -80.24129],
+      ['Turn 5', 25.9568, -80.24237],
+      ['Turn 6', 25.95732, -80.24321],
+      ['Turn 7', 25.95617, -80.2446],
+      ['Turn 8', 25.95734, -80.23065],
+      ['Turn 9', 25.95838, -80.23113],
+      ['Turn 10', 25.95849, -80.23023],
+      ['Turn 11', 25.95906, -80.2298],
+      ['Turn 12', 25.96006, -80.22987],
+      ['Turn 13', 25.96048, -80.24298],
+      ['Turn 14', 25.95974, -80.24198],
+      ['Turn 15', 25.96013, -80.23934],
+    ],
     // No published figure (the T14-T15 ramp is ~3.4 m). The bare-earth DEM is 1-2 m flat car parks
     // with only ~1 m bumps at T14-T15 (it likely predates the ramp); a ±0.2 m band keeps them.
     elevation: { dataset: 'ned10m', label: 'USGS 3DEP 1/3 arc-second (NED 10 m)', median: 0, tol: 0.2, maxRange: 4 },
