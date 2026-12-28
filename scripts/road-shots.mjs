@@ -8,7 +8,7 @@
 //   SPOTS='spa:21:Eau Rouge;spa:25:Raidillon' node scripts/road-shots.mjs shots spa   (track:control point:label: the
 //   same place of the world on any branch, whatever its lap metres, instead of the generated list)
 //
-// Starts its own Vite dev server on a free port (and stops it), drives a headed Chrome with WebGPU
+// Starts its own Vite dev server on a free port (and stops it), drives Chrome headless on the WebGL backend (HEADED=1: a window with WebGPU)
 // through playwright-core (PLAYWRIGHT_FROM=<dir with node_modules/playwright-core> if it isn't at the
 // default place), hides the HUD, and writes <outDir>/<track>/<kind>-<n>-s<metres>.jpg plus index.json.
 // Each shot looks down at the spot from behind and above along the direction of travel; the pit
@@ -26,6 +26,8 @@ const { targets } = await import('./road-measure.mjs');
 
 const require = createRequire(process.env.PLAYWRIGHT_FROM ?? '/Users/chinmunyau/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/');
 const { chromium } = require('playwright-core');
+// Headless by default, on the WebGL backend (?webgl=1; headless Chrome has no WebGPU adapter); HEADED=1: a window, WebGPU.
+const HEADED = !!process.env.HEADED, GL = HEADED ? '' : '&webgl=1';
 const [outDir = 'road-shots', ...ids] = process.argv.slice(2);
 const W = +(process.env.W ?? 1280), H = +(process.env.H ?? 720);
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
@@ -36,7 +38,7 @@ const server = await createServer({ root, logLevel: 'error', server: { port: 0, 
 await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await chromium.launchPersistentContext(join('/tmp', `road-shots-profile-${process.pid}`), {
-  executablePath: CHROME, headless: false, viewport: { width: W, height: H },
+  executablePath: CHROME, headless: !HEADED, viewport: { width: W, height: H },
   args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'],
 });
 const index = {};
@@ -55,7 +57,7 @@ try {
       : targets(P, { corners: +(process.env.CORNERS ?? 5), steep: +(process.env.STEEP ?? 5) });
     const dir = join(outDir, def.id);
     mkdirSync(dir, { recursive: true });
-    await page.goto(`${base}?track=${def.id}&ai=1&laps=1&quality=full`);
+    await page.goto(`${base}?track=${def.id}&ai=1&laps=1&quality=full${GL}`);
     await page.waitForFunction(() => window.__game?.race, null, { timeout: 240000 });
     // hide the HUD: everything beside the canvas, on every level of its ancestors
     await page.evaluate(() => {
