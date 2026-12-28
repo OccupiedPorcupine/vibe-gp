@@ -458,6 +458,7 @@ export const STATE = {
 // --- pit lane ---
 const PIT_DECIDE = 700; // m before the lane leaves the track: the driver decides whether to stop this lap
 const PIT_STOP_DECEL = 3; // m/s² rolling into the box, so it stops on the marks
+const PIT_TURN_IN = { maxAngle: 0.7, minSpeed: 6, maxGap: 9 }; // rad, m/s, m: past the turn-off and not on the lane, the stop is off if the lane is further round than this and further away (#257)
 const PIT_IN = 2.5; // m inside the track edge where the lane counts as having left the track
 const PIT_ROOM = HULL.y1 + 0.5; // m: the car's aim in the lane stays this far inside its garage-side edge
 const PIT_MISS = 15; // m past where the lane should have taken the car (it never got onto it): the stop is off
@@ -1295,6 +1296,11 @@ export class AIDriver {
           look = 4 + v * 0.3;
           tgt = pit.poseAt(Math.min(pit.length, car.pitS + look), 0);
           onLane = true;
+          // Too far round to turn in (off the road on the other side, or late with the lane already well away): at speed
+          // it would cross the road at an angle and take the lane's far wall (Miami's entry, #257). Race on, stop next lap.
+          const turn = angleDiff(Math.atan2(tgt.x - car.position.x, tgt.z - car.position.z), car.yaw);
+          const here = pit.poseAt(Math.min(pit.length, Math.max(0, car.pitS)), 0);
+          if (v > PIT_TURN_IN.minSpeed && Math.abs(turn) > PIT_TURN_IN.maxAngle && Math.hypot(here.x - car.position.x, here.z - car.position.z) > PIT_TURN_IN.maxGap) return this.abandonPit('offLine');
         }
         vt = Math.min(this.line.vAt(s + 3 + v * 0.08) * this.pace, g.approach(dOff - 3 - v * 0.08));
         // and the bends on the way, on the line it takes across to the pit side: tighter than

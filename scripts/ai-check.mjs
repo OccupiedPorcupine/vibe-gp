@@ -236,7 +236,7 @@ console.log(`pit stops: ${pits.stops} (boxes ${[...pits.boxes].sort((a, b) => a 
   const two = [...pairs.values()].filter((c) => c.length === 2);
   const both = two.filter((c) => c.every((e) => pits.stopsBy.has(e))).length;
   const lost = (k) => race.entries.reduce((n, e) => n + (e.driver?.[k] ?? 0), 0);
-  console.log(`stops called off: missed the lane ${lost('missedEntry')}, blocked at the entry ${lost('blockedEntry')}, missed the box ${lost('missedBox')}`);
+  console.log(`stops called off: missed the lane ${lost('missedEntry')}, blocked at the entry ${lost('blockedEntry')}, missed the box ${lost('missedBox')}, off the line at the entry ${lost('offLine')}`);
   if (two.length) console.log(`teams of two: ${two.length}, both cars stopped: ${both}; waited for the box: ${pits.queued.size} cars, ${pits.queue.toFixed(1)} s in all; releases ${pits.releases}, unsafe ${pits.unsafe}; pit-lane car contacts ${pits.contacts}`);
   else console.log(`pit lane: releases ${pits.releases}, unsafe ${pits.unsafe}, car contacts ${pits.contacts}`);
 }
