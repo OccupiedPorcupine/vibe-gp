@@ -467,8 +467,7 @@ const PIT_TURN_IN = { maxAngle: 0.7, minSpeed: 6, maxGap: 9 }; // rad, m/s, m: p
 const SNAP = { slide: 1.5, delay: 0.12, hold: 0.6, settle: 1.2, gain: 3 }; // a snap's catch: the rear slide that starts the reaction, its delay (s), how long it lasts at least (s), the slide that keeps it up, the countersteer gain
 const PIT_IN = 2.5; // m inside the track edge where the lane counts as having left the track
 const PIT_ROOM = HULL.y1 + 0.5; // m: the car's aim in the lane stays this far inside its garage-side edge
-const PIT_STAY = 1.5; // m: the cross-over to the lane keeps this far inside the turn-off's offset until the last 15 m
-const PIT_BRAKE_EARLY = 12; // m: the approach's braking is worked back from this far before the turn-off
+const PIT_BRAKE_EARLY = 12; // m: the approach's braking is worked back from this far before the turn-off, so a car that brakes late or understeers on the kerb is slow enough to stay on the asphalt and off the gore where the lane's wall begins (Miami's entry, #279)
 const PIT_MISS = 15; // m past where the lane should have taken the car (it never got onto it): the stop is off
 // share of the tyres' grip the lane's own speed profile counts on in its bends (laneGuide). 0.8 had cars arrive at
 // Las Vegas's tight entry bend too fast to hold it with a full field's slipstream and run into the wall (#152)
@@ -1306,14 +1305,10 @@ export class AIDriver {
       else {
         const run = pitRun(v); // race on until this far out, then cross over and brake
         if (dOff > run) return null;
-        // the cross-over aims for the lane's offset only at the turn-off itself: before that it stays PIT_STAY m
-        // further in, so a car that carries speed (braking, understeering on the kerb) still ends on the asphalt
-        // and not on the gore, where the lane's wall begins (Miami's entry, #279)
         const latAt = (d) => {
           const k = Math.min(1, Math.max(0, (run - d) / (run - 40)));
           const l = this.line.latAt(s + (dOff - d));
-          const inside = PIT_STAY * Math.min(1, Math.max(0, (d - 15) / 45));
-          return l + (g.offLat - Math.sign(g.offLat) * inside - l) * k * k * (3 - 2 * k);
+          return l + (g.offLat - l) * k * k * (3 - 2 * k);
         };
         look = 7 + v * 0.28;
         // the cross-over aims for the lane's offset (set by the road's width at the entry), but never
