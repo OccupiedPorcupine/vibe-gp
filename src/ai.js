@@ -55,8 +55,8 @@ const CROWD_BLEND = 0.6, CROWD_ALONG = 6, CROWD_SIDE = 4; // s, m, m: see AIDriv
 // a car alongside is judged where it will be PREDICT s from now as well as where it is (#287): its sideways speed
 const PREDICT = 0.5;
 // conceding a corner (#287, #280): squeezed against the edge by a car alongside that is ahead or level, the outside car lifts to this
-// much (m/s) under its speed and tucks in behind; squeezed = our gap from it would put us within EDGE_KEEP m of the road's edge ahead
-const CONCEDE = { slower: 4, edge: 0.8, level: -1.5 };
+// much (m/s) under its speed and tucks in behind; squeezed = the gap it asks for would put us more than 1 m past the road's edge ahead (the road runs out); the outside car lifts only then, and only when the other is clearly ahead (its nose half a car past our front axle)
+const CONCEDE = { slower: 3, edge: -1, level: 2.5 };
 const NARROW_REF = 14; // m: racing cars take corners on a road narrower than this (or the track's default width) slower, see narrow
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_CLOSE = 3; // no-resets mode: m a forward move must close on the road to count as going, when it can only crawl (gravel)
