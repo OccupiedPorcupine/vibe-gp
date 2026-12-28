@@ -1560,7 +1560,7 @@ export class AIDriver {
       r.mark = gap;
       r.markT = r.t;
     }
-    const swung = r.ha0 - this.headingOff() >= REC_SWING; // nose swung round towards the road's way
+    const swung = r.gap0 > 0 && gap > 0 && r.ha0 - this.headingOff() >= REC_SWING; // nose swung round towards the road's way
     const crawled = closed >= REC_CLOSE || swung;
     const creeping = gap > 0 && (r.closing || crawled || back);
     const going = (car.speed > 6 && !back) || crawled;
