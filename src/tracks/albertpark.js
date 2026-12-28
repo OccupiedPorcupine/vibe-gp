@@ -14,7 +14,31 @@ export default {
   name: "Albert Park",
   country: "Australia",
   realLength: 5278, // metres, official lap length
-  width: 14,
+  width: 11,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 25 m blocks, read on the
+  // straightened strips (Albert Park's roads are lane-marked, so the detection often stops on a lane
+  // line, and the strips are read by eye there), rounded to 0.5 m (+-1 m), no stretch below the FIA's
+  // 11 m; see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 0, width: 14 }, // pit straight and the grid, kept at the old 14 m (the pit lane is laid out against it; 12-14.5 m measured)
+    { at: 321, width: 12.5 }, // the run to Turn 1: 12.5 m
+    { at: 400, width: 11 }, // Turns 1-2 and the run along Albert Road: 9-11.5 m between the edge lines; 11 m here, the FIA minimum (floor)
+    { at: 1100, width: 12 }, // 12 m
+    { at: 1173, width: 11 }, // 11 m
+    { at: 1199, width: 12.5 }, // the run to Turn 3: 11-14 m (noisy; apron and run-off at the edge)
+    { at: 1345, width: 11 }, // 11 m
+    { at: 1873, width: 12.5 }, // 12-13 m
+    { at: 1949, width: 11.5 }, // 11.5 m
+    { at: 1973, width: 11 }, // Lakeside Drive and the Aeroplane run: the carriageway is a lane-marked public road, so the edge detection stops on the lane lines (6.5-8 m); the strip reads 10.5-11.5 m, kerb to kerb: 11 m, the FIA minimum
+    { at: 3598, width: 12.5 }, // Turns 9-10: 12.5 m (11-14 m, noisy)
+    { at: 3723, width: 11 }, // 11 m
+    { at: 4149, width: 13.5 }, // 13.5 m out of the final chicane run (13-14.8 m)
+    { at: 4246, width: 12.5 }, // 12.5 m
+    { at: 4298, width: 11.5 }, // 11-12 m back along the lake
+    { at: 4901, width: 14 }, // the pit straight again, kept at 14 m (pit lane)
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: -37.850058, lon: 144.9689868, projLat: -37.8497 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)

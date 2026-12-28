@@ -19,7 +19,7 @@ const RED = 0xd0201c, WHITE = 0xf2f2f2;
 export const CIRCUITS = {
   albertpark: {
     name: 'Albert Park', country: 'Australia', realLength: 5278, dir: 'cw',
-    center: [-37.8497, 144.968], relation: 280443, width: 14,
+    center: [-37.8497, 144.968], relation: 280443,
     // the relation's pit_lane member is an untagged service road; start: its raceway=start-finish
     // node; smooth 5: the OSM corner nodes at T13 make a 9 m kink
     pitWays: [28119448], start: [-37.8500562, 144.9689843], smooth: 5,
@@ -43,6 +43,36 @@ export const CIRCUITS = {
     // F1: 2.6 m. Mapzen here is integer metres with ±4 m tree/lake noise: a 200 m median and a
     // ±2 m band leave only its long-wavelength trend, scaled to the published range.
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 200, tol: 2, range: 2.6 },
+    // FIA's licence gives the lap a reference minimum width of 11 m (the list of 2025-05-06; unchanged on
+    // 2025-09-01). `width` is the default and the narrowest stretch; minGap keeps the old 14 m
+    // default's value (14 + 7.5 m), so the lap's geometry does not change.
+    width: 11, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 25 m blocks, read on the
+        straightened strips (Albert Park's roads are lane-marked, so the detection often stops on a lane
+        line, and the strips are read by eye there), rounded to 0.5 m (+-1 m), no stretch below the FIA's
+        11 m; see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [-37.850058, 144.968987, 14, "pit straight and the grid, kept at the old 14 m (the pit lane is laid out against it; 12-14.5 m measured)"],
+        [-37.847984, 144.966379, 12.5, "the run to Turn 1: 12.5 m"],
+        [-37.847421, 144.966079, 11, "Turns 1-2 and the run along Albert Road: 9-11.5 m between the edge lines; 11 m here, the FIA minimum (floor)"],
+        [-37.842259, 144.962158, 12, "12 m"],
+        [-37.841993, 144.962877, 11, "11 m"],
+        [-37.841953, 144.963157, 12.5, "the run to Turn 3: 11-14 m (noisy; apron and run-off at the edge)"],
+        [-37.840899, 144.963727, 11, "11 m"],
+        [-37.838063, 144.967742, 12.5, "12-13 m"],
+        [-37.838349, 144.968481, 11.5, "11.5 m"],
+        [-37.838448, 144.968735, 11, "Lakeside Drive and the Aeroplane run: the carriageway is a lane-marked public road, so the edge detection stops on the lane lines (6.5-8 m); the strip reads 10.5-11.5 m, kerb to kerb: 11 m, the FIA minimum"],
+        [-37.848981, 144.976207, 12.5, "Turns 9-10: 12.5 m (11-14 m, noisy)"],
+        [-37.849757, 144.977232, 11, "11 m"],
+        [-37.853372, 144.978547, 13.5, "13.5 m out of the final chicane run (13-14.8 m)"],
+        [-37.853593, 144.977445, 12.5, "12.5 m"],
+        [-37.853703, 144.976893, 11.5, "11-12 m back along the lake"],
+        [-37.852390, 144.971908, 14, "the pit straight again, kept at 14 m (pit lane)"],
+      ],
+    },
   },
   shanghai: {
     name: 'Shanghai International Circuit', country: 'China', realLength: 5451, dir: 'cw',
