@@ -230,6 +230,12 @@ export const CIRCUITS = {
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
     scenery: { trees: 0.12, conifer: 0, palms: true },
+    // The pit entry (s 4998-5215, on the exit of T18): Esri World Imagery (the current release, fetched 2026-12-28, zoom 19,
+    // `node scripts/research/aerial-width.mjs miami --from 4900 --to 5400 --half 35 --strips dir`) shows a painted blue gore with
+    // kerbs between the track and the entry road, widening to ~23 m and closing at s ~5215, where the pit wall starts; the curved
+    // red/white barrier at 21-29 m off the line (s 4965-5065) is on the lane's far side. The game built the wall at 0.7 m off the
+    // asphalt from s 5030, a nose on the exit of the corner that cars ran into.
+    pitOpen: { at: [[4998, 5215]], note: 'painted gore and kerbs, no wall, between the track and the entry road (aerial imagery)' },
     // the tight points of the imported lap, in racing order
     corners: [
       ['Turn 1', 25.95787, -80.2353],
