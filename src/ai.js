@@ -310,17 +310,18 @@ function lapDelta(s1, s0, L) {
  * braker's brake > 1: it brakes harder, so later); gap: following distance; room: extra
  * (or less) side clearance, m; pass: how much quicker it must be closing (m/s) before it
  * goes for a pass; mistakes: corners got wrong per km, and snap: the share of those that
- * are a snap of oversteer on the way out rather than running wide (see drive); late: how
+ * are a snap of oversteer on the way out rather than running wide (see drive), and catch: how many of the snaps the driver
+ * catches (see SNAP); late: how
  * close it leaves an emergency stop; tyreCare: how much of its tyres' wear it allows for (1:
  * all of it; less: it keeps pushing on worn tyres and slides); wobble: pace variation;
  * tyres: chances of starting on soft / medium / hard; pitWear: tyre wear it pits at, and
  * endWear: how worn it will let them get when that gets it to the flag without a stop.
  */
 export const STYLES = {
-  aggressive: { name: 'Aggressive', corner: 1.015, brake: 1.1, gap: 0.65, room: -0.25, pass: 0.6, mistakes: 0.3, snap: 0.4, tyreCare: 0.4, wobble: 1.2, late: 0.85, tyres: [0.55, 0.4, 0.05], pitWear: 0.8, endWear: 0.92 },
-  balanced: { name: 'Balanced', corner: 1, brake: 1, gap: 1, room: 0, pass: 1.5, mistakes: 0.07, snap: 0.25, tyreCare: 0.8, wobble: 1, late: 1, tyres: [0.3, 0.55, 0.15], pitWear: 0.72, endWear: 0.82 },
-  smooth: { name: 'Smooth', corner: 0.99, brake: 0.95, gap: 1.3, room: 0.3, pass: 2.5, mistakes: 0.02, snap: 0.2, tyreCare: 1, wobble: 0.6, late: 1.1, tyres: [0.15, 0.55, 0.3], pitWear: 0.66, endWear: 0.76 },
-  rookie: { name: 'Rookie', corner: 1.005, brake: 1.06, gap: 0.85, room: 0, pass: 1, mistakes: 0.45, snap: 0.5, tyreCare: 0.5, wobble: 2.5, late: 0.95, tyres: [0.4, 0.5, 0.1], pitWear: 0.76, endWear: 0.9 },
+  aggressive: { name: 'Aggressive', corner: 1.015, brake: 1.1, gap: 0.65, room: -0.25, pass: 0.6, mistakes: 0.3, snap: 0.4, catch: 0.55, tyreCare: 0.4, wobble: 1.2, late: 0.85, tyres: [0.55, 0.4, 0.05], pitWear: 0.8, endWear: 0.92 },
+  balanced: { name: 'Balanced', corner: 1, brake: 1, gap: 1, room: 0, pass: 1.5, mistakes: 0.07, snap: 0.25, catch: 0.7, tyreCare: 0.8, wobble: 1, late: 1, tyres: [0.3, 0.55, 0.15], pitWear: 0.72, endWear: 0.82 },
+  smooth: { name: 'Smooth', corner: 0.99, brake: 0.95, gap: 1.3, room: 0.3, pass: 2.5, mistakes: 0.02, snap: 0.2, catch: 0.85, tyreCare: 1, wobble: 0.6, late: 1.1, tyres: [0.15, 0.55, 0.3], pitWear: 0.66, endWear: 0.76 },
+  rookie: { name: 'Rookie', corner: 1.005, brake: 1.06, gap: 0.85, room: 0, pass: 1, mistakes: 0.45, snap: 0.5, catch: 0.45, tyreCare: 0.5, wobble: 2.5, late: 0.95, tyres: [0.4, 0.5, 0.1], pitWear: 0.76, endWear: 0.9 },
 };
 const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the wear in full (see tyreGrip), by the cliff
 // How far ahead of the car (m) the speed target is read: base + perSpeed * v. The pedal's lag is
@@ -398,6 +399,7 @@ function spreadStyle(st, v, quirk = [0, 0, 0]) {
     room: st.room * v - 0.15 * extra,
     pass: st.pass / Math.max(1, v) ** 0.8,
     mistakes: st.mistakes * v ** 1.3,
+    catch: Math.max(0.05, Math.min(1, 1 - (1 - st.catch) * v)), // a wilder field catches fewer
     late: Math.max(0.35, dev(st.late)),
     wobble: st.wobble * v,
   };
@@ -462,6 +464,7 @@ export const STATE = {
 const PIT_DECIDE = 700; // m before the lane leaves the track: the driver decides whether to stop this lap
 const PIT_STOP_DECEL = 3; // m/s² rolling into the box, so it stops on the marks
 const PIT_TURN_IN = { maxAngle: 0.7, minSpeed: 6, maxGap: 9 }; // rad, m/s, m: past the turn-off and not on the lane, the stop is off if the lane is further round than this and further away (#257)
+const SNAP = { slide: 1.5, delay: 0.12, hold: 0.6, settle: 1.2, gain: 3 }; // a snap's catch: the rear slide that starts the reaction, its delay (s), how long it lasts at least (s), the slide that keeps it up, the countersteer gain
 const PIT_IN = 2.5; // m inside the track edge where the lane counts as having left the track
 const PIT_ROOM = HULL.y1 + 0.5; // m: the car's aim in the lane stays this far inside its garage-side edge
 const PIT_MISS = 15; // m past where the lane should have taken the car (it never got onto it): the stop is off
@@ -838,10 +841,12 @@ export class AIDriver {
           if (vd < vmin) { vmin = vd; len = d; }
         }
         const snap = this.rand() < st.snap;
+        const u = snap ? this.rand() : 0;
         this.mistake = snap
-          ? { kind: 'snap', from: s, apex: len, len: len + 30 + this.rand() * 25 }
+          ? { kind: 'snap', from: s, apex: len, len: len + 30 + u * 25, catches: (u * 997) % 1 < st.catch, react: 0, caught: 0 }
           : { kind: 'wide', from: s, apex: len, len: len + 70, boost: 1.04 + this.rand() * 0.09, under: 0.35 + this.rand() * 0.25 };
         this.mistakes = (this.mistakes ?? 0) + 1;
+        if (snap) { this.snaps = (this.snaps ?? 0) + 1; if (this.mistake.catches) this.snapsDrawn = (this.snapsDrawn ?? 0) + 1; }
       }
     }
     // past the car's real limit (the profile is about it) whatever its pace: on Easy too
@@ -1092,6 +1097,20 @@ export class AIDriver {
       return { steer: Math.max(-1, Math.min(1, err * 3.5)), throttle: 0, brake: 1, ...tc };
     }
     if (m?.kind === 'snap' && into > m.apex - 5) {
+      // the kick: full throttle with the traction control off. A driver who catches it (a draw per snap, by style) reacts once the
+      // rear has stepped out past SNAP.slide, after SNAP.delay s: off the throttle, the nose pointed where the car is going
+      // (countersteer), until the rear grips again; the others ride it round (the README's "sometimes all the way round").
+      const rear = Math.max(car.wheels[2].slide, car.wheels[3].slide);
+      if (m.catches && !m.caught && rear > SNAP.slide) m.react += dt;
+      if (m.react > SNAP.delay && !m.caught) m.caught = SNAP.hold;
+      if (m.caught > 0 && rear > SNAP.settle) m.caught = SNAP.hold; // still sliding: keep at it
+      if (m.caught > 0) {
+        m.caught -= dt;
+        const heading = Math.atan2(car.vel.x, car.vel.z);
+        const counter = angleDiff(heading, car.yaw);
+        if (m.caught <= 0) { this.mistake = null; this.snapsCaught = (this.snapsCaught ?? 0) + 1; } // caught: back to driving
+        return { steer: Math.max(-1, Math.min(1, counter * SNAP.gain)), throttle: 0, brake: 0, tc: true };
+      }
       this.tcOff = true;
       return { steer: Math.max(-1, Math.min(1, err * 3.5)), throttle: 1, brake: 0, tc: false };
     }
