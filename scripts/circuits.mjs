@@ -936,6 +936,40 @@ export const CIRCUITS = {
     kerb: [RED, WHITE],
     scenery: { trees: 0.45, conifer: 0.15 },
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1 },
+    // FIA's licence gives the lap a reference minimum width of 10 m (the list of 2025-05-06). The
+    // road between the painted edge lines reads 10-12 m round most of the lap off the imagery, and
+    // 14-15.5 m on the pit straight. `width` is the default and the narrowest stretch; minGap keeps
+    // the old 14 m default's value (14 + 7.5 m), so the lap's geometry does not change.
+    width: 10, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 25 m blocks, read on the
+        straightened strips (where the threshold edge overshoots onto a run-off, the edge lines' own
+        reading, --lines, and the strip by eye), rounded to 0.5 m (+-1 m), no stretch below the FIA's 10 m;
+        see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [44.344048, 11.716693, 14, "pit straight, kept at the old 14 m (the pit lane is laid out against it; 14-15.5 m measured)"],
+        [44.344421, 11.710576, 14, "the pit lane's exit: the road keeps 14 m as far as the lane runs beside it (the strip reads 7-9 m beside the pit-lane exit line; the road itself is narrower)"],
+        [44.344394, 11.710163, 10.5, "Tamburello and Villeneuve: 10-10.5 m between the edge lines (floored at the FIA 10 m)"],
+        [44.343756, 11.708032, 11.5, "Tosa: 11.5-12.5 m (edge lines 10-11 m)"],
+        [44.343114, 11.706839, 10, "the climb to Piratella: 10 m"],
+        [44.337707, 11.703284, 11, "11-12 m"],
+        [44.336953, 11.702122, 10, "10 m"],
+        [44.336546, 11.702222, 11.5, "Acque Minerali approach: 11-12 m (the strip; the right-hand detection overshoots onto the run-off)"],
+        [44.336707, 11.705003, 11, "11 m"],
+        [44.336798, 11.705937, 12, "12 m"],
+        [44.336849, 11.706562, 10.5, "Variante Alta: 10.5 m"],
+        [44.336603, 11.709362, 11.5, "11.5 m"],
+        [44.336789, 11.709909, 10.5, "10.5 m"],
+        [44.340736, 11.714358, 11.5, "11.5 m"],
+        [44.340739, 11.714987, 10, "the back section: 10 m"],
+        [44.340501, 11.717316, 11, "11 m"],
+        [44.340779, 11.718487, 10, "the run to Rivazza: 10 m"],
+        [44.345042, 11.724269, 11, "11 m"],
+        [44.344879, 11.723617, 14, "the pit entry and the pit straight, kept at the old 14 m (the lane runs beside it from 4356 m)"],
+      ],
+    },
   },
   sepang: {
     name: 'Sepang International Circuit', country: 'Malaysia', realLength: 5543, dir: 'cw',
