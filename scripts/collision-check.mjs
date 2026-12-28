@@ -160,6 +160,7 @@ function crossesWall(x0, z0, x1, z1) {
  * Launch a car at (x, z) facing (hx, hz) at `speed` (negative = reversing) and coast it.
  * slide: extra velocity [x, z] (a sideways slide); yawRate: spinning (rad/s, + = to the left).
  */
+const HARD_HIT = { A: 0.013, B: 4.584 }; // peak yaw rates (rad/s) of the hard side hit on main (#289), as the fixture measures them
 function run({ x, z, hx, hz, speed, slide = [0, 0], yawRate = 0, time = 2 }) {
   const car = new CarPhysics(P, { x, z, yaw: yawOf(hx, hz), y: 0 });
   car.vel.x = hx * speed + slide[0];
@@ -460,6 +461,20 @@ console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
     expect('T-bone: on the side it was hit (its left)', B.damage.floor[0] > 0 && B.damage.floor[1] === 0, damaged(B));
     expect('T-bone: the hit car is shoved down the track', vAlong(B) > 5, `${vAlong(B).toFixed(1)} m/s`);
     expect('T-bone: the hitting car\'s front wing', A.damage.wing[0] > 0 && A.damage.wing[1] > 0, damaged(A));
+  }
+
+  // --- 3b. A hard side hit still spins the cars (the rub damping of a side-by-side must not take a crash's spin out)
+  {
+    // 15 m/s into the side of a stopped car, 1.5 m ahead of its middle: it is spun, and the hitting car turned
+    const A = car(0, 0, 15), B = car(2.95 + 0.85 + 0.3, 1.5, 0, Math.PI / 2);
+    let peakA = 0, peakB = 0;
+    run(A, B, 120, {}, (k) => (k === 0 ? {} : { brake: 1 }), () => {
+      peakA = Math.max(peakA, Math.abs(A.yawRate));
+      peakB = Math.max(peakB, Math.abs(B.yawRate));
+    });
+    console.log(`    hard side hit at 15 m/s, off centre: peak yaw rate A ${peakA.toFixed(3)} rad/s, B ${peakB.toFixed(3)} rad/s`);
+    expect('hard side hit: the hit car is spun', peakB > HARD_HIT.B * 0.9, `${peakB.toFixed(3)} rad/s (main: ${HARD_HIT.B})`);
+    expect('hard side hit: the hitting car is not spun up either', peakA < HARD_HIT.A + 0.3, `${peakA.toFixed(3)} rad/s (main: ${HARD_HIT.A})`);
   }
 
   // --- 4. Side by side, a light rub for 2 s
