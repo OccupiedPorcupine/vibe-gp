@@ -399,6 +399,35 @@ export const CIRCUITS = {
     scenery: { trees: 0.22, conifer: 0.5 },
     // F1: 29.6 m (measured with the old chicane), highest at T12, lowest at T1
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, range: 29.6 },
+    // FIA's licence gives the lap a reference minimum width of 11 m (the list of 2025-05-06; unchanged
+    // on 2025-09-01). `width` is the default and the narrowest stretch; minGap keeps the old 14 m
+    // default's value (14 + 7.5 m), so the lap's geometry does not change.
+    width: 11, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, read on the
+        straightened strips (where a run-off's paint or the shadows stopped the detection, the strips
+        by eye), rounded to 0.5 m (+-1 m), no stretch below the FIA's 11 m; see the comment in
+        scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [41.570983, 2.262023, 14, "the pit straight, kept at the old 14 m (the pit lane is laid out against it; the aerial strips read 29-35 m with the lane and garages)"],
+        [41.566034, 2.257864, 14, "the pit lane's exit is at 620 m: the road keeps 14 m as far as the lane runs beside it"],
+        [41.565654, 2.257543, 12, "T1-T2 approach: 11.3-13 m (edge lines 11.5-12 m)"],
+        [41.564217, 2.253201, 11, "T3-T4: 10.6-11.9 m between the edge lines"],
+        [41.566497, 2.252585, 12, "12 m"],
+        [41.568021, 2.253862, 11, "11 m (10-12.6 m)"],
+        [41.565995, 2.256437, 12, "12 m"],
+        [41.566286, 2.256892, 11, "11 m"],
+        [41.567771, 2.257423, 12, "12 m"],
+        [41.568468, 2.256715, 11, "11 m"],
+        [41.572203, 2.260563, 12, "12 m"],
+        [41.572940, 2.261993, 11, "the strip reads 10-11 m between the edge lines (T9 run)"],
+        [41.573552, 2.258911, 12, "12 m"],
+        [41.574708, 2.260721, 11, "11 m"],
+        [41.574328, 2.262210, 14, "the pit entry (4217 m) and the pit straight, kept at the old 14 m: the lane is laid out against it"],
+      ],
+    },
   },
   redbullring: {
     name: 'Red Bull Ring', country: 'Austria', realLength: 4318, dir: 'cw',

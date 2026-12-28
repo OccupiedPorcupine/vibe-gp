@@ -12,7 +12,30 @@ export default {
   name: "Circuit de Barcelona-Catalunya",
   country: "Spain",
   realLength: 4657, // metres, official lap length
-  width: 14,
+  width: 11,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, read on the
+  // straightened strips (where a run-off's paint or the shadows stopped the detection, the strips
+  // by eye), rounded to 0.5 m (+-1 m), no stretch below the FIA's 11 m; see the comment in
+  // scripts/circuits.mjs
+  widths: [
+    { at: 0, width: 14 }, // the pit straight, kept at the old 14 m (the pit lane is laid out against it; the aerial strips read 29-35 m with the lane and garages)
+    { at: 648, width: 14 }, // the pit lane's exit is at 620 m: the road keeps 14 m as far as the lane runs beside it
+    { at: 700, width: 12 }, // T1-T2 approach: 11.3-13 m (edge lines 11.5-12 m)
+    { at: 1150, width: 11 }, // T3-T4: 10.6-11.9 m between the edge lines
+    { at: 1449, width: 12 }, // 12 m
+    { at: 1648, width: 11 }, // 11 m (10-12.6 m)
+    { at: 2349, width: 12 }, // 12 m
+    { at: 2399, width: 11 }, // 11 m
+    { at: 2599, width: 12 }, // 12 m
+    { at: 2701, width: 11 }, // 11 m
+    { at: 3348, width: 12 }, // 12 m
+    { at: 3498, width: 11 }, // the strip reads 10-11 m between the edge lines (T9 run)
+    { at: 3848, width: 12 }, // 12 m
+    { at: 4047, width: 11 }, // 11 m
+    { at: 4186, width: 14 }, // the pit entry (4217 m) and the pit straight, kept at the old 14 m: the lane is laid out against it
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 41.5709827, lon: 2.2620226, projLat: 41.57 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
