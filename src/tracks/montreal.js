@@ -16,7 +16,45 @@ export default {
   name: 'Circuit Gilles Villeneuve',
   country: 'Canada',
   realLength: 4361, // metres, official lap length
-  width: 14,
+  width: 10,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt):
+  // measured off aerial imagery (Esri World Imagery, current capture, zoom 19) on
+  // scripts/research/aerial-width.mjs's straightened strips: the painted edge lines to kerbs and
+  // walls, 25 m blocks, rounded to 0.5 m (+-1 m). FIA's licence gives the lap a reference minimum
+  // width of 10 m (list of 2025-05-06; Montreal is missing from the 2025-09-01 edition), which is
+  // the floor and the default `width`; the pit straight keeps the old 14 m, as the pit lane is
+  // laid out against it.
+  widths: [
+    { at: 0, width: 14 }, // pit straight, kept at the old 14 m: the pit lane is laid out against it (the measured 12.5-14.5 m)
+    { at: 300, width: 14 }, // pit lane exit after the Senna S, still 14 m
+    { at: 325, width: 11 }, // T2 to T3: 10-12 m, wall on the outside
+    { at: 425, width: 10 }, // the run down to T3: 9.5-10.5 m (the FIA minimum is 10 m, the floor)
+    { at: 675, width: 11 }, // 10.5-11 m before T3
+    { at: 750, width: 10 }, // T3-T4 and the run to T5: 9.5-10.5 m between the edge lines
+    { at: 1225, width: 11 }, // 11 m on the T5 exit, T6-T7 esses
+    { at: 1400, width: 10 }, // 10 m between the esses and the T8 approach
+    { at: 1700, width: 11.5 }, // 11-12 m
+    { at: 1775, width: 10 }, // 10 m
+    { at: 1850, width: 11 }, // 11 m under the bridge (shadow on the imagery; the strip reads 11-11.5 m)
+    { at: 1950, width: 13 }, // 13-14 m into T8 (the apex run-off)
+    { at: 2025, width: 12 }, // T8-T9: 11-12 m
+    { at: 2200, width: 13.5 }, // 13.5 m
+    { at: 2250, width: 12 }, // 12 m
+    { at: 2300, width: 11 }, // 11 m
+    { at: 2350, width: 10 }, // 10 m (9.5-10 m before the hairpin)
+    { at: 2475, width: 11.5 }, // 11.5 m
+    { at: 2575, width: 10 }, // 10 m on the hairpin approach
+    { at: 2675, width: 12.5 }, // L'Epingle (T10): 12.5 m at the apex
+    { at: 2700, width: 14 }, // the hairpin exit: 14-14.5 m
+    { at: 2775, width: 13 }, // 13 m
+    { at: 2800, width: 12.5 }, // the Casino straight's start: 12-13 m (no imagery rows at 2875-3050: the bridge's shadow; the strip reads 12.5-13 m)
+    { at: 3300, width: 11 }, // the Casino straight down the rowing basin: 10.5-11 m
+    { at: 3475, width: 10 }, // 10 m down to the final chicane
+    { at: 3900, width: 11 }, // the final chicane (T13): 11 m
+    { at: 3950, width: 13 }, // the Wall of Champions exit: 13 m
+    { at: 4025, width: 12 }, // 12 m
+    { at: 4100, width: 14 }, // the pit straight again, kept at 14 m (pit lane)
+  ],
   // projection origin of the points (the start line; scale taken at 45.505 N), for scripts/fetch-elevation.mjs
   geo: { lat: 45.500082, lon: -73.5227086, projLat: 45.505 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
