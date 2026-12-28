@@ -13,7 +13,34 @@ export default {
   name: "Imola",
   country: "Italy",
   realLength: 4909, // metres, official lap length
-  width: 14,
+  width: 10,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 25 m blocks, read on the
+  // straightened strips (where the threshold edge overshoots onto a run-off, the edge lines' own
+  // reading, --lines, and the strip by eye), rounded to 0.5 m (+-1 m), no stretch below the FIA's 10 m;
+  // see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 0, width: 14 }, // pit straight, kept at the old 14 m (the pit lane is laid out against it; 14-15.5 m measured)
+    { at: 486, width: 14 }, // the pit lane's exit: the road keeps 14 m as far as the lane runs beside it (the strip reads 7-9 m beside the pit-lane exit line; the road itself is narrower)
+    { at: 523, width: 10.5 }, // Tamburello and Villeneuve: 10-10.5 m between the edge lines (floored at the FIA 10 m)
+    { at: 726, width: 11.5 }, // Tosa: 11.5-12.5 m (edge lines 10-11 m)
+    { at: 849, width: 10 }, // the climb to Piratella: 10 m
+    { at: 1547, width: 11 }, // 11-12 m
+    { at: 1675, width: 10 }, // 10 m
+    { at: 1725, width: 11.5 }, // Acque Minerali approach: 11-12 m (the strip; the right-hand detection overshoots onto the run-off)
+    { at: 1949, width: 11 }, // 11 m
+    { at: 2024, width: 12 }, // 12 m
+    { at: 2075, width: 10.5 }, // Variante Alta: 10.5 m
+    { at: 2299, width: 11.5 }, // 11.5 m
+    { at: 2349, width: 10.5 }, // 10.5 m
+    { at: 3125, width: 11.5 }, // 11.5 m
+    { at: 3175, width: 10 }, // the back section: 10 m
+    { at: 3374, width: 11 }, // 11 m
+    { at: 3469, width: 10 }, // the run to Rivazza: 10 m
+    { at: 4274, width: 11 }, // 11 m
+    { at: 4325, width: 14 }, // the pit entry and the pit straight, kept at the old 14 m (the lane runs beside it from 4356 m)
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 44.3440479, lon: 11.7166933, projLat: 44.3439 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
