@@ -57,7 +57,9 @@ export const MARGIN = 0.3;
 // Where an item may stand, metres beyond the barrier's back face: back on the verge first, then
 // against the wall (street circuits, where a facade or another road is just behind it)
 const SETBACK = [0.8, 2.0, 0.08];
-const NUDGE = [0, 4, -4, 8, -8]; // m a board may stand off its distance where its own spot has no room
+const NUDGE = [0, 4, -4, 8, -8];
+// m from a corner's apex a turn board may stand: the apex, then on towards the exit, then back
+const TURN_SHIFTS = [0, 10, 20, -10, 30, -20, 45, 60]; // m a board may stand off its distance where its own spot has no room
 
 // The car's acceleration (m/s²) at speed v, for the speed carried into each stop: the power
 // (ICE + MGU-K, through the drivetrain), capped by traction at low speed, less the drag. An
@@ -243,12 +245,23 @@ export class Clearance {
 }
 
 /**
- * Everything to place on a circuit: { zones, boards, posts, signs }. Each item: { kind, x, z, fx,
+ * What a corner's board says: its turn number where the name gives one ("Turn 4", "T3",
+ * "Senna S (T1)") and its name (without the number) where it has one besides.
+ */
+export function turnLabel(text) {
+  const m = /\(?\bT(?:urn\s*)?(\d+)\b\)?/i.exec(text);
+  const number = m ? +m[1] : null;
+  const name = (m ? text.replace(m[0], '') : text).replace(/\s*[-–:]\s*$|^\s*[-–:]\s*/g, '').replace(/\s+/g, ' ').trim();
+  return { number, name: name || null };
+}
+
+/**
+ * Everything to place on a circuit: { zones, boards, posts, signs, turns }. Each item: { kind, x, z, fx,
  * fz (the way it faces, unit), hw, hd (half sizes across and along that, m), ground: { i, lat }
  * on the lap or { j, lat } on the pit lane (for its height) } plus, for boards and signs, `face`
  * (the atlas cell), and for posts `n` (its number). A braking board also has `mount` ('runoff' or
  * 'wall': on top of the barrier), `outer` (+1 or -1: which way along its width, the drawing
- * frame's R, is away from the track) and `id` (its index in boards). `postEvery`: m between
+ * frame's R, is away from the track) and `id` (its index in boards). A turn board (`turn`: its index in `turns`, which has each one's `number`, `name` and `corner`) is the same sort of board. `postEvery`: m between
  * marshal posts. `blocked(x, z, r)`: anything else in the way of the posts and signs (buildings,
  * stands, masts: src/track.js), all beyond the barriers; the boards stand in front of them.
  */
@@ -371,6 +384,30 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
       z.boards.push(d);
     }
   });
+
+  // turn boards: each named corner's number and name on the outside of it, at the apex or a
+  // little way on towards the exit, placed like a braking board (after them, so those stay
+  // where they were) and breaking the same way
+  const turns = [];
+  const corners = P.def.corners ?? [];
+  corners.forEach((c, n) => {
+    const i0 = P.anchorIndex(c.name);
+    if (i0 < 0) return;
+    const label = turnLabel(c.name);
+    let k = 0;
+    for (let d = -Math.round(40 / P.ds); d <= Math.round(40 / P.ds); d++) k += P.curvature[P.wrap(i0 + d)];
+    const side = k > 0 ? -1 : 1; // the outside: right of a left-hander
+    for (const shift of TURN_SHIFTS) {
+      const i = P.wrap(i0 + Math.round(shift / P.ds));
+      if (unusable(i)) continue;
+      const it = boardAt(i, side);
+      if (!it) continue;
+      boardSpots.push([it.x, it.z, Math.hypot(it.hw, it.hd)]);
+      boards.push({ kind: 'board', face: `turn${turns.length}`, turn: turns.length, ...it });
+      turns.push({ ...label, corner: c.name });
+      break;
+    }
+  });
   boards.forEach((b, k) => { b.id = k; });
 
   // pit-lane signs: the entry board on the track before the lane leaves it, the speed limit
@@ -441,5 +478,5 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
       if (it) posts.push(keep({ kind: 'post', n: posts.length + 1, ...it }));
     }
   }
-  return { zones, boards, signs, posts };
+  return { zones, boards, signs, posts, turns };
 }
