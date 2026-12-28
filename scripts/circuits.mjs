@@ -286,6 +286,33 @@ export const CIRCUITS = {
       ['Turn 14', 25.95974, -80.24198],
       ['Turn 15', 25.96013, -80.23934],
     ],
+    // FIA's licence gives a Formula 1 lap a reference minimum width of 12 m. `width` is the default and the narrowest
+    // stretch; minGap keeps the old 14 m default's value (14 + 7.5 m), so the lap's geometry does not change.
+    width: 12, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, rounded to 0.5 m (+-1 m),
+        no stretch below the FIA's 12 m; the stretch under the overpass (3500-3800 m, in shadow, where the
+        edge detection failed) read by eye on the strips; see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [25.959385, -80.237930, 14, "pit straight and the grid, kept at the old 14 m (the lane is laid out against it; 14.3-15.9 m measured)"],
+        [25.957152, -80.235944, 14, "the pit lane's exit is at 420 m: 14 m as far as it runs beside it"],
+        [25.956796, -80.235931, 12, "Turns 1-2 and on: 11.5-12.5 m between the edge lines; 12 m"],
+        [25.956141, -80.232919, 12, "12 m"],
+        [25.956385, -80.232274, 13.5, "the road widens into the back straight: 13.5 m"],
+        [25.956953, -80.231138, 16, "the start of the back straight (Turn 8): 15-16.3 m measured"],
+        [25.957544, -80.230849, 16, "16 m"],
+        [25.957642, -80.231016, 12, "12 m"],
+        [25.959918, -80.229828, 12, "Turns 9-12 and the stretch under the overpass: 10-12 m measured, in shadow under the bridge (3500-3800: about 11 m on the strips); 12 m, the FIA minimum, as the floor"],
+        [25.960287, -80.234779, 12, "12 m"],
+        [25.960286, -80.235079, 13, "13-13.7 m measured"],
+        [25.960296, -80.235779, 12, "11.5-12 m measured"],
+        [25.960576, -80.242674, 12, "12 m (10-11.6 m measured on the last chicane approach: the floor)"],
+        [25.960210, -80.242839, 13, "widening to the pit entry"],
+        [25.959952, -80.242430, 14, "the pit entry (4998 m) to the lane exit: the old 14 m"],
+      ],
+    },
     // No published figure (the T14-T15 ramp is ~3.4 m). The bare-earth DEM is 1-2 m flat car parks
     // with only ~1 m bumps at T14-T15 (it likely predates the ramp); a ±0.2 m band keeps them.
     elevation: { dataset: 'ned10m', label: 'USGS 3DEP 1/3 arc-second (NED 10 m)', median: 0, tol: 0.2, maxRange: 4 },

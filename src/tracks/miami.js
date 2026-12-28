@@ -12,7 +12,29 @@ export default {
   name: "Miami International Autodrome",
   country: "United States",
   realLength: 5412, // metres, official lap length
-  width: 14,
+  width: 12,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, rounded to 0.5 m (+-1 m),
+  // no stretch below the FIA's 12 m; the stretch under the overpass (3500-3800 m, in shadow, where the
+  // edge detection failed) read by eye on the strips; see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 10, width: 14 }, // pit straight and the grid, kept at the old 14 m (the lane is laid out against it; 14.3-15.9 m measured)
+    { at: 430, width: 14 }, // the pit lane's exit is at 420 m: 14 m as far as it runs beside it
+    { at: 469, width: 12 }, // Turns 1-2 and on: 11.5-12.5 m between the edge lines; 12 m
+    { at: 2787, width: 12 }, // 12 m
+    { at: 2857, width: 13.5 }, // the road widens into the back straight: 13.5 m
+    { at: 2980, width: 16 }, // the start of the back straight (Turn 8): 15-16.3 m measured
+    { at: 3088, width: 16 }, // 16 m
+    { at: 3107, width: 12 }, // 12 m
+    { at: 3476, width: 12 }, // Turns 9-12 and the stretch under the overpass: 10-12 m measured, in shadow under the bridge (3500-3800: about 11 m on the strips); 12 m, the FIA minimum, as the floor
+    { at: 3984, width: 12 }, // 12 m
+    { at: 4011, width: 13 }, // 13-13.7 m measured
+    { at: 4086, width: 12 }, // 11.5-12 m measured
+    { at: 4775, width: 12 }, // 12 m (10-11.6 m measured on the last chicane approach: the floor)
+    { at: 4846, width: 13 }, // widening to the pit entry
+    { at: 4893, width: 14 }, // the pit entry (4998 m) to the lane exit: the old 14 m
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 25.9594317, lon: -80.2380161, projLat: 25.9581 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
