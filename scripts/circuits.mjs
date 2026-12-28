@@ -87,6 +87,25 @@ export const CIRCUITS = {
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
     scenery: { trees: 0.1, conifer: 0.05 },
+    // the tight points of the imported lap, in racing order (OSM names none of them; T14 is the hairpin at the end of the back straight)
+    corners: [
+      ['Turn 1', 31.33666, 121.21703],
+      ['Turn 2', 31.33793, 121.21713],
+      ['Turn 3', 31.33712, 121.21735],
+      ['Turn 4', 31.33796, 121.21785],
+      ['Turn 5', 31.34009, 121.21577],
+      ['Turn 6', 31.34222, 121.21504],
+      ['Turn 7', 31.33961, 121.21778],
+      ['Turn 8', 31.33958, 121.2186],
+      ['Turn 9', 31.34117, 121.22017],
+      ['Turn 10', 31.34012, 121.22193],
+      ['Turn 11', 31.34082, 121.22269],
+      ['Turn 12', 31.34447, 121.22004],
+      ['Turn 13', 31.34532, 121.21914],
+      ['Turn 14', 31.33595, 121.22777],
+      ['Turn 15', 31.33618, 121.22708],
+      ['Turn 16', 31.33825, 121.22527],
+    ],
     // F1: 7.4 m. Mapzen is integer metres with ±2 m noise here (and water pixels in the infield):
     // a 150 m median keeps only its longer rises (the biggest, through T7-T8), scaled to the figure.
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 150, tol: 1, range: 7.4 },
