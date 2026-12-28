@@ -109,6 +109,28 @@ export const CIRCUITS = {
     // F1: 7.4 m. Mapzen is integer metres with ±2 m noise here (and water pixels in the infield):
     // a 150 m median keeps only its longer rises (the biggest, through T7-T8), scaled to the figure.
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 150, tol: 1, range: 7.4 },
+    // FIA's licence gives the lap a reference width of 13 m (the list of 2025-05-06). `width` is the default
+    // and the narrowest stretch; minGap keeps the old 14 m default's value (14 + 7.5 m), so the lap's geometry
+    // does not change.
+    width: 13, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, checked on the
+        straightened strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 13 m; see the comment in
+        scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [31.337318, 121.220602, 14, "the pit straight, kept at the old 14 m (the pit lane is laid out against it; 13.4-14.8 m measured)"],
+        [31.336653, 121.217217, 14, "the pit lane's exit is at 312 m: the road keeps 14 m as far as the lane runs beside it"],
+        [31.336709, 121.216803, 13, "T1-T2 and on round the lap: 11.7-13.8 m between the edge lines (12.3-13.3 m on most blocks); 13 m, the FIA reference width, as the floor"],
+        [31.345164, 121.218996, 13, "13 m up to the start of the back straight"],
+        [31.345408, 121.219298, 14, "the back straight (13.8-14.2 m measured): 14 m"],
+        [31.336068, 121.227795, 14, "14 m up to the T14 hairpin"],
+        [31.335935, 121.227757, 20, "the hairpin's flare (a paved wedge at its apex: 19.9 m over 4600-4650 m on the strips; the circuit is up to 20 m wide at T14-T15)"],
+        [31.335961, 121.227469, 20, "20 m"],
+        [31.336054, 121.227289, 14, "14 m after the hairpin (T15; 14-14.3 m measured), and on to the pit entry (4961 m) and the lane exit: the old 14 m"],
+      ],
+    },
   },
   suzuka: {
     name: 'Suzuka', country: 'Japan', realLength: 5807,

@@ -13,7 +13,23 @@ export default {
   name: "Shanghai International Circuit",
   country: "China",
   realLength: 5451, // metres, official lap length
-  width: 14,
+  width: 13,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, checked on the
+  // straightened strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 13 m; see the comment in
+  // scripts/circuits.mjs
+  widths: [
+    { at: 0, width: 14 }, // the pit straight, kept at the old 14 m (the pit lane is laid out against it; 13.4-14.8 m measured)
+    { at: 330, width: 14 }, // the pit lane's exit is at 312 m: the road keeps 14 m as far as the lane runs beside it
+    { at: 370, width: 13 }, // T1-T2 and on round the lap: 11.7-13.8 m between the edge lines (12.3-13.3 m on most blocks); 13 m, the FIA reference width, as the floor
+    { at: 3186, width: 13 }, // 13 m up to the start of the back straight
+    { at: 3226, width: 14 }, // the back straight (13.8-14.2 m measured): 14 m
+    { at: 4590, width: 14 }, // 14 m up to the T14 hairpin
+    { at: 4606, width: 20 }, // the hairpin's flare (a paved wedge at its apex: 19.9 m over 4600-4650 m on the strips; the circuit is up to 20 m wide at T14-T15)
+    { at: 4636, width: 20 }, // 20 m
+    { at: 4655, width: 14 }, // 14 m after the hairpin (T15; 14-14.3 m measured), and on to the pit entry (4961 m) and the lane exit: the old 14 m
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 31.3373179, lon: 121.2206025, projLat: 31.3389 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
