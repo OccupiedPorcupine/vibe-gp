@@ -11,7 +11,32 @@ export default {
   name: "Hungaroring",
   country: "Hungary",
   realLength: 4381, // metres, official lap length
-  width: 14,
+  width: 10,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, rounded to 0.5 m (+-1 m),
+  // no stretch below the FIA's 10 m; where the pale asphalt defeated the edge detection (the pit straight, Turn 1 and
+  // the run to Turn 2, 550-1050 m, and the last corner) the strips were read by eye; see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 15, width: 14 }, // pit straight and the grid, kept at the old 14 m (the lane is laid out against it; the pale asphalt defeated the edge detection here, the strips read 14-15 m)
+    { at: 602, width: 14 }, // the lane's exit is at 533 m and Turn 1 is run-off wide: 14 m
+    { at: 701, width: 13.5 }, // the road narrows after Turn 1 (strip: about 13-14 m)
+    { at: 782, width: 13 }, // 13 m (read by eye on the strips: the pale asphalt defeats the edge detection from 550 m to 1050 m)
+    { at: 1011, width: 13 }, // 13 m
+    { at: 1071, width: 12 }, // Turn 2: 12 m
+    { at: 1230, width: 12.5 }, // 12-12.7 m measured
+    { at: 1281, width: 13.5 }, // Turn 3: 13.6 m measured
+    { at: 1338, width: 12 }, // 12 m
+    { at: 1661, width: 12 }, // 11.7-12.4 m measured
+    { at: 1761, width: 11.5 }, // 11.5 m measured
+    { at: 1880, width: 10.5 }, // 10-10.5 m measured
+    { at: 1961, width: 10 }, // 9-9.5 m measured, 10 m here, the FIA reference width (floor)
+    { at: 3378, width: 10 }, // 8.7-10.2 m measured through Turns 5-13: 10 m, the floor
+    { at: 3449, width: 11.5 }, // 11-12 m measured
+    { at: 3555, width: 10.5 }, // 10-10.5 m measured
+    { at: 3769, width: 10.5 }, // 10.5 m measured, to the pit entry
+    { at: 3795, width: 14 }, // the pit entry (3784 m) to the lane exit: the old 14 m
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 47.5790785, lon: 19.2480229, projLat: 47.5789 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
