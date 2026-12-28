@@ -1288,7 +1288,11 @@ export class AIDriver {
           return l + (g.offLat - l) * k * k * (3 - 2 * k);
         };
         look = 7 + v * 0.28;
-        tgt = look < dOff ? P.poseAt(s + look, latAt(dOff - look)) : pit.poseAt(g.off + look - dOff, 0);
+        // the cross-over aims for the lane's offset (set by the road's width at the entry), but never
+        // past the room the road has where the car is looking: on a stretch narrower than the entry's
+        // the target would be over the edge (the width PRs: a wheel on the grass 190 m before the lane)
+        const room = this.line.limits(s + look);
+        tgt = look < dOff ? P.poseAt(s + look, Math.max(room.right, Math.min(room.left, latAt(dOff - look)))) : pit.poseAt(g.off + look - dOff, 0);
         if (dOff <= 0) {
           // past the turn-off, not on the lane yet: steer into it and slow for its bends as in
           // the lane phase (a long look and the approach speed cut the lane's first bend into
