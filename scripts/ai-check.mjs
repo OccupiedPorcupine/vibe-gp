@@ -5,6 +5,7 @@
 //   CHAOS=0..1 node scripts/ai-check.mjs ...    (the AI chaos setting; default 0.4)
 //   SC=0 node scripts/ai-check.mjs ...          (no safety car)
 //   JSON=1 node scripts/ai-check.mjs ...        also prints one 'RESULT {...}' line with every metric (scripts/ai-compare.mjs reads it)
+//   BOARDS=0 node scripts/ai-check.mjs ...      the braking boards beside the track can't be hit (src/boards.js; they are by default, as in the game)
 //
 // Also prints the racecraft counters (scripts/race-metrics.mjs: passes by class, failed attempts, defend moves, time
 // stuck behind a slower car, cars stopped dead) and a digest of the race, equal for equal runs of one SEED.
@@ -22,7 +23,7 @@ const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
-const { Race, AIDriver, teamPace, CONTACTS, LEVELS, TOW, LINE } = await import('../src/ai.js');
+const { Race, AIDriver, teamPace, CONTACTS, LEVELS, TOW, LINE, racingLine } = await import('../src/ai.js');
 if (process.env.OLDLINE && LINE) LINE.minCurv = false; // the old smoothed line and its profiles (#206)
 if (process.env.NOTOW) TOW.max = 0; // experiment: no slipstream
 const { formatTime } = await import('../src/race.js');
@@ -61,6 +62,23 @@ const scPeriods = [];
     else if (scPeriods.length && ['scIn', 'restart', 'green'].includes(kind)) scPeriods.at(-1)[kind] ??= race.sinceGreen;
   };
 }
+
+// the braking boards beside the track (#234): a car that runs into one breaks it, as in the game
+// (src/main.js steps them after the cars and the debris). An older src without them (the other
+// version ai-compare runs this harness against) races without.
+let boards = null;
+if (process.env.BOARDS !== '0') {
+  try {
+    const { BoardField } = await import('../src/boards.js');
+    const { planFurniture } = await import('../src/furniturePlan.js');
+    boards = new BoardField(P, planFurniture(P, racingLine(P)).boards);
+  } catch (err) {
+    if (err?.code !== 'ERR_MODULE_NOT_FOUND') throw err;
+  }
+}
+const boardCars = race.entries.map((e) => e.physics);
+const boardHits = [];
+if (boards) boards.onBreak = (b, car, speed) => boardHits.push(`${race.entries.find((e) => e.physics === car)?.racer.code ?? '?'} ${b.plan.face} at s ${(b.plan.ground.i * P.ds).toFixed(0)} ${(speed * 3.6).toFixed(0)} km/h, lap ${race.entries.find((e) => e.physics === car)?.lap}`);
 
 globalThis.__hits = new Map();
 const stats = new Map(race.entries.map((e) => [e, { wall: 0, touch: 0, pinRun: 0, pinned: 0, pinnedTime: 0, off: 0, respawn: 0, lapStart: null, best: Infinity, lastLap: 0, laps: [] }]));
@@ -106,11 +124,20 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   const ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
   player.step(holding ? { ...ctl, hold: true } : ctl, dt);
   race.stepAI(holding, dt, { resets: !process.env.NORESETS, safetyCar: process.env.SC !== '0' });
+  boards?.step(boardCars);
   frames++;
   metrics.step(dt, holding);
   // a contact (a touch) while two or more cars are in the pit lane
   if (CONTACTS.touches > lastContacts) { { const inL = race.entries.filter((x) => x.physics.onPitLane); if (inL.some((a, i) => inL.slice(i + 1).some((b) => Math.hypot(a.physics.position.x - b.physics.position.x, a.physics.position.z - b.physics.position.z) < 6.5))) { pits.contacts += CONTACTS.touches - lastContacts; if (process.env.PITLOG) console.log(`  pit-lane contact at ${race.time.toFixed(1)} s: ${inL.map((x) => `${x.racer.code}${x.seat ? '*' : ''}(box ${x.pitStop.box?.k} ${x.pitStop.state} ${x.physics.speed.toFixed(1)} m/s s ${x.physics.pitS?.toFixed(0)})`).join(' ')}`); } } }
   lastContacts = CONTACTS.touches;
+  if (process.env.HARDLOG && CONTACTS.hard > (globalThis.__hard ?? 0)) { // each hard contact: who, where, doing what (#152)
+    const inv = race.entries.filter((x) => (CONTACTS.involving.get(x) ?? 0) > (x._inv ?? 0));
+    const rear = CONTACTS.rearHard > (globalThis.__rearHard ?? 0);
+    const desc = (x) => { const p = x.physics; return `${x.racer.code}${x.seat ? '*' : ''} lap ${x.lap} ${x.state ?? 'normal'} v ${p.speed.toFixed(0)}/${race.line.vAt(p.trackS).toFixed(0)} lat ${p.lateral.toFixed(1)}${race.flags.trouble(x) ? ' TROUBLE' : ''}${p.onPitLane ? ' PIT' : ''}${x.driver?.rec ? ' REC' : ''}${x.driver?.mistake ? ' MISTAKE' : ''}`; };
+    const crowd = inv.length ? race.entries.filter((x) => !inv.includes(x) && Math.hypot(x.physics.position.x - inv[0].physics.position.x, x.physics.position.z - inv[0].physics.position.z) < 15).length : 0;
+    console.log(`HARD t ${race.sinceGreen.toFixed(1)} s ${inv[0]?.physics.trackS.toFixed(0)} ${rear ? 'rear' : 'side'} crowd ${crowd}: ${inv.map(desc).join(' | ')}`);
+  }
+  if (process.env.HARDLOG) { globalThis.__hard = CONTACTS.hard; globalThis.__rearHard = CONTACTS.rearHard; for (const x of race.entries) x._inv = CONTACTS.involving.get(x) ?? 0; }
   for (const e of race.entries) {
     const s = stats.get(e);
     if (process.env.HITS === '2') { const h = (e.__h ??= []); if (frames % 15 === 0) { const ph = e.physics; const near = race.entries.filter((o) => o !== e).map((o) => [Math.hypot(o.physics.position.x - ph.position.x, o.physics.position.z - ph.position.z), o]).sort((a, b) => a[0] - b[0])[0]; h.push(`s ${ph.trackS.toFixed(0)} vwant ${((e.driver.vWant ?? 0) * 3.6).toFixed(0)} thr ${(ph.input?.throttle ?? ph.throttle ?? 0).toFixed?.(1)} brk ${(ph.input?.brake ?? ph.brake ?? 0).toFixed?.(1)} slide ${Math.max(...ph.wheels.map((w) => w.slide)).toFixed(1)} v ${(ph.speed * 3.6).toFixed(0)} plan ${(race.line.vAt(ph.trackS) * 3.6).toFixed(0)} lat ${ph.lateral.toFixed(1)} line ${race.line.latAt(ph.trackS).toFixed(1)} ${ph.surface} near ${near[0].toFixed(1)}m ${near[1].team.name} dl ${(near[1].physics.lateral - ph.lateral).toFixed(1)}`); if (h.length > 24) h.shift(); } }
@@ -165,13 +192,14 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
       inLane.delete(e);
       e._wl = false;
     }
-    if (['grass', 'gravel', 'runoff'].includes(e.physics.surface)) s.off++;
+    if (['grass', 'gravel', 'runoff'].includes(e.physics.surface)) { s.off++; if (process.env.OFFLOG) { const b = Math.floor((e.physics.trackS ?? 0) / 50); (globalThis.__off ??= new Map()).set(b, (globalThis.__off.get(b) ?? 0) + dt); } }
     if (e.lap !== s.lastLap && e.lap >= 1) {
       if (s.lapStart !== null && (!e.finished || s.lastLap < e.lap)) {
         s.best = Math.min(s.best, race.time - s.lapStart);
         s.laps[s.lastLap - 1] = race.time - s.lapStart;
       }
-      s.lapStart = race.time;
+      // (not from the grid ahead of the line, TrackPath.gridAt: lap 1 is then a part lap, untimed)
+      s.lapStart = e.progress - (e.lap - 1) * P.length < 50 ? race.time : null;
       s.lastLap = e.lap;
     }
   }
@@ -232,6 +260,7 @@ for (const e of race.order) {
   const entries = race.order.map((e) => { const st = stats.get(e); return [e.slot, e.position, Math.round(race.raceTime(e) * 1000), st.touch, st.wall, st.respawn].join(','); });
   const digest = createHash('sha1').update(entries.join(';') + `|${CONTACTS.touches},${CONTACTS.hard},${CONTACTS.launches}|${JSON.stringify(rm.passes)},${rm.swaps},${rm.failed.clean},${rm.failed.contact},${rm.defends.moves}`).digest('hex').slice(0, 12);
   console.log(`digest: ${digest}`);
+  console.log(boards ? `braking boards broken: ${boards.broken} of ${boards.boards.length}${boardHits.length ? ` (${boardHits.join('; ')})` : ''}` : 'braking boards: none to hit');
   if (process.env.JSON) {
     const all = [...stats.values()], sum = (k) => all.reduce((a, x) => a + x[k], 0);
     const best = Math.min(...all.map((x) => x.best));
@@ -240,10 +269,13 @@ for (const e of race.order) {
       time: +race.time.toFixed(1), finished: race.entries.filter((e) => e.finished).length, retired: race.entries.filter((e) => e.retired).length,
       wallTouch: sum('touch'), wallHit: sum('wall'), pinned: sum('pinned'), pinnedTime: +sum('pinnedTime').toFixed(1), respawns: sum('respawn'), offTime: +(sum('off') * dt).toFixed(1),
       touches: CONTACTS.touches, hard: CONTACTS.hard, rear: CONTACTS.rear, rearHard: CONTACTS.rearHard, launches: CONTACTS.launches, punctures: tyreDamage.punctures, wheels: tyreDamage.wheels,
+      boards: boards?.broken ?? 0,
       stops: pits.stops, pitWall: pits.wall, pitQueue: +pits.queue.toFixed(1), pitUnsafe: pits.unsafe, pitContacts: pits.contacts, best: best < Infinity ? +best.toFixed(3) : null, yellows: race.flags.stats.yellows, safetyCars: race.flags.stats.safetyCars,
-      passes: rm.passes, swaps: rm.swaps, real: rm.real, where: rm.where, failed: rm.failed, byStyle: rm.byStyle, defends: rm.defends, stuckBehind: +rm.stuckBehindPerCarLap.toFixed(2), stopped: rm.stopped,
+      passes: rm.passes, swaps: rm.swaps, real: rm.real, where: rm.where, failed: rm.failed, byStyle: rm.byStyle, defends: rm.defends, stuckBehind: +rm.stuckBehindPerCarLap.toFixed(2), closePairs: +rm.closePairs.toFixed(1), closeStart: +rm.closeStart.toFixed(1), startTouches: rm.start.touches, startHard: rm.start.hard, stopped: rm.stopped,
     }));
   }
 }
 
 if (process.env.HITS) console.log('HITS', JSON.stringify([...globalThis.__hits].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k * 50}:${n}`)));
+
+if (process.env.OFFLOG && globalThis.__off) console.log('OFFBINS ' + JSON.stringify([...globalThis.__off].sort((a, b) => a[0] - b[0]).map(([b, t]) => [b * 50, +t.toFixed(1)])));

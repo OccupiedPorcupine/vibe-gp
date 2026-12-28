@@ -30,7 +30,7 @@ const ROOF = 7.7; // top of the tunnel's roof slab above the road (m)
 const TUNNEL_OUT = 2.2; // tunnel structure reaches this far beyond the barrier face (m)
 const CLEAR = 1.0; // buildings keep this far back from the walls (m)
 
-function rng(seed) {
+export function rng(seed) {
   let s = seed >>> 0 || 1;
   return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
 }
@@ -38,7 +38,7 @@ function rng(seed) {
 /** Barrier offset on one side (wall line + any tyre stack), as the concrete stands. */
 const wallAt = (P, i, side) => (side > 0 ? P.wallL[i] + P.tyreL[i] : P.wallR[i] + P.tyreR[i]);
 
-function polyArea(pts) {
+export function polyArea(pts) {
   let a = 0;
   for (let k = 0; k < pts.length; k++) {
     const [x0, z0] = pts[k], [x1, z1] = pts[(k + 1) % pts.length];
@@ -47,7 +47,7 @@ function polyArea(pts) {
   return a / 2;
 }
 
-function inPoly(pts, x, z) {
+export function inPoly(pts, x, z) {
   let inside = false;
   for (let k = 0, j = pts.length - 1; k < pts.length; j = k++) {
     const [xi, zi] = pts[k], [xj, zj] = pts[j];
@@ -57,7 +57,7 @@ function inPoly(pts, x, z) {
 }
 
 /** Keep the part of a polygon where (p - o) . n >= d (Sutherland-Hodgman, one plane). */
-function clipHalf(pts, ox, oz, nx, nz, d) {
+export function clipHalf(pts, ox, oz, nx, nz, d) {
   const out = [];
   const f = (p) => (p[0] - ox) * nx + (p[1] - oz) * nz - d;
   for (let k = 0; k < pts.length; k++) {
@@ -77,7 +77,7 @@ function clipHalf(pts, ox, oz, nx, nz, d) {
 }
 
 /** Points every `step` m along the polygon's outline (closed). */
-function densify(pts, stepLen) {
+export function densify(pts, stepLen) {
   const out = [];
   for (let k = 0; k < pts.length; k++) {
     const a = pts[k], b = pts[(k + 1) % pts.length];
@@ -91,7 +91,7 @@ function densify(pts, stepLen) {
  * Which points are inside the circuit's corridor: the track out to its walls (+ pad),
  * the pit lane and its garage block. probe() reports the deepest sample it is inside.
  */
-class Corridor {
+export class Corridor {
   constructor(P, pad) {
     this.P = P;
     this.pad = pad;
@@ -195,7 +195,7 @@ function tunnelFlags(P, def, margin = 0) {
   return flags;
 }
 
-function bbox(pts) {
+export function bbox(pts) {
   let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
   for (const [x, z] of pts) {
     x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z);
@@ -203,55 +203,156 @@ function bbox(pts) {
   return [x0, z0, x1, z1];
 }
 
+/** Douglas-Peucker on a closed outline: drop corners within `tol` metres of the line between their neighbours. */
+function simplify(pts, tol) {
+  if (pts.length <= 4) return pts;
+  // split at the two points furthest apart, simplify both halves
+  let a = 0, b = 0, best = -1;
+  for (let k = 0; k < pts.length; k++) {
+    const d = Math.hypot(pts[k][0] - pts[0][0], pts[k][1] - pts[0][1]);
+    if (d > best) { best = d; b = k; }
+  }
+  const run = (i0, i1) => {
+    const seg = [];
+    for (let k = i0; ; k = (k + 1) % pts.length) { seg.push(pts[k]); if (k === i1) break; }
+    return seg;
+  };
+  const dp = (seg) => {
+    if (seg.length < 3) return seg;
+    let worst = 0, wi = 0;
+    for (let k = 1; k < seg.length - 1; k++) {
+      const d = segDist(seg[k][0], seg[k][1], seg[0], seg[seg.length - 1]);
+      if (d > worst) { worst = d; wi = k; }
+    }
+    if (worst <= tol) return [seg[0], seg[seg.length - 1]];
+    return [...dp(seg.slice(0, wi + 1)).slice(0, -1), ...dp(seg.slice(wi))];
+  };
+  const out = [...dp(run(a, b)).slice(0, -1), ...dp(run(b, a)).slice(0, -1)];
+  return out.length >= 3 ? out : pts;
+}
+
+/**
+ * The circuit's landmark file (def.landmarks, src/tracks/landmarks/<id>.js; src/landmarks.js has
+ * the format) as far as the generated buildings are concerned: which ones its `hide` areas drop,
+ * which one each `footprint` item reshapes (the building its `at` point stands in), and which
+ * stand on a `rock`. World coordinates (x, z = -map y). `used` counts the matches, so a check can
+ * tell an entry that matches nothing (the OSM data moved under it).
+ */
+export function landmarkMatchers(def) {
+  const lm = def.landmarks ?? {};
+  const w = ([x, y]) => [x, -y];
+  const used = new Map();
+  const hit = (e) => used.set(e, (used.get(e) ?? 0) + 1);
+  const hides = (lm.hide ?? []).map((e) => ({ e, c: e.at && w(e.at), pts: e.pts?.map(w) }));
+  const items = lm.items ?? [];
+  const prints = items.filter((it) => it.kind === 'footprint').map((it) => ({ it, at: w(it.at) }));
+  const rocks = items.filter((it) => it.kind === 'rock').map((it) => ({ it, pts: it.pts.map(w) }));
+  const centre = (pts) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length];
+  return {
+    used,
+    any: hides.length + prints.length + rocks.length > 0,
+    /** The hide entry dropping a building with this outline (its centroid inside the area), or null. */
+    hidden(pts) {
+      const [cx, cz] = centre(pts);
+      const h = hides.find((e) => (e.c ? Math.hypot(cx - e.c[0], cz - e.c[1]) <= e.e.r : inPoly(e.pts, cx, cz)));
+      if (h) hit(h.e);
+      return h?.e ?? null;
+    },
+    /** The footprint item reshaping this building (its `at` inside the outline), or null. */
+    footprint(pts) {
+      const f = prints.find((p) => inPoly(pts, p.at[0], p.at[1]));
+      if (f) hit(f.it);
+      return f?.it ?? null;
+    },
+    /** The rock item a building with this outline stands on (its centroid inside), or null. */
+    rock(pts) {
+      const [cx, cz] = centre(pts);
+      const r = rocks.find((r) => inPoly(r.pts, cx, cz));
+      if (r) hit(r.it);
+      return r?.it ?? null;
+    },
+  };
+}
+
+/** Keep a landmark's footprint off a grandstand: cut it back behind or beside the stand, whichever keeps most. */
+function clipOffStand(pts, f) {
+  const opts = [
+    [f.dx, f.dz, f.depth + 2], [-f.dx, -f.dz, 2], [f.ax, f.az, f.L / 2 + 2], [-f.ax, -f.az, f.L / 2 + 2],
+  ].map(([nx, nz, d]) => clipHalf(pts, f.ox, f.oz, nx, nz, d)).filter((p) => p.length >= 3);
+  return opts.sort((a, b) => polyArea(b) - polyArea(a))[0] ?? [];
+}
+
+/** A footprint cut into `steps` bands across direction (tx, tz) (world), as [{ pts, k }] (k = 0 first). */
+function bands(pts, tx, tz, steps) {
+  const l = Math.hypot(tx, tz) || 1;
+  tx /= l; tz /= l;
+  const proj = pts.map(([x, z]) => x * tx + z * tz);
+  const lo = Math.min(...proj), hi = Math.max(...proj), w = (hi - lo) / steps;
+  const out = [];
+  for (let k = 0; k < steps; k++) {
+    let p = k ? clipHalf(pts, 0, 0, tx, tz, lo + w * k) : pts;
+    if (k < steps - 1 && p.length >= 3) p = clipHalf(p, 0, 0, -tx, -tz, -(lo + w * (k + 1)));
+    if (p.length >= 3 && polyArea(p) > 4) out.push({ pts: p, k });
+  }
+  return out;
+}
+
 /**
  * Decide what to build: each kept building as { pts (world xz, CCW seen from above),
- * height, minHeight, tunnel (true: stands on a tunnel roof) }. Pure data (no three.js),
- * so scripts can check it. Returns { list, stats }.
+ * height, minHeight, tunnel (true: stands on a tunnel roof), lm (the landmark footprint item
+ * reshaping it), band (its terrace step), rock (the landmark rock it stands on) }. Pure data
+ * (no three.js), so scripts can check it. Returns { list, stats, corridor, matchers }.
  */
 export function planBuildings(P, def, stands = []) {
   const corridor = new Corridor(P, CLEAR);
   const inTunnel = tunnelFlags(P, def, 3);
-  const standHit = (x, z) => stands.some((f) => {
+  const matchers = landmarkMatchers(def);
+  const inStand = (f, x, z) => {
     const a = (x - f.ox) * f.ax + (z - f.oz) * f.az, d = (x - f.ox) * f.dx + (z - f.oz) * f.dz;
     return Math.abs(a) < f.L / 2 + 2 && d > -2 && d < f.depth + 2;
-  });
+  };
+  const standHit = (x, z) => stands.some((f) => inStand(f, x, z));
   const standCorners = stands.map((f) => [[-1, 0], [1, 0], [-1, 1], [1, 1], [0, 0.5]].map(([sa, sd]) => [
     f.ox + f.ax * (sa * f.L) / 2 + f.dx * sd * f.depth, f.oz + f.az * (sa * f.L) / 2 + f.dz * sd * f.depth,
   ]));
-  const stats = { total: 0, kept: 0, clipped: 0, dropped: 0, tunnel: 0, stand: 0 };
+  const stats = { total: 0, kept: 0, clipped: 0, dropped: 0, tunnel: 0, stand: 0, hidden: 0, landmark: 0 };
   const list = [];
-  for (const b of def.city?.buildings ?? []) {
-    stats.total++;
-    const [height, minHeight] = b;
-    let pts = [];
-    for (let k = 2; k + 1 < b.length; k += 2) pts.push([b[k], -b[k + 1]]);
-    if (pts.length < 3) continue;
-    if (polyArea(pts) < 0) pts.reverse(); // CCW in (x, z) maths terms
+  // one outline through the checks: grandstands, then the road (kept, on a tunnel roof, clipped back or dropped)
+  const place = (pts, height, minHeight, extra) => {
     const area0 = polyArea(pts);
-    if (area0 < 4) continue;
     let bb = bbox(pts);
-    // grandstands: drop
-    if (densify(pts, 2).some(([x, z]) => standHit(x, z)) || standCorners.some((cs) => cs.some(([x, z]) => inPoly(pts, x, z)))) {
+    // grandstands: drop (a landmark is cut back off the stand instead)
+    const onStand = (q) => densify(q, 2).some(([x, z]) => standHit(x, z)) || standCorners.some((cs) => cs.some(([x, z]) => inPoly(q, x, z)));
+    if (extra.lm) {
+      stands.forEach((f, n) => {
+        if (pts.length >= 3 && (densify(pts, 2).some(([x, z]) => inStand(f, x, z)) || standCorners[n].some(([x, z]) => inPoly(pts, x, z)))) pts = clipOffStand(pts, f);
+      });
+      if (pts.length < 3 || polyArea(pts) < area0 * 0.3) {
+        stats.stand++;
+        return;
+      }
+      bb = bbox(pts);
+    } else if (onStand(pts)) {
       stats.stand++;
-      continue;
+      return;
     }
     // the road: over a tunnel it is fine (the building stands on the roof), else clip back
     const cross = corridor.crossing(pts, bb);
     const probes = densify(pts, 1.5).map(([x, z]) => corridor.probe(x, z)).filter(Boolean);
     if (!cross.length && !probes.length) {
-      list.push({ pts, height, minHeight, tunnel: false });
+      list.push({ pts, height, minHeight, tunnel: false, ...extra });
       stats.kept++;
-      continue;
+      return;
     }
     const tunnelOnly = cross.every((id) => id >= 0 && inTunnel[id]) && probes.every((p) => p.i >= 0 && inTunnel[p.i]);
     if (tunnelOnly) {
-      list.push({ pts, height, minHeight, tunnel: true });
+      list.push({ pts, height, minHeight, tunnel: true, ...extra });
       stats.tunnel++;
-      continue;
+      return;
     }
     if (cross.length) {
       stats.dropped++;
-      continue;
+      return;
     }
     let ok = false;
     for (let it = 0; it < 12 && pts.length >= 3; it++) {
@@ -269,18 +370,49 @@ export function planBuildings(P, def, stands = []) {
     bb = pts.length >= 3 ? bbox(pts) : bb;
     if (!ok || pts.length < 3 || polyArea(pts) < Math.max(25, area0 * 0.3) || corridor.crossing(pts, bb).length) {
       stats.dropped++;
-      continue;
+      return;
     }
-    list.push({ pts, height, minHeight, tunnel: false });
+    list.push({ pts, height, minHeight, tunnel: false, ...extra });
     stats.clipped++;
+  };
+  for (const b of def.city?.buildings ?? []) {
+    stats.total++;
+    const [height, minHeight] = b;
+    let pts = [];
+    for (let k = 2; k + 1 < b.length; k += 2) pts.push([b[k], -b[k + 1]]);
+    if (pts.length < 3) continue;
+    if (polyArea(pts) < 0) pts.reverse(); // CCW in (x, z) maths terms
+    if (polyArea(pts) < 4) continue;
+    if (matchers.any) {
+      // the circuit's landmark file: hidden, reshaped or lifted onto a rock
+      if (matchers.hidden(pts)) {
+        stats.hidden++;
+        continue;
+      }
+      const lm = matchers.footprint(pts), rock = matchers.rock(pts);
+      if (lm) {
+        stats.landmark++;
+        // its own outline, simplified (the mansard and parapet follow it), maybe in terrace steps
+        pts = simplify(pts, 1.2);
+        const t = lm.terraces;
+        const parts = t ? bands(pts, t.toward[0], -t.toward[1], t.steps) : [{ pts, k: 0 }];
+        for (const { pts: q, k } of parts) place(q, lm.h - k * (t?.drop ?? 0), 0, { lm, band: k, rock });
+        continue;
+      }
+      if (rock) {
+        place(pts, height, minHeight, { rock });
+        continue;
+      }
+    }
+    place(pts, height, minHeight, {});
   }
-  return { list, stats, corridor };
+  return { list, stats, corridor, matchers };
 }
 
 // ---------------------------------------------------------------- mesh building
 
 /** Growable vertex arrays: position, normal, uv, color, facade (kind, seed, wall height). */
-class Builder {
+export class Builder {
   constructor() {
     this.pos = []; this.nor = []; this.uv = []; this.col = []; this.fac = []; this.idx = [];
   }
@@ -328,7 +460,7 @@ class Builder {
   }
 }
 
-const hex = (h) => {
+export const hex = (h) => {
   const c = new THREE.Color(h);
   return [c.r, c.g, c.b];
 };
@@ -350,8 +482,10 @@ const PALETTES = {
 
 /**
  * Facade material. uv.x = bay coordinate along the wall (integer bays per wall segment),
- * uv.y = metres above the building's foot; facade = (kind: 0 masonry / 1 glass, seed,
- * wall top in the same metres). Roofs (normal up) take the plain vertex colour.
+ * uv.y = metres above the building's foot; facade = (kind: 0 masonry / 1 glass / 2 a bare
+ * concrete frame still being built, seed, wall top in the same metres). Roofs (normal up) take
+ * the plain vertex colour. At night some windows light up, never a bare frame's (#148: only
+ * real light sources glow).
  */
 function cityFacadeMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
@@ -360,8 +494,9 @@ function cityFacadeMaterial() {
   const base = attribute('color', 'vec3');
   const u = uv().x, v = uv().y;
   const wall = step(abs(normalWorld.y), 0.5);
-  const glassy = step(0.5, kind);
-  const storey = mix(float(3.25), float(3.7), glassy);
+  const frame = step(1.5, kind);
+  const glassy = step(0.5, kind).mul(float(1).sub(frame));
+  const storey = mix(mix(float(3.25), float(3.7), glassy), float(3.6), frame);
   const fy = fract(v.div(storey)), level = floor(v.div(storey));
   const bx = abs(fract(u).sub(0.5)); // 0 at the middle of a bay, 0.5 at its edges
   const below = step(v, top.sub(0.9)); // no windows in the cornice / parapet band
@@ -375,24 +510,26 @@ function cityFacadeMaterial() {
   const course = step(fy, 0.05).mul(float(1).sub(ground)).add(step(top.sub(0.9), v).mul(0.6)).clamp(0, 1);
   // glass: full-height panes between thin mullions, a dark spandrel at each floor slab
   const glassWin = step(bx, 0.46).mul(step(0.16, fy)).mul(below);
-  const win = mix(masonryWin, glassWin, glassy).mul(wall);
+  // a frame: open floors between the slab edges and the columns
+  const frameWin = step(bx, 0.43).mul(step(0.13, fy)).mul(below);
+  const win = mix(mix(masonryWin, glassWin, glassy), frameWin, frame).mul(wall);
   const grime = mx_noise_float(positionWorld.mul(0.25)).mul(0.06).add(mx_noise_float(positionWorld.mul(1.7)).mul(0.03));
   const shutterCol = mix(color(0x55684a), color(0x7a5a3c), step(0.7, fract(seed.mul(5.7))));
   // masonry wall, courses a little lighter, shutters, then the panes
   let wallCol = base.mul(float(1).add(grime).add(course.mul(0.08)));
   wallCol = mix(wallCol, shutterCol, shutters);
   const spandrel = base.mul(0.45);
-  const glassCol = mix(vec3(0.11, 0.13, 0.15), base.mul(0.55), glassy);
+  const glassCol = mix(mix(vec3(0.11, 0.13, 0.15), base.mul(0.55), glassy), vec3(0.035, 0.035, 0.04), frame);
   const facade = mix(mix(wallCol, spandrel, glassy), glassCol, win);
   const roof = base.mul(float(0.92).add(mx_noise_float(positionWorld.xz.mul(0.4)).mul(0.08)));
   m.colorNode = mix(roof, facade, wall);
-  m.roughnessNode = mix(float(0.88), mix(float(0.25), float(0.08), glassy), win);
-  m.metalnessNode = mix(float(0.0), mix(float(0.3), float(0.75), glassy), win);
+  m.roughnessNode = mix(float(0.88), mix(mix(float(0.25), float(0.08), glassy), float(0.95), frame), win);
+  m.metalnessNode = mix(float(0.0), mix(float(0.3), float(0.75), glassy), win.mul(float(1).sub(frame)));
   // at night about a third of the windows are lit
   const cell = vec3(floor(u), level, seed.mul(173.0)).mul(0.731);
   const on = smoothstep(0.1, 0.18, mx_noise_float(cell));
   const tint = mix(color(0xffc98a), color(0xdce8ff), smoothstep(-0.2, 0.2, mx_noise_float(cell.mul(1.9).add(5.3))));
-  m.emissiveNode = tint.mul(win.mul(on).mul(nightU).mul(1.15));
+  m.emissiveNode = tint.mul(win.mul(on).mul(nightU).mul(float(1).sub(frame)).mul(1.15));
   return m;
 }
 
@@ -409,26 +546,58 @@ export function buildCityscape(P, field, stands, group, def) {
   // under the tunnel's roof: inside the tunnel structure's footprint, within the tunnel range
   const roofLim = (i, side) => (tFlags[i] ? wallAt(P, i, side) + 0.3 + TUNNEL_OUT + 0.2 : -1);
   const tiles = new Map();
-  const rand = rng(Math.round(P.length * 31) + 7);
   // occupancy grid (4 m cells) so trees keep out of buildings
   const occ = new Set(); // (cells of OCC metres, key okey)
   const okey = (cx, cz) => cx * 100003 + cz;
   const built = []; // { pts, bb, top } of each building raised
+  const marks = []; // the landmark footprints as built: { it, pts, foot, base, top, roofTop, band, tunnel }
   for (const b of list) {
     const pts = b.pts;
     const ys = pts.map(([x, z]) => field.sample(x, z).y);
     const gMin = Math.min(...ys), gAvg = ys.reduce((a, y) => a + y, 0) / ys.length;
     let foot = gMin - 1.2;
     let top = gAvg + Math.max(3.5, b.height);
+    // each building's own random stream, from its outline: hiding or reshaping one doesn't
+    // change the look of the others
+    const rand = rng(Math.round(pts[0][0] * 10) * 73856093 ^ Math.round(pts[0][1] * 10) * 19349663 ^ pts.length * 83492791);
     const r = rand(), r2 = rand();
-    const glass = b.height >= pal.glassFrom && r < (b.height > 70 ? 0.75 : 0.45);
-    const wallCol = hex(glass ? pal.glass[Math.floor(r2 * pal.glass.length)] : pal.walls[Math.floor(r2 * pal.walls.length)]);
+    let glass = b.height >= pal.glassFrom && r < (b.height > 70 ? 0.75 : 0.45);
+    let wallCol = hex(glass ? pal.glass[Math.floor(r2 * pal.glass.length)] : pal.walls[Math.floor(r2 * pal.walls.length)]);
     const shade = 0.94 + rand() * 0.1;
     for (let k = 0; k < 3; k++) wallCol[k] *= shade;
     const lowRoof = def.id === 'monaco' && b.height < 24 && rand() < 0.7;
-    const roofCol = hex(lowRoof ? pal.roofs[Math.floor(rand() * 2)] : pal.roofs[2 + Math.floor(rand() * (pal.roofs.length - 2))]);
-    const seed = rand();
-    const bay = glass ? 1.6 : 2.7 + seed * 0.9;
+    let roofCol = hex(lowRoof ? pal.roofs[Math.floor(rand() * 2)] : pal.roofs[2 + Math.floor(rand() * (pal.roofs.length - 2))]);
+    let seed = rand();
+    let bay = glass ? 1.6 : 2.7 + seed * 0.9;
+    let kind = glass ? 1 : 0;
+    const it = b.lm;
+    // on a landmark rock (src/landmarks.js): from its top
+    let base = b.rock ? b.rock.top : gAvg;
+    if (b.rock) {
+      foot = base - 0.6;
+      top = base + Math.max(3.5, b.height);
+    }
+    if (it) {
+      // a landmark footprint: its own colours, height and roof, from its base: a fixed height, the
+      // road beside it (a building fronting the track on a slope), or the ground
+      glass = it.style === 'glass';
+      kind = it.style === 'frame' ? 2 : glass ? 1 : 0;
+      wallCol = hex(it.color ?? 0xeee4cf);
+      roofCol = hex(it.roof?.color ?? 0x8f8a82);
+      seed = nameSeed(it.name);
+      bay = it.bay ?? (glass ? 1.6 : 3.2);
+      if (typeof it.base === 'number') base = it.base;
+      else if (it.base === 'road') {
+        let best = null;
+        for (const [x, z] of pts) {
+          const q = P.query(x, z);
+          if (!best || Math.abs(q.lateral) < Math.abs(best.lateral)) best = q;
+        }
+        base = P.py[best.i];
+      }
+      foot = Math.min(foot, base - 1.2);
+      top = base + Math.max(3.5, b.height);
+    }
     // each outline piece: [x0, z0, x1, z1, foot] (a tunnel building's walls over the tunnel start on its roof)
     let pieces = [];
     let roofMax = -Infinity;
@@ -457,13 +626,16 @@ export function buildCityscape(P, field, stands, group, def) {
     const under = b.minHeight > 0 ? gAvg + b.minHeight : null;
     if (under !== null) foot = under;
     if (top < foot + 2.5) continue;
-    built.push({ pts, bb: bbox(pts), top, h: top - gAvg });
+    built.push({ pts, bb: bbox(pts), top, h: top - (b.rock ? base : gAvg) });
     const wallTop = top - foot;
     const cx = pts.reduce((s, p) => s + p[0], 0) / pts.length, cz = pts.reduce((s, p) => s + p[1], 0) / pts.length;
     const tk = `${Math.floor(cx / TILE)},${Math.floor(cz / TILE)}`;
     if (!tiles.has(tk)) tiles.set(tk, new Builder());
     const B = tiles.get(tk);
-    const fac = [glass ? 1 : 0, seed, wallTop];
+    // a landmark standing on the road's level above a slope: a plain plinth (no windows) down to the ground
+    const plinth = it && it.base !== undefined && base - foot > 2 ? base : null;
+    const fac = plinth === null ? [kind, seed, wallTop] : [kind, seed, top - plinth];
+    const plinthFac = [0, seed, 0], plinthCol = wallCol.map((c) => c * 0.86);
     // walls: one quad per outline piece, bays fitted to its length, continuing around the building
     let uAcc = 0;
     for (const [x0, z0, x1, z1, pf] of pieces) {
@@ -473,21 +645,57 @@ export function buildCityscape(P, field, stands, group, def) {
       const f0 = pf ?? foot;
       // outward normal of a CCW (x, z) outline: (dz, -dx)
       const n = [(z1 - z0) / len, 0, -(x1 - x0) / len];
-      const v0 = f0 - foot;
       const u0 = nb ? uAcc : uAcc + 0.5, u1 = nb ? uAcc + nb : uAcc + 0.5; // no bays on short walls
-      B.quad([
-        [[x0, f0, z0], [u0, v0]], [[x1, f0, z1], [u1, v0]], [[x1, top, z1], [u1, wallTop]], [[x0, top, z0], [u0, wallTop]],
-      ], n, wallCol, fac);
+      if (plinth !== null) {
+        B.quad([
+          [[x0, f0, z0], [u0, 0]], [[x1, f0, z1], [u1, 0]], [[x1, plinth, z1], [u1, plinth - f0]], [[x0, plinth, z0], [u0, plinth - f0]],
+        ], n, plinthCol, plinthFac);
+        B.quad([
+          [[x0, plinth, z0], [u0, 0]], [[x1, plinth, z1], [u1, 0]], [[x1, top, z1], [u1, top - plinth]], [[x0, top, z0], [u0, top - plinth]],
+        ], n, wallCol, fac);
+      } else {
+        const v0 = f0 - foot;
+        B.quad([
+          [[x0, f0, z0], [u0, v0]], [[x1, f0, z1], [u1, v0]], [[x1, top, z1], [u1, wallTop]], [[x0, top, z0], [u0, wallTop]],
+        ], n, wallCol, fac);
+      }
       uAcc += nb;
     }
-    // flat roof (and an underside for raised buildings)
-    const contour = pts.map(([x, z]) => new THREE.Vector2(x, z));
-    const tris = THREE.ShapeUtils.triangulateShape(contour, []);
-    for (const [y, n, cl] of [[top, [0, 1, 0], roofCol], ...(under !== null ? [[foot, [0, -1, 0], wallCol]] : [])]) {
-      const base = B.count;
-      for (const [x, z] of pts) B.v([x, y, z], n, [0, wallTop], cl, fac);
-      for (const [a, c, d] of tris) B.tri(base + a, base + c, base + d, n);
+    // a landmark's mansard: a steep slate slope (its dormers from the facade's windows) up to a
+    // flat top set in from the walls
+    let roofPts = pts, roofTop = top;
+    if (it?.roof?.shape === 'mansard') {
+      const rh = it.roof.h ?? 4;
+      const inner = insetOutline(pts, rh * 0.6);
+      if (inner) {
+        const rfac = [0, seed, rh];
+        let u = 0;
+        for (let k = 0; k < pts.length; k++) {
+          const a = pts[k], c = pts[(k + 1) % pts.length], ai = inner[k], ci = inner[(k + 1) % pts.length];
+          const len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+          if (len < 0.05) continue;
+          const nb = len < 2 ? 0 : Math.max(1, Math.round(len / bay));
+          const ox = (c[1] - a[1]) / len, oz = -(c[0] - a[0]) / len, ny = 0.38; // outward, tilted up (~68 degree slope)
+          const n = [ox * 0.925, ny, oz * 0.925];
+          B.quad([
+            [[a[0], top, a[1]], [u, 0]], [[c[0], top, c[1]], [u + nb, 0]], [[ci[0], top + rh, ci[1]], [u + nb, rh]], [[ai[0], top + rh, ai[1]], [u, rh]],
+          ], n, roofCol, rfac);
+          u += nb;
+        }
+        roofPts = inner;
+        roofTop = top + rh;
+      }
     }
+    // flat roof (and an underside for raised buildings)
+    const contour = roofPts.map(([x, z]) => new THREE.Vector2(x, z));
+    const tris = THREE.ShapeUtils.triangulateShape(contour, []);
+    const under0 = under !== null ? [[foot, [0, -1, 0], wallCol, pts, THREE.ShapeUtils.triangulateShape(pts.map(([x, z]) => new THREE.Vector2(x, z)), [])]] : [];
+    for (const [y, n, cl, ring, tr] of [[roofTop, [0, 1, 0], roofCol, roofPts, tris], ...under0]) {
+      const base = B.count;
+      for (const [x, z] of ring) B.v([x, y, z], n, [0, wallTop], cl, fac);
+      for (const [a, c, d] of tr) B.tri(base + a, base + c, base + d, n);
+    }
+    if (it) marks.push({ it, pts, foot, base, top, roofTop, band: b.band, tunnel: b.tunnel });
     // occupancy
     const bb = bbox(pts);
     for (let gx = Math.floor(bb[0] / OCC); gx <= Math.floor(bb[2] / OCC); gx++) {
@@ -508,6 +716,9 @@ export function buildCityscape(P, field, stands, group, def) {
   }
   if (import.meta.env?.DEV) console.info(`cityscape ${def.id}:`, stats, `${tiles.size} tiles, ${verts} vertices`);
   return {
+    material: mat, // the facade material (landmarks with windows share it, and so its draw calls)
+    landmarks: marks, // the landmark footprints as built (src/landmarks.js puts their parapets on them)
+    stats,
     built, // { pts (world x, z), top, h (above the ground) } of each building raised
     occupied: makeOccupied(occ),
     occCells: occ, // the same cells, to send to a worker (src/terrainJobs.js)
@@ -523,8 +734,49 @@ export function buildCityscape(P, field, stands, group, def) {
   };
 }
 
+/** A steady 0..1 seed from a name. */
+export function nameSeed(name = '') {
+  let h = 2166136261;
+  for (let k = 0; k < name.length; k++) h = Math.imul(h ^ name.charCodeAt(k), 16777619);
+  return ((h >>> 0) % 10007) / 10007;
+}
+
+/**
+ * A CCW (x, z) outline moved in by d (each corner along its bisector, less at a short edge so
+ * neighbouring corners don't cross), or null if the result folds over itself.
+ */
+export function insetOutline(pts, d) {
+  const n = pts.length, out = [];
+  for (let k = 0; k < n; k++) {
+    const p = pts[(k + n - 1) % n], a = pts[k], q = pts[(k + 1) % n];
+    const l0 = Math.hypot(a[0] - p[0], a[1] - p[1]) || 1, l1 = Math.hypot(q[0] - a[0], q[1] - a[1]) || 1;
+    // inward normals of the two edges (CCW: (-dz, dx))
+    const n0 = [-(a[1] - p[1]) / l0, (a[0] - p[0]) / l0], n1 = [-(q[1] - a[1]) / l1, (q[0] - a[0]) / l1];
+    let bx = n0[0] + n1[0], bz = n0[1] + n1[1];
+    const bl = Math.hypot(bx, bz);
+    if (bl < 1e-6) return null;
+    bx /= bl; bz /= bl;
+    const cos = Math.max(0.35, bx * n0[0] + bz * n0[1]);
+    const dist = Math.min(d / cos, 0.45 * Math.min(l0, l1) / Math.max(0.35, Math.sqrt(1 - cos * cos)), d * 2.5);
+    out.push([a[0] + bx * dist, a[1] + bz * dist]);
+  }
+  if (polyArea(out) <= 0) return null;
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 2; j < n; j++) {
+      if (i === 0 && j === n - 1) continue;
+      if (segsCross(out[i], out[(i + 1) % n], out[j], out[(j + 1) % n])) return null;
+    }
+  }
+  return out;
+}
+
+function segsCross(a, b, c, d) {
+  const o = (p, q, r) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return o(a, b, c) !== o(a, b, d) && o(c, d, a) !== o(c, d, b);
+}
+
 /** Distance from (x, z) to the segment a-b. */
-function segDist(x, z, a, b) {
+export function segDist(x, z, a, b) {
   const dx = b[0] - a[0], dz = b[1] - a[1], l2 = dx * dx + dz * dz || 1;
   const t = Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / l2));
   return Math.hypot(x - a[0] - dx * t, z - a[1] - dz * t);
@@ -594,8 +846,9 @@ export function buildTunnels(P, group, def) {
       outB.quad([[back(R, ROOF), [0, 0]], [back(L, ROOF), [1, 0]], [back(L, ROOF + 1.1), [1, 1]], [back(R, ROOF + 1.1), [0, 1]]], [-nn[0], 0, -nn[2]]);
       outB.quad([[pt(i, R, ROOF + 1.1), [0, 0]], [pt(i, L, ROOF + 1.1), [1, 0]], [back(L, ROOF + 1.1), [1, 1]], [back(R, ROOF + 1.1), [0, 1]]], [0, 1, 0]);
     }
-    // a hotel block over the first half (Monaco's tunnel runs under the Fairmont)
-    const h0 = Math.round(n * 0.04), h1 = Math.round(n * 0.58), HOTEL = 24;
+    // a hotel block over the first half (Monaco's tunnel runs under the Fairmont), unless the
+    // circuit's landmark file builds the real one (tunnelHotel: false)
+    const h0 = Math.round(n * 0.04), h1 = def.landmarks?.tunnelHotel === false ? h0 : Math.round(n * 0.58), HOTEL = 24;
     const top = (i) => P.py[i] + ROOF + HOTEL;
     const fac = [0, 0.37, HOTEL];
     const cream = hex(0xf0e8d6);
@@ -619,7 +872,7 @@ export function buildTunnels(P, group, def) {
       ], [0, 1, 0], roofCol, fac);
       along += P.ds;
     }
-    for (const [k, dir] of [[h0, -1], [h1, 1]]) {
+    for (const [k, dir] of h1 > h0 ? [[h0, -1], [h1, 1]] : []) {
       const i = P.wrap(i0 + k), nn = [P.tx[i] * dir, 0, P.tz[i] * dir];
       const L = outer(i, 1), R = outer(i, -1), w = (L - R) / 3;
       hotelB.quad([
@@ -892,7 +1145,7 @@ function wallRun(B, run, cx, cz, H, T) {
 }
 
 /** Box standing on y, centred on (x, z), length along (tx, tz). */
-function box(B, x, y, z, tx, tz, len, h, depth, u0 = 0) {
+export function box(B, x, y, z, tx, tz, len, h, depth, u0 = 0) {
   const nx = -tz, nz = tx; // across
   const c = (a, b, yy) => [x + tx * a + nx * b, yy, z + tz * a + nz * b];
   const L = len / 2, D = depth / 2;

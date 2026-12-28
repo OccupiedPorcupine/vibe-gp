@@ -5,6 +5,11 @@
 //   points: [[x, y], ...] closed loop of centreline control points in metres,
 //           map coordinates with +x = east and +y = north. points[0] is the
 //           start/finish line and the order of points is the racing direction.
+//   gridAt (optional): where the starting grid's start line is, in true lap metres from the
+//           start/finish line, where the circuit starts the race from a line of its own further
+//           up the straight (Silverstone, Mexico City, Las Vegas, Singapore). The grid slots,
+//           their painted boxes and the start gantry go from it; the start/finish line (s = 0)
+//           stays the timing line: laps, sectors and the flag. Without it the grid starts at s = 0.
 //   width:  asphalt width in metres (default 14)
 //   elevation (optional): [h, ...] centreline heights in metres, evenly spaced around
 //           the lap from the start line. The road is level across its width; world
@@ -73,6 +78,7 @@ export class TrackPath {
   constructor(def) {
     this.def = def;
     this.width = def.width ?? 14; // the default road width: where def.widths has none
+    this.gridAt = def.gridAt ?? 0; // the grid's start line (true lap metres), when it isn't the timing line
     this.runoff = def.runoff ?? DEFAULT_RUNOFF;
     this.sample();
     this.tunnels = (this.def.tunnels ?? []).map(([a, b]) => [this.trueAt(a), this.trueAt(b)]); // true lap metres
@@ -1088,7 +1094,7 @@ export class TrackPath {
     return { x, z, y, yaw: this.heading[i], grade: this.grade[i], i };
   }
 
-  /** Starting grid slot i (0 = pole), staggered left/right behind the line. */
+  /** Starting grid slot i (0 = pole), staggered left/right behind the grid's start line (gridAt). */
   gridPose(slot) {
     // 11 m behind the line for pole, then 8 m a slot: real metres along the centreline. The
     // samples aren't evenly spaced in the world (denser through corners), so lap metres (s)
@@ -1100,17 +1106,33 @@ export class TrackPath {
   }
 
   /**
-   * Where grid slot `slot` sits along the lap, signed: negative lap metres behind the start line
-   * (what a car's race progress starts at, and its trackS minus the lap length). Race.reset and
+   * Where grid slot `slot` sits along the lap, signed, from the start/finish (timing) line: what a
+   * car's race progress starts at. Behind the line it's negative (the car's trackS minus the lap
+   * length); where the grid's start line is up the straight from it (gridAt), the front of the grid
+   * is ahead of it, positive (the car's trackS), so lap 1 is the run from there to the line. Race.reset and
    * gridPose both use it, so the cars' progress and their places can't drift apart.
    */
   gridS(slot) {
-    return this.lapMetresBehind(11 + slot * 8) - this.length;
+    if (!this.gridAt) return this.lapMetresBehind(11 + slot * 8) - this.length;
+    const s = this.lapMetresBehind(11 + slot * 8, this.gridAt);
+    return s > this.length / 2 ? s - this.length : s;
   }
 
-  /** The lap metre (s) `dist` real metres behind the start line, walking the samples back from it. */
-  lapMetresBehind(dist) {
+  /**
+   * The lap metre (s) `dist` real metres behind lap metre `from` (default the start line), walking
+   * the samples back from it.
+   */
+  lapMetresBehind(dist, from = 0) {
     let i = 0, left = dist;
+    if (from) {
+      // from part-way along the segment from sample i to the next one: back to sample i first
+      const f0 = (((from % this.length) + this.length) % this.length) / this.ds;
+      i = Math.floor(f0) % this.N;
+      const fr = f0 - Math.floor(f0), j = this.wrap(i + 1);
+      const seg = Math.hypot(this.px[j] - this.px[i], this.pz[j] - this.pz[i]);
+      if (fr * seg >= left) return (i + (seg > 0 ? fr - left / seg : 0)) * this.ds;
+      left -= fr * seg;
+    }
     for (let n = 0; n < this.N; n++) {
       const p = this.wrap(i - 1);
       const seg = Math.hypot(this.px[i] - this.px[p], this.pz[i] - this.pz[p]);
@@ -1121,7 +1143,7 @@ export class TrackPath {
       left -= seg;
       i = p;
     }
-    return ((-dist % this.length) + this.length) % this.length;
+    return (((from - dist) % this.length) + this.length) % this.length;
   }
 
   bounds() {
@@ -1168,13 +1190,18 @@ export class PitPath {
     // would stall the lane's lap distance and put it on that section's side.
     const qa = main.query(...pts[0]), qb = main.query(...pts[pts.length - 1]);
     const span = ((((qb.s - qa.s) % main.length) + main.length) % main.length) / main.ds;
-    // the lane is laid out against one track width: the widest along the stretch it runs beside
-    let hw = 0;
-    for (let k = 0; k <= span; k++) hw = Math.max(hw, main.hwI[main.wrap(Math.round(qa.s / main.ds) + k)]);
     const mid = main.wrap(Math.round(qa.s / main.ds + span / 2));
     const near = (x, z) => main.query(x, z, mid, Math.ceil(span / 2) + 6);
-    const need = hw + PIT.wallGap + PIT.hw;
     let q0 = pts.map(([x, z]) => near(x, z));
+    // the lane is laid out against one track width: the widest along the stretch it runs beside,
+    // leaving out its merges, where it is on the track (a lane that joins as the road opens out
+    // into a corner, as at COTA's Turn 1, would otherwise be laid out against the corner's width);
+    // the whole stretch if it is never clear of the track
+    let hw = 0, hwAll = 0;
+    for (let k = 0; k <= span; k++) hwAll = Math.max(hwAll, main.hwI[main.wrap(Math.round(qa.s / main.ds) + k)]);
+    for (const q of q0) if (Math.abs(q.lateral) >= main.hwI[q.i] + PIT.hw) hw = Math.max(hw, main.hwI[q.i]);
+    if (!hw) hw = hwAll;
+    const need = hw + PIT.wallGap + PIT.hw;
     // hug: rebuild the lane beside the track, its offset at each lap distance taken from
     // the data but capped (a soft minimum) at just past a pit wall's width, then smoothed.
     // It leaves and rejoins where the data does. Once clear of the track it is offset from
@@ -1673,7 +1700,7 @@ function segmentHit(px, pz, ex, ez, ax, az, bx, bz) {
   return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? t : null;
 }
 
-function cellKey(x, z) {
+export function cellKey(x, z) {
   return (x + 32768) * 65536 + (z + 32768);
 }
 

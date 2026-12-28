@@ -92,6 +92,8 @@ for (const id of ids) {
   race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1, 'normal'), seed: 99 });
   race.player.driver.race = race;
   const crossings = new Map(race.entries.map((e) => [e, []])); // frame-based line crossings: race time
+  // from a grid ahead of the line (TrackPath.gridAt), lap 1 is a part lap: its S1 and lap time aren't timed
+  const ahead = new Set(race.entries.filter((e) => e.progress >= 0));
   const pitted = new Set();
   let hold = 3.6;
   while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length && race.time < 25 * 60) {
@@ -109,8 +111,14 @@ for (const id of ids) {
   const L = P.length;
   const sums = [], lapErr = [], bad = [];
   let laps = 0, pitLaps = 0, minBest = [Infinity, Infinity, Infinity];
+  const partBad = [];
   for (const e of race.entries) {
-    const list = snaps.get(e.sec) ?? [];
+    let list = snaps.get(e.sec) ?? [];
+    if (ahead.has(e) && list[0]?.lap === 1) {
+      const part = list[0];
+      if (part.sectors[0] !== null || part.lapTime !== null) partBad.push(e.team.name);
+      list = list.slice(1);
+    }
     const cross0 = crossings.get(e);
     for (const sn of list) {
       laps++;
@@ -134,8 +142,9 @@ for (const id of ids) {
   ok(bad.length === 0, 'no lap has a missing or non-positive sector', bad.slice(0, 3).join(', '));
   ok(Math.max(0, ...sums) < 1e-6, 'sectors add up to the lap time', `worst ${Math.max(0, ...sums).toExponential(1)} s`);
   ok(Math.max(0, ...lapErr) <= 2 * dt + 1e-9, 'lap times agree with the line crossings within a frame', `worst ${(Math.max(0, ...lapErr) * 1000).toFixed(1)} ms`);
-  const first = race.entries.map((e) => snaps.get(e.sec)?.[0]?.lap).filter((v) => v !== undefined);
-  ok(first.every((v) => v === 1), 'the out-lap is not timed: the first timed lap is lap 1');
+  const first = race.entries.map((e) => [e, snaps.get(e.sec)?.find((sn) => sn.lapTime !== null)?.lap]).filter(([, v]) => v !== undefined);
+  ok(first.every(([e, v]) => v === (ahead.has(e) ? 2 : 1)), 'the out-lap is not timed: the first timed lap is lap 1 (lap 2 after a part lap from a grid ahead of the line)');
+  if (ahead.size) ok(partBad.length === 0, `the part lap from the grid (${ahead.size} cars ahead of the line) has no S1 or lap time`, partBad.slice(0, 3).join(', '));
   ok(minBest.every((v, k) => Math.abs(v - race.board.best[k]) < 1e-9 || race.board.best[k] < v), 'the board holds the best sector of the field', `${race.board.best.map((v) => v.toFixed(2))}`);
   console.log(`  (${pitted.size} cars used the pit lane; their laps are in the checks above)`);
   const mid = race.entries.map((e) => e.sec.cur.concat(e.sec.last)).flat().filter((v) => v !== null);

@@ -148,7 +148,7 @@ function chooseSites(P) {
     for (let i = 0; i < N; i++) k += P.curvature[i];
     mainSide = k > 0 ? -1 : 1; // outside of a mostly-left (or right) loop
   }
-  const iMain = P.wrap(-Math.round(50 / ds));
+  const iMain = P.gridAt ? P.wrap(Math.round((P.gridAt - 50) / ds)) : P.wrap(-Math.round(50 / ds)); // (the grid's start line: P.gridAt)
   tryAdd(iMain, mainSide, [150, 120, 90, 60], 16, true) || tryAdd(iMain, -mainSide, [120, 90, 60], 16, true);
 
   // corners, tightest first, spaced out around the lap

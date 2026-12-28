@@ -14,7 +14,25 @@ export default {
   name: "Sepang International Circuit",
   country: "Malaysia",
   realLength: 5543, // metres, official lap length
-  width: 14,
+  width: 13.5,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // the 2025-07 capture and Wayback release 1034 for the back straight) by
+  // scripts/research/aerial-width.mjs: the median over each stretch, rounded to 0.5 m (+-1 m);
+  // see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 12, width: 16 }, // main straight: 15.6-16.6 m (lines 15.6-16.2 m; OSM polygon 15-16 m)
+    { at: 420, width: 16 },
+    { at: 454, width: 13.5 }, // beside the pit exit lane, a painted line between: 13.3-14.0 m (2023: 13.4 m)
+    { at: 533, width: 13.5 },
+    { at: 571, width: 17.5 }, // Turn 1: 16-18 m (2023: 17.4-17.7 m; OSM polygon 16.3-17.3 m)
+    { at: 654, width: 17.5 },
+    { at: 700, width: 16.5 }, // between Turn 1 and Turn 2: 16.3-16.4 m
+    { at: 730, width: 18 }, // Turn 2: 17-19 m (OSM polygon 16.3-18.3 m)
+    { at: 829, width: 18 },
+    { at: 863, width: 16 }, // Turn 3 to Turn 15 and the back straight: 15.3-16.5 m (back straight, 2023: 16.1-16.6 m; OSM polygon 14-16 m)
+    { at: 5510, width: 16 },
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 2.7607596, lon: 101.7383466, projLat: 2.7608 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)

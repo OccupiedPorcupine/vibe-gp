@@ -188,6 +188,8 @@ export const TYRE = {
   coldWidth: 25, // with tempLossMax gives 1% loss at 100 °C
   hotWidth: 50, // ... and 1% loss at 115 °C
   tempLossMax: 0.25, // grip lost when far outside the window
+  brakeSoak: [3.5, 0.5], // W per °C the brake disc is over the tread: front, rear axle (#250)
+  rearHeat: 0.92, // the rears' share of the slip and rolling heat
   heatCapacity: 9000, // J/°C of the working tread layer
   slipHeat: 0.3, // fraction of sliding power that heats the tread (the rest goes into the track)
   flexHeat: 0.024, // carcass hysteresis: W per (N·m/s) of load × speed

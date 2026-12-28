@@ -5,6 +5,7 @@
 //   factor of the old braking model, seg per 20 m of the old uneven sampling's lap metres): converted
 //   (brake x 0.7, seg resampled through TrackPath.legacyAt). Used once, for #143 (b).
 //   CONVERT_ONLY=1 LEGACY=1 node scripts/ai-learn.mjs ...    only the conversion, no learning
+//   CAP=1 SEEDED=1 node scripts/ai-learn.mjs ...   as SEEDED, but no segment climbs past the profile it started from (or 1.02)
 //   SEEDED=1 node scripts/ai-learn.mjs <trackId> ...   start from the profile already in
 //   aipace.js (a little eased) instead of from 0.94 everywhere: the segments trim only where
 //   the current physics gives trouble, and climb from where they were. A cold start stops
@@ -129,7 +130,9 @@ function learn(def, brakeCap = Infinity) {
   // 2. corner speed per segment: from a clean start, each segment climbs until it causes
   // trouble; it then drops back and never again goes past just under where that happened
   const scale = seeded ? Float64Array.from(seeded.seg, (x) => x * 0.97) : new Float64Array(K).fill(0.94);
-  const ceiling = new Float64Array(K).fill(1.8);
+  // CAP=1 (with SEEDED): no segment climbs past the profile it replaces, or 1.02 if that was lower: on a new racing line (#232) the
+  // lone lap found whole corners 20-30% faster than before, which a race on worn tyres in traffic cannot hold (off-track time doubled at Hard)
+  const ceiling = seeded && process.env.CAP ? Float64Array.from(seeded.seg, (x) => Math.max(+(process.env.CAP_MIN ?? 1.02), x)) : new Float64Array(K).fill(1.8);
   const cut = (k, f) => {
     k = (k + K) % K;
     ceiling[k] = Math.min(ceiling[k], scale[k] * 0.985);

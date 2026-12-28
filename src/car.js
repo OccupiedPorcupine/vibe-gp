@@ -775,12 +775,50 @@ export class Car {
     );
     this.debris.add(p.obj);
     this.pieces.push(p);
-    while (this.pieces.length > MAX_DEBRIS) this.debris.remove(this.pieces.shift().obj);
+    this.trimPieces();
+  }
+
+  /** The oldest pieces go once there are more than MAX_DEBRIS. */
+  trimPieces() {
+    while (this.pieces.length > MAX_DEBRIS) {
+      const p = this.pieces.shift();
+      this.debris.remove(p.obj);
+      p.dispose?.();
+    }
+  }
+
+  /**
+   * Throw `obj` (a mesh in world space, not this car's: a braking board it broke, src/boards.js)
+   * as a piece of debris it shed: v, spin (Vector3s, m/s and rad/s), state (this car's physics),
+   * yaw (the heading its box is measured along). harmless: cars hitting it knock it away but
+   * take no damage. tilt (a Quaternion): how it is turned from the way it lies once at rest
+   * (a piece comes to rest as it was posed when measured: an upright board would stand up again).
+   */
+  throwPiece(obj, v, spin, state, { yaw = state.yaw, harmless = false, tilt = null } = {}) {
+    if (tilt) {
+      // pose it as it will lie (turned back about its middle), measure it so, then turn it up again
+      obj.updateMatrixWorld(true);
+      _box.setFromObject(obj).getCenter(_centre);
+      _tiltInv.copy(tilt).invert();
+      obj.position.sub(_centre).applyQuaternion(_tiltInv).add(_centre);
+      obj.quaternion.premultiply(_tiltInv);
+    }
+    const p = makePiece(obj, v, spin, state, yaw);
+    if (tilt) p.obj.quaternion.copy(tilt);
+    p.harmless = harmless;
+    p.dispose = () => obj.geometry.dispose(); // its own geometry (a car part's copy shares the car's)
+    this.debris.add(p.obj);
+    this.pieces.push(p);
+    this.trimPieces();
+    return p;
   }
 
   /** Clear the track of debris (reset, new track) and drop the pit crew's old wing. */
   clearDebris() {
-    for (const p of this.pieces) this.debris.remove(p.obj);
+    for (const p of this.pieces) {
+      this.debris.remove(p.obj);
+      p.dispose?.();
+    }
     this.pieces.length = 0;
     for (const p of this.smoke ?? []) {
       p.age = Infinity;
@@ -1274,7 +1312,7 @@ function mergeGeometries(geos) {
 }
 
 const _box = new THREE.Box3(), _size = new THREE.Vector3(), _centre = new THREE.Vector3();
-const _yaw = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
+const _yaw = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _tiltInv = new THREE.Quaternion();
 
 /**
  * A piece of debris for car.pieces (moved and hit in debris.js): `part` (a world-space copy,
@@ -1282,10 +1320,10 @@ const _yaw = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0);
  * middle and its collision box is centred on it. v, spin: Vector3s (m/s, rad/s); owner: the
  * physics of the car it came off. Its size is measured in the car's frame, as it sat on the
  * car (that's how it lies once it comes to rest): hx along the car, hy across, hz up; yaw0 is
- * the car's heading, which the box turns with as well as the holder's own.
+ * the car's heading, which the box turns with as well as the holder's own (yaw: another
+ * heading instead, for a piece that wasn't on the car).
  */
-function makePiece(part, v, spin, owner) {
-  const yaw = owner.yaw ?? 0;
+function makePiece(part, v, spin, owner, yaw = owner.yaw ?? 0) {
   // measure it turned back to the car's heading 0, about its own origin
   part.quaternion.premultiply(_yaw.setFromAxisAngle(_up, -yaw));
   part.updateMatrixWorld(true);

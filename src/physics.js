@@ -1302,7 +1302,9 @@ export class CarPhysics {
   updateTyreState(dt) {
     const v = Math.abs(this.speed);
     for (const w of this.wheels) {
-      const heat = TYRE.slipHeat * (w.slipPower || 0) + TYRE.flexHeat * w.load * (w.rollSpeed || 0);
+      // the brake disc soaks heat into the wheel rim and the tread (#250): more at the front, which brakes more
+      const axle = w.front ? 0 : 1, soak = Math.max(0, this.brakeTemp[axle] - w.temp) * TYRE.brakeSoak[axle];
+      const heat = (TYRE.slipHeat * (w.slipPower || 0) + TYRE.flexHeat * w.load * (w.rollSpeed || 0)) * (w.front ? 1 : TYRE.rearHeat) + soak;
       let cool = (TYRE.coolBase + TYRE.coolSpeed * v) * (w.temp - TYRE.tAmbient);
       if (w.surface === SURFACES.grass || w.surface === SURFACES.gravel) cool += TYRE.coolGrass * (w.temp - TYRE.tAmbient);
       w.temp += ((heat - cool) / (TYRE.heatCapacity * (1 - TYRE.wornHeat * w.wear))) * dt;

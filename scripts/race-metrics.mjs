@@ -28,6 +28,11 @@
 //
 // STUCK BEHIND: car-seconds within 1 s behind another car at under 97% of the speed it has in free air.
 //
+// CLOSE PAIRS: pair-seconds of two racing cars within 1 s of each other on the road (or alongside), outside yellow and
+// safety-car zones: the exposure that car-to-car contacts scale with, so touches per close pair-second compare grids of
+// different sizes (#152: 22 cars against 11). `closeStart` is the part of it in the first START_S s,
+// and `start` the car-to-car touches (and hard ones) by then.
+//
 // STOPPED: a car on the track (not in the pit lane, on the grid, queued behind a stopped car or under the safety car) below 5 km/h for over 1 s,
 // touching a wall or not: "pinned" in ai-check only counts a car touching a wall below 2 m/s.
 
@@ -62,6 +67,9 @@ export class RaceMetrics {
 
     this.defends = { moves: 0, braking: 0, steered: 0, steeredBraking: 0 };
     this.stuckBehind = 0;
+    this.closePairs = 0;
+    this.closeStart = 0;
+    this.start = { touches: 0, hard: 0 };
     this.stopped = { runs: 0, time: 0, touching: 0 };
     this.vMax = Math.max(...Array.from({ length: 200 }, (_, k) => race.line.vAt((k / 200) * this.L)));
   }
@@ -103,6 +111,7 @@ export class RaceMetrics {
   look(dt) {
     const { race, P, CONTACTS } = this, E = race.entries, flags = race.flags, time = race.time;
     for (const e of E) if (!this.out(e)) this.stateTime[e.state ?? 'normal'] += dt;
+    if (race.sinceGreen < START_S) this.start = { touches: CONTACTS.touches, hard: CONTACTS.hard }; // contacts in the grid scrum
     // touches (CONTACTS counts them per entry)
     for (const e of E) {
       const c = CONTACTS.involving.get(e) ?? 0;
@@ -152,6 +161,7 @@ export class RaceMetrics {
       // closing from behind (defend and stuck-behind bookkeeping)
       const gap = Math.abs(d) - 4; // car length
       const vB = Math.max(pBehind.speed, 1);
+      if (gap / vB < 1) { this.closePairs += dt; if (race.sinceGreen < START_S) this.closeStart += dt; }
       if (gap > 0 && gap / vB < 1) {
         const free = behind.driver ? race.line.vAt(pBehind.trackS) * behind.driver.pace : Infinity;
         if (pBehind.speed < 0.97 * free) this.stuckBehind += dt;
@@ -271,6 +281,9 @@ export class RaceMetrics {
       defends: { ...this.defends },
       stuckBehind: this.stuckBehind,
       stuckBehindPerCarLap: this.stuckBehind / (this.n * laps),
+      closePairs: this.closePairs,
+      closeStart: this.closeStart,
+      start: { ...this.start },
       stopped: { ...this.stopped },
       stateTime: { ...this.stateTime },
     };
