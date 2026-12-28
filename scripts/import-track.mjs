@@ -456,7 +456,9 @@ out body;`;
   }
   if (merged.length) console.log(`  tunnels: ${merged.map(([a, b]) => `${a.toFixed(0)}-${b.toFixed(0)} m`).join(', ')}`);
 
-  const widths = c.widths?.at ? await measuredWidths(c, points, (la, lo) => proj(la, lo).map((v, k) => v - origin[k])) : widthRuns(c, loop, adj, pos, lap, lapL);
+  const toLocal = (la, lo) => proj(la, lo).map((v, k) => v - origin[k]);
+  let widths = c.widths?.at ? await measuredWidths(c, points, toLocal) : widthRuns(c, loop, adj, pos, lap, lapL);
+  if (widths && c.widths?.gpFrom) widths = await gpWidths(c, widths, points, toLocal);
 
   const gridAt = c.grid ? await gridLine(c, points, (la, lo) => proj(la, lo).map((v, k) => v - origin[k])) : null;
 
@@ -497,6 +499,38 @@ async function measuredWidths(c, points, toLocal) {
     if (bd > 25) throw new Error(`${c.name}: width knot [${la}, ${lo}] is ${bd.toFixed(0)} m off the lap`);
     return { at: [P.legacyS[bi]], w, note };
   }).sort((a, b) => a.at[0] - b.at[0]);
+}
+
+/**
+ * Where OSM has no `width` tag (the runs widthRuns left at the default) but the lap runs on a
+ * circuit measured elsewhere (c.widths.gpFrom: the id of that circuit, whose widths.at knots are
+ * [lat, lon, width, note]): those runs take the measured knots that sit on the lap (within
+ * c.widths.gpMaxOff m of it, so the stretches the lap doesn't use, like the Mercedes-Arena, drop
+ * out), and keep the default width where no knot falls inside the run (the pit entry to the lane
+ * exit). Tagged runs are untouched.
+ */
+async function gpWidths(c, knots, points, toLocal) {
+  globalThis.Path2D ??= class {};
+  const { TrackPath } = await import('../src/trackPath.js');
+  const P = new TrackPath({ points });
+  const maxOff = c.widths.gpMaxOff ?? 12;
+  const snapped = [];
+  for (const [la, lo, w, note] of CIRCUITS[c.widths.gpFrom].widths.at) {
+    const [x, y] = toLocal(la, lo);
+    let bi = 0, bd = Infinity;
+    for (let i = 0; i < P.N; i++) {
+      const d = Math.hypot(P.px[i] - x, P.pz[i] + y);
+      if (d < bd) { bd = d; bi = i; }
+    }
+    if (bd <= maxOff) snapped.push({ at: [P.legacyS[bi]], w, note: note || `${w} m` });
+  }
+  const out = [];
+  for (const k of knots) {
+    const inside = k.src.startsWith('OSM') ? [] : snapped.filter((m) => m.at[0] >= k.from && m.at[0] <= k.to);
+    if (inside.length) out.push(...inside);
+    else out.push(k);
+  }
+  return out.sort((a, b) => a.at[0] - b.at[0]);
 }
 
 /**

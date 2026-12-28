@@ -1308,12 +1308,18 @@ export const CIRCUITS = {
     // Nordschleife at T13 (the Sabine-Schmitz-Kurve) and back onto the start straight from Hohenrain.
     center: [50.355, 6.965], radius: 6000,
     start: [50.3340012, 6.9452991], // the GP-Strecke's start-finish line, OSM node 3099078401 (as the GP track)
-    // the Nordschleife is 7-12 m wide and the GP section 14 m. `width` is the default (and the
-    // minimum a stretch can be), `widths` the real width of each stretch of the lap: the OSM
-    // `width` tag of the way it runs along, and 14 m for the GP-Strecke's ways, which have none
-    // (the GP circuit's published width). minGap as the GP-Strecke's (its default, 14 + 7.5 m),
-    // so the Goodyear-Kehre's legs stay as far apart as there
-    width: 12, minGap: 21.5, widths: { untagged: 14, source: 'the GP-Strecke (no OSM width tags): 14 m, the GP circuit' },
+    // the Nordschleife is 7-12 m wide. `width` is the default (and the minimum a stretch can be),
+    // `widths` the real width of each stretch of the lap: the OSM `width` tag of the way it runs
+    // along. The GP-Strecke's ways have none (and no published width exists): the first stretch
+    // (0-4129 m) takes the measured widths of the GP circuit (`nurburgring`'s knots, those on this
+    // lap: not the Mercedes-Arena's), and the stretch from the pit entry to the lane's exit keeps
+    // the old 14 m (the lane is laid out against it). minGap as the GP-Strecke's (its default,
+    // 14 + 7.5 m), so the Goodyear-Kehre's legs stay as far apart as there
+    width: 12, minGap: 21.5,
+    widths: {
+      untagged: 14, gpFrom: 'nurburgring', gpMaxOff: 12,
+      source: "the GP-Strecke (no OSM width tags): the GP circuit's widths measured off aerial imagery (nurburgring), 14 m from the pit entry to the lane's exit",
+    },
     // OSM's pit lane is the GP layout's: it leaves the GP's back straight before its last corners.
     // The 24h lap turns off for the Nordschleife just before that point and comes back onto the
     // start straight from Hohenrain (the chicane was built in 1967 to slow cars for the pit
