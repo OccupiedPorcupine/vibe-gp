@@ -16,7 +16,32 @@ export default {
   // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
   // each stretch has the width of the OSM way the lap runs along, from OSM's `width` tag
   widths: [
-    { at: 20, width: 14 }, { at: 4109, width: 14 }, // 0-4129 m: the GP-Strecke (no OSM width tags): 14 m, the GP circuit
+    { at: 10, width: 14 }, // the start straight and the pit lane's exit (255 m), kept at the old 14 m (the lane is laid out against it; 14-16.5 m measured)
+    { at: 300, width: 14 }, // 14 m
+    { at: 340, width: 15 }, // the run to the RAVENOL-S: 14-17.7 m measured
+    { at: 580, width: 14 }, // 14 m
+    { at: 608, width: 13 }, // 12.9 m measured
+    { at: 650, width: 10 }, // the Mercedes-Arena infield: 9-11 m between the edge lines, the FIA reference width of 10 m as the floor
+    { at: 1108, width: 10 }, // 10 m
+    { at: 1138, width: 14 }, // 14.1 m measured
+    { at: 1208, width: 13.5 }, // the Dunlop-Kehre approach: 12.3-15.3 m measured (the edge detection finds few rows under the trees)
+    { at: 1560, width: 13.5 }, // 13.5 m
+    { at: 1600, width: 12 }, // Goodyear-Kehre: 12 m
+    { at: 1670, width: 12 }, // 12 m
+    { at: 1710, width: 10.5 }, // the Michael-Schumacher-S approach: 9.6-11.6 m measured
+    { at: 1810, width: 10.5 }, // 10.5 m
+    { at: 1850, width: 14.5 }, // 14.8-14.9 m measured
+    { at: 1922, width: 14.5 }, // 14.5 m
+    { at: 1958, width: 10 }, // Michael-Schumacher-S: 9.6-10.3 m measured, 10 m, the floor
+    { at: 2178, width: 10 }, // 10 m
+    { at: 2218, width: 11.5 }, // 11.3-11.6 m measured
+    { at: 2278, width: 11.5 }, // 11.5 m
+    { at: 2318, width: 12.5 }, // Xiaomi Kurve approach: 11.9-12.7 m measured
+    { at: 2588, width: 12.5 }, // 12.5 m
+    { at: 2618, width: 14.5 }, // Xiaomi Kurve: 14.4-14.7 m measured
+    { at: 2678, width: 14.5 }, // 14.5 m
+    { at: 2718, width: 12 }, // BILSTEIN-Kurve to the Veedol-Schikane: 11.4-12.5 m measured, 12 m
+    { at: 3762, width: 12 }, // 12 m
     { at: 4149, width: 9 }, { at: 4305, width: 9 }, // 4129-4325 m: OSM way 41395670, 41395673, 1009142894
     { at: 4345, width: 7.8 }, { at: 4772, width: 7.8 }, // 4325-4792 m: OSM way 1009142895
     { at: 4812, width: 7.7 }, { at: 5365, width: 7.7 }, // 4792-5385 m: OSM way 799394496
@@ -53,7 +78,7 @@ export default {
     { at: 23998, width: 8 }, { at: 24000, width: 8 }, // 23978-24020 m: OSM way 1571450724
     { at: 24040, width: 7.5 }, { at: 24290, width: 7.5 }, // 24020-24310 m: OSM way 799394494
     { at: 24330, width: 7 }, { at: 24677, width: 7 }, // 24310-24697 m: OSM way 799394495
-    { at: 24741, width: 14 }, { at: 25292, width: 14 }, // 24721-25312 m: the GP-Strecke (no OSM width tags): 14 m, the GP circuit
+    { at: 24741, width: 14 }, { at: 25292, width: 14 }, // 24721-25312 m: the GP-Strecke (no OSM width tags): the GP circuit's widths measured off aerial imagery (nurburgring), 14 m from the pit entry to the lane's exit
   ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 50.3340025, lon: 6.945301, projLat: 50.355 },
