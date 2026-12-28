@@ -140,6 +140,18 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   if (process.env.HARDLOG) { globalThis.__hard = CONTACTS.hard; globalThis.__rearHard = CONTACTS.rearHard; for (const x of race.entries) x._inv = CONTACTS.involving.get(x) ?? 0; }
   for (const e of race.entries) {
     const s = stats.get(e);
+    if (process.env.SPINLOG) { // each spin (the car >57 deg off the road at speed): the 10 s before it, every 0.25 s (#269)
+      const ph = e.physics, T = ph.track, sp = (e.__sp ??= { h: [], last: -99 });
+      const hd = T.heading[T.wrap(ph.trackIndex < 0 ? 0 : ph.trackIndex)], dy = Math.atan2(Math.sin(ph.yaw - hd), Math.cos(ph.yaw - hd));
+      if (frames % 30 === 0 && !ph.onPitLane) {
+        const d = e.driver, ln = d.line, s0 = ph.trackS;
+        let gap = 99, along = 0;
+        for (const o of race.entries) { if (o === e || o.physics.onPitLane) continue; const dd = ((o.physics.trackS - s0 + P.length * 1.5) % P.length) - P.length / 2; if (Math.abs(dd) < 12) { const g = Math.abs(o.physics.lateral - ph.lateral); if (g < gap) { gap = g; along = dd; } } }
+        sp.h.push({ t: +race.time.toFixed(1), s: Math.round(s0), v: +ph.speed.toFixed(1), plan: +(ln.vAt(s0)).toFixed(1), clear: ln.vAtClear ? +ln.vAtClear(s0).toFixed(1) : null, want: +(d.vWant ?? 0).toFixed(1), thr: +(ph.throttle ?? 0).toFixed(2), brk: +(ph.brake ?? 0).toFixed(2), rs: +Math.max(ph.wheels[2].slide, ph.wheels[3].slide).toFixed(1), fs: +Math.max(ph.wheels[0].slide, ph.wheels[1].slide).toFixed(1), lat: +ph.lateral.toFixed(1), line: +ln.latAt(s0).toFixed(1), hw: +T.hwNear(ph.trackIndex).toFixed(1), yaw: +dy.toFixed(2), crowd: +(d.crowdW ?? 0).toFixed(2), gap: +gap.toFixed(1), along: +along.toFixed(1), off: +(d.offset ?? 0).toFixed(1), surf: ph.surface, mist: d.mistake?.kind ?? '-', tmp: Math.round(Math.min(...ph.wheels.map((w) => w.temp))), lap: Math.floor(e.progress / P.length) + 1 });
+        if (sp.h.length > 40) sp.h.shift();
+      }
+      if (Math.abs(dy) > 1.0 && ph.speed > 8 && race.time - sp.last > 20 && race.time > 12) { sp.last = race.time; console.log('SPIN ' + JSON.stringify({ car: e.racer.code, s: Math.round(ph.trackS), lap: Math.floor(e.progress / P.length) + 1, t: +race.time.toFixed(1), h: sp.h.slice() })); }
+    }
     if (process.env.STOPLOG) { // cars stopped dead on the track: where, how, for how long (a trace for #258-style questions)
       const ph = e.physics, st = (e.__stop ??= { t: 0, ev: null });
       const slow = Math.abs(ph.speed) < 1.4 && !ph.onPitLane && !e.finished;
