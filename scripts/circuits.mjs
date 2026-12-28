@@ -944,6 +944,36 @@ export const CIRCUITS = {
     scenery: { trees: 0.3, conifer: 0.1 },
     // F1: 43 m, highest between the line and T1, lowest at T5 (Descida do Lago)
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 60, tol: 3, range: 43 },
+    // The track's own published width is 12 to 15 m (Prefeitura de Sao Paulo, Autodromo de Interlagos, 'Pista Oficial':
+    // https://prefeitura.sp.gov.br/web/autodromodeinterlagos/pistaoficial), above FIA's licence reference width of 10 m
+    // (the list of 2025-05-06): so 12 m is the floor. `width` is the default and the narrowest stretch; minGap keeps the old
+    // 14 m default's value (14 + 7.5 m), so the lap's geometry does not change.
+    width: 12, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, rounded to 0.5 m (+-1 m), no stretch
+        below 12 m, the minimum of the circuit's published 12-15 m (Prefeitura de Sao Paulo): the detection reads 6-10 m on
+        long stretches (the Reta Oposta, Ferradura, the run to Juncao), where trees and building shadows cover the edge lines,
+        so 12 m is the published floor there, not a measurement; see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [-23.703307, -46.700104, 14, "the pit straight and the start, kept at the old 14 m (the lane is laid out against it; 11-12.7 m measured beside it)"],
+        [-23.702963, -46.694936, 14, "the pit lane's exit is at 1054 m (it runs past the Senna S and the Curva do Sol): the road keeps 14 m as far as the lane runs beside it"],
+        [-23.702439, -46.694796, 12, "12 m: the published minimum (see the note above); 7-12 m measured from Reta Oposta to Descida do Lago, in tree and building shadow"],
+        [-23.699743, -46.694087, 12, "12 m"],
+        [-23.699464, -46.694553, 12.5, "Descida do Lago exit: 11.4-13.2 m measured"],
+        [-23.699785, -46.696355, 12.5, "12.5 m"],
+        [-23.700070, -46.696595, 12, "Ferradura and Curva do Laranjinha: 6-10 m measured (shadow), 12 m, the published minimum"],
+        [-23.701794, -46.699842, 12, "12 m"],
+        [-23.701441, -46.699915, 13.5, "the Esse and Pinheirinho: 12.6-15.4 m measured"],
+        [-23.699323, -46.699484, 13.5, "13.5 m"],
+        [-23.698890, -46.699612, 14.5, "Bico de Pato: 14.5-16 m measured"],
+        [-23.698553, -46.699179, 15, "15 m, the published maximum"],
+        [-23.698815, -46.698910, 12, "the run to Mergulho and Juncao: 10-12.5 m measured, 12 m"],
+        [-23.697893, -46.699686, 12, "Juncao to Subida dos Boxes: 7.5-11.5 m measured, the stretch under the trees at Cafe unreadable: 12 m"],
+        [-23.698452, -46.699990, 14, "the pit entry (3924 m) to the lane exit: the old 14 m"],
+      ],
+    },
   },
   lasvegas: {
     name: 'Las Vegas Strip Circuit', country: 'United States', realLength: 6201, dir: 'ccw',
