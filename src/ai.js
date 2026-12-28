@@ -56,6 +56,7 @@ const NARROW_REF = 14; // m: racing cars take corners on a road narrower than th
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_CLOSE = 3; // no-resets mode: m a forward move must close on the road to count as going, when it can only crawl (gravel)
 const REC_CRAWL_T = 12; // s a forward move that keeps closing on the road may last (4 s otherwise)
+const REC_SWING = 0.8; // rad a forward move off the road must swing the nose towards the road's way to count as going
 const REC_BACK = 3; // m a recovering car backs off (from a wall, a car) before it drives away
 const STAMP = 20, STAMP_OFFSET = 400; // timing loops every 20 m, from 400 m behind the line
 /**
@@ -1520,8 +1521,10 @@ export class AIDriver {
       }
       else if (this.lastFailed && this.tries % 2 === 0) this.turnDir = -this.turnDir;
       // back away first only when it's against something or has to turn round
-      const reverse = back || car.wallHit > 0 || this.lastFailed;
-      this.rec = { phase: reverse ? 'reverse' : 'forward', t: 0, x: car.position.x, z: car.position.z, px: car.position.x, pz: car.position.z, blocked: 0, gap0: this.roadGap(), mark: 0, markT: 0, closing: false };
+      // (off the road in the gravel, turning round forwards takes a few seconds' creep: backing off first
+      // would undo it, so only a wall or a failed move sends it back)
+      const reverse = (back && this.roadGap() === 0) || car.wallHit > 0 || this.lastFailed;
+      this.rec = { phase: reverse ? 'reverse' : 'forward', t: 0, x: car.position.x, z: car.position.z, px: car.position.x, pz: car.position.z, blocked: 0, gap0: this.roadGap(), ha0: this.headingOff(), mark: 0, markT: 0, closing: false };
     }
     const r = this.rec;
     r.t += dt;
@@ -1537,6 +1540,7 @@ export class AIDriver {
         r.phase = 'forward';
         r.t = 0;
         r.blocked = 0;
+        r.ha0 = this.headingOff();
         r.gap0 = this.roadGap(); // the forward move is judged from here, not from before it backed off
         r.mark = r.gap0;
         r.markT = 0;
@@ -1556,9 +1560,11 @@ export class AIDriver {
       r.mark = gap;
       r.markT = r.t;
     }
-    const crawled = closed >= REC_CLOSE;
+    const swung = r.ha0 - this.headingOff() >= REC_SWING; // nose swung round towards the road's way
+    const crawled = closed >= REC_CLOSE || swung;
+    const creeping = gap > 0 && (r.closing || crawled || back);
     const going = (car.speed > 6 && !back) || crawled;
-    if ((car.speed > 6 && !back) || r.t > (r.closing || crawled ? REC_CRAWL_T : 4) || r.blocked > 0.4) {
+    if ((car.speed > 6 && !back) || r.t > (creeping ? REC_CRAWL_T : 4) || r.blocked > 0.4) {
       // a try counts against the car only if it got nowhere (a crawl through gravel is
       // progress, if slow)
       // ... nor shuttling back and forth: tries that each move it (or get it briefly going,
@@ -1579,6 +1585,12 @@ export class AIDriver {
       return null;
     }
     return { steer, throttle: car.speed < 8 ? 1 : 0, brake: 0 };
+  }
+
+  /** The angle between the car's nose and the way the road runs here (rad, 0..pi). */
+  headingOff() {
+    const car = this.entry.physics, P = car.track, h = P.heading[P.wrap(car.trackIndex < 0 ? 0 : car.trackIndex)];
+    return Math.abs(Math.atan2(Math.sin(h - car.yaw), Math.cos(h - car.yaw)));
   }
 
   /** How far the car is outside the asphalt (m, 0 on it): what a recovery off the road closes. */
