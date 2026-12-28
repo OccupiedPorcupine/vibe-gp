@@ -52,6 +52,8 @@ import { SectorBoard, SectorClock, sectorBounds } from './sectors.js';
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
 const CROWD_BLEND = 0.6, CROWD_ALONG = 6, CROWD_SIDE = 4; // s, m, m: see AIDriver.crowd
+// a car alongside is judged where it will be PREDICT s from now as well as where it is (#287): its sideways speed
+const PREDICT = 0.5;
 const NARROW_REF = 14; // m: racing cars take corners on a road narrower than this (or the track's default width) slower, see narrow
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_CLOSE = 3; // no-resets mode: m a forward move must close on the road to count as going, when it can only crawl (gravel)
@@ -947,13 +949,21 @@ export class AIDriver {
           blockerLine = planned - this.offset;
           blockerExtra = extra;
         }
-      } else if (Math.abs(d) <= 6 + startGap && (Math.abs(dl) < 3.5 + extra || held)) {
+      } else if (Math.abs(d) <= 6 + startGap) {
+        // where it will be in PREDICT s, by its sideways speed (the road's own lateral axis at the car): a neighbour
+        // cutting in to an apex closes the gap faster than we'd move away, so the nearer of now and then counts (#287)
+        const i = op.trackIndex < 0 ? 0 : P.wrap(op.trackIndex);
+        const opLatNext = opLat + (op.vel.x * P.leftX(i) + op.vel.z * P.leftZ(i)) * PREDICT;
+        const dlNext = opLatNext - car.lateral;
+        const near = Math.abs(dlNext) < Math.abs(dl);
+        const dlEff = near ? dlNext : dl, opLatEff = near ? opLatNext : opLat;
+        if (!(Math.abs(dlEff) < 3.5 + extra || held)) continue;
         // alongside under a yellow: whoever's ahead stays ahead, however far across the road
         if (held && d > 0.5) follow = Math.min(follow, Math.max(0, op.speed - 1));
-        if (Math.abs(dl) >= 3.5 + extra || (beside && Math.abs(dl) >= Math.abs(besideDl))) continue;
+        if (Math.abs(dlEff) >= 3.5 + extra || (beside && Math.abs(dlEff) >= Math.abs(besideDl))) continue;
         beside = op;
-        besideLat = opLat;
-        besideDl = dl;
+        besideLat = opLatEff;
+        besideDl = dlEff;
         besideExtra = extra;
       }
     }
