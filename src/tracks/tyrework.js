@@ -24,7 +24,7 @@ export const TYRE_WORK = {
   oval: [1.052, 1.069],
   silverstone: [0.873, 1.097],
   singapore: [0.889, 1.221],
-  spa: [0.826, 0.94],
+  spa: [0.749, 0.885],
   suzuka: [0.939, 1.137],
   yasmarina: [0.793, 1.085],
   zandvoort: [0.923, 1.187],

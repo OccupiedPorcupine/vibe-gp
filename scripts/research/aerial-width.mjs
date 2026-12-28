@@ -46,7 +46,7 @@ if (!def) throw new Error(`no track ${id}`);
 const P = new TrackPath(def);
 const L = P.length;
 const FROM = +opt('from', 0), TO = Math.min(L, +opt('to', L));
-const R = 6371008.8, d2r = Math.PI / 180, { lat: lat0, lon: lon0, projLat } = def.geo;
+const R = 6371008.8, d2r = Math.PI / 180, { lat: lat0, lon: lon0, projLat = lat0 } = def.geo;
 const toGeo = (x, z) => [lat0 + -z / R / d2r, lon0 + x / (R * Math.cos(projLat * d2r)) / d2r];
 
 // ---- tiles
