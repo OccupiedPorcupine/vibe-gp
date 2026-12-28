@@ -12,7 +12,7 @@
 //
 // Prints each car's best lap, finishing order, wall contact (touch: frames touching a wall;
 // wall: frames with wallHit over 0.05, which holds from a hit while the car stays touching;
-// pinned: runs of over 1 s touching a wall below 2 m/s; none of these count a retired car's frames), off-track time, respawns and its tyres: the compound of each stint (S-M: started on softs, one stop for mediums).
+// pinned: runs of over 1 s touching a wall below 2 m/s; none of these count a retired or finished car's frames), off-track time, respawns and its tyres: the compound of each stint (S-M: started on softs, one stop for mediums).
 // Pit stops: how many, the time from entering the pit lane to leaving it, and the wall
 // contact frames in the pit lane, by box (0 = the garage nearest the pit entry).
 // logos.js builds Path2D objects at import time (browser only): stub it for Node
@@ -140,7 +140,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   if (process.env.HARDLOG) { globalThis.__hard = CONTACTS.hard; globalThis.__rearHard = CONTACTS.rearHard; for (const x of race.entries) x._inv = CONTACTS.involving.get(x) ?? 0; }
   for (const e of race.entries) {
     const s = stats.get(e);
-    const live = !e.retired; // a retired car parked on a wall or in the gravel is no longer a driving car: its frames don't count
+    const live = !e.retired && !e.finished; // a retired car parked on a wall or in the gravel, or a finished one on its cool-down, is no longer racing: its frames don't count
     if (process.env.SPINLOG) { // each spin (the car >57 deg off the road at speed): the 10 s before it, every 0.25 s (#269)
       const ph = e.physics, T = ph.track, sp = (e.__sp ??= { h: [], last: -99 });
       const hd = T.heading[T.wrap(ph.trackIndex < 0 ? 0 : ph.trackIndex)], dy = Math.atan2(Math.sin(ph.yaw - hd), Math.cos(ph.yaw - hd));
