@@ -607,6 +607,28 @@ export const CIRCUITS = {
     kerb: [RED, WHITE],
     scenery: { trees: 0.6, conifer: 0.1 },
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 60, tol: 1, range: 12.8 },
+    // FIA's licence gives the lap a reference minimum width of 10 m (the list of 2025-05-06; unchanged
+    // on 2025-09-01). `width` is the default and the narrowest stretch; minGap keeps the old 14 m
+    // default's value (14 + 7.5 m), so the lap's geometry does not change.
+    width: 10, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, checked on the
+        straightened strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 10 m (the detection
+        reads 8.6-9.7 m between the inner edges of the lines on most of the lap, about 10 m between their
+        centres); see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [45.618964, 9.281173, 14, "the pit straight, kept at the old 14 m (the pit lane is laid out against it; 11.6-12.6 m measured beside the lane)"],
+        [45.620844, 9.281439, 14, "the pit lane's exit is at 184 m: the road keeps 14 m as far as the lane runs beside it"],
+        [45.621291, 9.281495, 11, "11-12 m after the first corner approach (10.3-12 m)"],
+        [45.621919, 9.281574, 10, "Variante del Rettifilo to the Roggia and Lesmo: 8.6-9.7 m between the inner edges of the edge lines (about 10 m between their centres), floored at the FIA's 10 m"],
+        [45.612523, 9.283692, 10, "the Parabolica exit"],
+        [45.612116, 9.283449, 11, "10.8-11.3 m on the approach to the pit straight"],
+        [45.613265, 9.280790, 11, "11 m"],
+        [45.613622, 9.280728, 14, "the pit entry (5228 m) and the pit straight, kept at the old 14 m: the lane is laid out against it, and the road is a full 14 m at the entry"],
+      ],
+    },
   },
   madring: {
     name: 'Madring', country: 'Spain', realLength: 5414, dir: 'cw',
