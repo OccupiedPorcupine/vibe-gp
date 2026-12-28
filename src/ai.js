@@ -1554,6 +1554,14 @@ export class AIDriver {
     // while it closes the gap to the road, by REC_CLOSE m over the move, and keeps its time (REC_CRAWL_T)
     // for as long as it gains a metre every 1.5 s. On the asphalt (gap 0) none of this applies
     const gap = this.roadGap();
+    // (progress made while pushing on a wall is no progress: a touch starts the count again from here)
+    if (car.wallTouch) {
+      r.gap0 = gap;
+      r.ha0 = this.headingOff();
+      r.mark = gap;
+      r.markT = r.t;
+      r.closing = false;
+    }
     const closed = r.gap0 - gap;
     if (r.t - r.markT >= 1.5) {
       r.closing = r.mark - gap >= 1;
