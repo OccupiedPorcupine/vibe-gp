@@ -5,7 +5,7 @@
 //   node scripts/furniture-shots.mjs [outDir] [spot ...]        (default outDir: ./furniture-shots)
 //   spot: track:what[:view], what = zone<n>[@m] (the n-th major braking zone, 0 = the first after the line;
 //         the eye m before its corner, default LEAD),
-//         post<n> | board<n> (the n-th marshal post or board), pitIn | limit | limitEnd | pitExit (the pit-lane signs), or s<metres>;
+//         post<n> | board<n> (the n-th marshal post or board) | turn<n> (the n-th corner's turn board), pitIn | limit | limitEnd | pitExit (the pit-lane signs), or s<metres>;
 //         break<n>: drive your car into board n (#234, one on the run-off), shoot the broken board from the side
 //         as its pieces fly, and check it broke (cut out of the furniture mesh, two harmless pieces, no damage,
 //         only the knock) and that a restart (R) puts it back; prints ok / FAIL lines (VERBOSE=1: and where its pieces are);
@@ -51,9 +51,9 @@ function camFor(P, line, plan, what, view) {
   };
   let s;
   let item = null;
-  const m = /^(zone|post|board)(\d+)(?:@(\d+))?$/.exec(what);
+  const m = /^(zone|post|board|turn)(\d+)(?:@(\d+))?$/.exec(what);
   if (m && m[1] === 'zone') s = plan.zones[+m[2]].corner * P.ds - (m[3] ? +m[3] : LEAD);
-  else if (m) item = (m[1] === 'post' ? plan.posts : plan.boards)[+m[2]];
+  else if (m) item = m[1] === 'post' ? plan.posts[+m[2]] : m[1] === 'turn' ? plan.boards.find((b) => b.turn === +m[2]) : plan.boards[+m[2]];
   else if (what.startsWith('s')) s = +what.slice(1);
   else {
     const face = what === 'pitIn' ? /^pitIn/ : new RegExp(`^${what}$`);
