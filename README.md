@@ -88,7 +88,7 @@ The menu has a test oval and twenty-four real circuits. Each real circuit is bui
 | `nurburgring` | Nürburgring | Germany | 5.1 km | GP-Strecke |
 | `nordschleife` | Nürburgring Nordschleife | Germany | 25.4 km | 24h layout |
 
-Every circuit has a pit lane with a garage and pit box for each team.
+Every circuit has a pit lane with a garage and pit box for each team. The lane's white lines (its track side, and the fast lane's edge) are paint that starts where it clears the track's asphalt, so the entry and exit lines run off the track's own edge line instead of across the racing surface; the speed-limit lines cross the lane at its start and end.
 
 Twenty-one circuits have their real track width, varying along the lap: Albert Park, Bahrain, Baku, Barcelona, Circuit of the Americas, Hungaroring, Imola, Interlagos, Las Vegas, Miami, Monaco, Montreal, Monza, the Nordschleife, the Nürburgring Grand-Prix-Strecke, Sepang, Silverstone, Singapore, Spa-Francorchamps, Suzuka and Zandvoort. Most were measured off aerial imagery, and the narrowest stretches were checked against the FIA's minimum widths for licensed circuits. The road runs from 7.5 m at Baku's castle section to 28.5 m at COTA's Turn 1. The other circuits have one width for the whole lap.
 
