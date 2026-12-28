@@ -4,12 +4,16 @@
 // than the ribbon's offset). This loads each track and lists them, by where they are on the lap and which builder made them.
 //   node scripts/road-folds.mjs [trackId ...]             (default: every track)
 //   JSON=1 node scripts/road-folds.mjs spa                 also prints the entries
+//   HEADED=1 node scripts/road-folds.mjs                   a visible window with WebGPU (default: headless, ?webgl=1)
 //   FAIL=1 node scripts/road-folds.mjs                     exits 1 if any ribbon is still folded after the repair (the check the last PR turns on)
 import { createRequire } from 'node:module';
 import { resolve, join } from 'node:path';
 import { createServer } from 'vite';
 const require = createRequire(process.env.PLAYWRIGHT_FROM ?? '/Users/chinmunyau/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/');
 const { chromium } = require('playwright-core');
+// Headless by default (no window on the user's screen), on the WebGL backend (?webgl=1: headless Chrome has WebGL2 on the GPU but no
+// WebGPU adapter). HEADED=1 opens a window with WebGPU as before.
+const HEADED = !!process.env.HEADED, GL = HEADED ? '' : '&webgl=1';
 globalThis.location ??= { search: '' };
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo() {} bezierCurveTo() {} quadraticCurveTo() {} arc() {} ellipse() {} rect() {} closePath() {} };
@@ -20,7 +24,7 @@ const server = await createServer({ root: resolve(import.meta.dirname, '..'), lo
 await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await chromium.launchPersistentContext(join('/tmp', `road-folds-${process.pid}`), {
-  executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: false,
+  executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: !HEADED,
   viewport: { width: 640, height: 360 }, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'],
 });
 let total = 0, fixedTotal = 0, pokedTotal = 0, unflagged = 0;
@@ -31,7 +35,7 @@ try {
   const page = browser.pages()[0] ?? (await browser.newPage());
   await page.addInitScript(() => { window.__ribbonFolds = []; }); // ribbonGeometry (src/geometry.js) only records when this exists
   for (const def of defs) {
-    await page.goto(`${base}?track=${def.id}&ai=1&laps=1`);
+    await page.goto(`${base}?track=${def.id}&ai=1&laps=1${GL}`);
     await page.waitForFunction(() => window.__game?.race, null, { timeout: 240000 });
     const folds = await page.evaluate(() => {
       const P = window.__game.track.path, seen = new Set(), out = [];
