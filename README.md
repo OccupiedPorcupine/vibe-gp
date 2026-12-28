@@ -89,7 +89,7 @@ The menu has a test oval and twenty-three real circuits. Each real circuit is bu
 
 Every circuit has a pit lane with a garage and pit box for each team.
 
-Eleven circuits have their real track width, varying along the lap: Bahrain, Baku, Circuit of the Americas, Las Vegas, Monaco, the Nordschleife, Sepang, Silverstone, Singapore, Suzuka and Zandvoort. Most were measured off aerial imagery, and the narrowest stretches were checked against the FIA's minimum widths for licensed circuits. The road runs from 7.5 m at Baku's castle section to 28.5 m at COTA's Turn 1. The other circuits have one width for the whole lap.
+Twelve circuits have their real track width, varying along the lap: Bahrain, Baku, Circuit of the Americas, Las Vegas, Monaco, Montreal, the Nordschleife, Sepang, Silverstone, Singapore, Suzuka and Zandvoort. Most were measured off aerial imagery, and the narrowest stretches were checked against the FIA's minimum widths for licensed circuits. The road runs from 7.5 m at Baku's castle section to 28.5 m at COTA's Turn 1. The other circuits have one width for the whole lap.
 
 The Nordschleife's 24h layout is the GP-Strecke without the Mercedes-Arena plus the 20.8 km Nordschleife: 14 m on the GP-Strecke and 7–12 m on the Nordschleife (from OpenStreetMap's width tags), Armco close to the road almost everywhere, and the Karussell banked. On a lap over 10 km the *Race length* setting counts laps of a ~5 km circuit (1-4 laps of the Nordschleife).
 
@@ -303,7 +303,7 @@ Measured in the model: about 2 g in slow corners, about 4.5 g at 230 km/h, 0–1
 
 - Circuit centrelines, pit lanes and surrounding land: © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the [Open Database License](https://opendatacommons.org/licenses/odbl/).
 - Circuit elevation: Mapzen terrain tiles, EU-DEM 25 m and USGS 3DEP / NED 10 m, looked up through the [OpenTopoData](https://www.opentopodata.org) API; Environment Agency LiDAR Composite DTM 1 m (© Environment Agency); NRCan HRDEM Mosaic DTM (Open Government Licence - Canada).
-- Track widths on some circuits (Silverstone, Bahrain, Suzuka, Circuit of the Americas, Sepang, Zandvoort, Singapore, Las Vegas, Baku, Monaco): measured off [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) (Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community). Only the widths read off it are kept in the repo, not the imagery.
+- Track widths on some circuits (Silverstone, Bahrain, Suzuka, Circuit of the Americas, Sepang, Zandvoort, Singapore, Las Vegas, Baku, Monaco, Montreal): measured off [Esri World Imagery](https://www.arcgis.com/home/item.html?id=10df2279f9684e4a9f6a7f08febac2a9) (Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community). Only the widths read off it are kept in the repo, not the imagery.
 - Rendering: [three.js](https://threejs.org/).
 - The original game: [bhouston/vibe-gp](https://github.com/bhouston/vibe-gp) by Ben Houston.
 
