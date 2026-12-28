@@ -1793,7 +1793,7 @@ const CONTACT = {
   damageScale: 0.8, // closing speed × this, then like a wall impact (cars give a little)
   keep: 6, // a rub: the pair touched within the last few steps ...
   rubSpeed: 1.5, // ... and has not closed at more than this (m/s, at its contact points) since it began: a crash's spin is left alone ...
-  rubDamp: 0.7, // ... and the share of the two cars' relative yaw rate their friction takes out each step (equal cars: what A loses B gains, the pair's yaw momentum is kept)
+  rubDamp: 0.7, // ... and the share of the two cars' relative yaw rate their friction takes out each step
   fresh: 60, // steps (0.5 s) apart before a pair's next touch counts as a new one
 };
 // Launches: a front tyre running into the back of another car's rear tyre. That tyre's back
@@ -1946,8 +1946,9 @@ function collidePair(A, B, dt) {
   if (fresh) rec.hit = false;
   if (speed >= CONTACT.rubSpeed) rec.hit = true; // an impact: the touch that follows it is not a rub either
   if (wheels && !rec.hit && stepNo - rec.step <= CONTACT.keep) {
-    const d = (A.yawRate - B.yawRate) * CONTACT.rubDamp * 0.5;
-    A.yawRate -= d; B.yawRate += d;
+    // (weighted by yaw inertia, which follows each car's fuel load: the pair's yaw momentum is kept)
+    const ia = A.yawInertia ?? INERTIA, ib = B.yawInertia ?? INERTIA, d = (A.yawRate - B.yawRate) * CONTACT.rubDamp / (ia + ib);
+    A.yawRate -= d * ib; B.yawRate += d * ia;
   }
   if (speed > 0) {
     impactSound(A, sx, sz, speed);
