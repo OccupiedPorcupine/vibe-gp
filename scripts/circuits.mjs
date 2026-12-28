@@ -500,6 +500,36 @@ export const CIRCUITS = {
     scenery: { trees: 0.22, conifer: 0.2 },
     // F1: 34.7 m, dropping to T3 and climbing back to the main straight
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, range: 34.7 },
+    // FIA's licence gives the lap a reference width of 10 m (the list of 2025-05-06). `width` is the default and the narrowest
+    // stretch; minGap keeps the old 14 m default's value (14 + 7.5 m), so the lap's geometry does not change.
+    width: 10, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, rounded to 0.5 m (+-1 m),
+        no stretch below the FIA's 10 m; where the pale asphalt defeated the edge detection (the pit straight, Turn 1 and
+        the run to Turn 2, 550-1050 m, and the last corner) the strips were read by eye; see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [47.579134, 19.247918, 14, "pit straight and the grid, kept at the old 14 m (the lane is laid out against it; the pale asphalt defeated the edge detection here, the strips read 14-15 m)"],
+        [47.582491, 19.242608, 14, "the lane's exit is at 533 m and Turn 1 is run-off wide: 14 m"],
+        [47.582431, 19.243934, 13.5, "the road narrows after Turn 1 (strip: about 13-14 m)"],
+        [47.582169, 19.244922, 13, "13 m (read by eye on the strips: the pale asphalt defeats the edge detection from 550 m to 1050 m)"],
+        [47.580896, 19.247338, 13, "13 m"],
+        [47.580849, 19.248085, 12, "Turn 2: 12 m"],
+        [47.582103, 19.247803, 12.5, "12-12.7 m measured"],
+        [47.582527, 19.247628, 13.5, "Turn 3: 13.6 m measured"],
+        [47.582939, 19.247889, 12, "12 m"],
+        [47.585586, 19.249875, 12, "11.7-12.4 m measured"],
+        [47.586320, 19.250590, 11.5, "11.5 m measured"],
+        [47.587364, 19.250185, 10.5, "10-10.5 m measured"],
+        [47.588065, 19.250059, 10, "9-9.5 m measured, 10 m here, the FIA reference width (floor)"],
+        [47.579058, 19.253676, 10, "8.7-10.2 m measured through Turns 5-13: 10 m, the floor"],
+        [47.578670, 19.253122, 11.5, "11-12 m measured"],
+        [47.579238, 19.252029, 10.5, "10-10.5 m measured"],
+        [47.579373, 19.250229, 10.5, "10.5 m measured, to the pit entry"],
+        [47.579214, 19.250459, 14, "the pit entry (3784 m) to the lane exit: the old 14 m"],
+      ],
+    },
   },
   zandvoort: {
     name: 'Zandvoort', country: 'Netherlands', realLength: 4259, dir: 'cw',
