@@ -12,10 +12,11 @@
 // self-lit. The marshal posts' LED flag panels are lights, but blank under green running, so
 // they show a faint standby glow at night and nothing by day.
 import * as THREE from 'three/webgpu';
-import { texture, uv, attribute, float } from 'three/tsl';
+import { texture, uv, attribute, float, vec2, step, max } from 'three/tsl';
 import { nightU } from './night.js';
 import { BOARD, POST, WALL_TOP } from './furniturePlan.js';
 import { PIT } from './trackPath.js';
+import { YELLOW } from './flags.js';
 
 const S = 1024; // atlas size (px)
 const GUTTER = 12; // px round each cell, filled with its edge colour so mipmaps don't bleed the neighbour in
@@ -39,9 +40,13 @@ const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
 
 // The turn boards' faces (a number and a name each, per circuit) are cells in rows under the
 // fixed ones, so the same atlas serves every part of the one mesh: built per circuit, once.
+// (and, first, the LED panel showing a yellow flag and the safety car, as cells the size of the blank one)
+const PANEL_ROW = S + 12; // y of the yellow and safety-car panels
+const PANEL_CELLS = { yellow: [12, PANEL_ROW, 276, 200], sc: [300, PANEL_ROW, 276, 200] };
+const TURN_TOP = PANEL_ROW + 200 + 24; // y of the first row of turn boards
 const TURN = { w: 270, h: 180, px: 288, py: 198, perRow: 3 };
-const turnCell = (k) => [12 + (k % TURN.perRow) * TURN.px, S + 12 + Math.floor(k / TURN.perRow) * TURN.py, TURN.w, TURN.h];
-const atlasHeight = (turns) => S + (turns.length ? 12 + Math.ceil(turns.length / TURN.perRow) * TURN.py : 0);
+const turnCell = (k) => [12 + (k % TURN.perRow) * TURN.px, TURN_TOP + Math.floor(k / TURN.perRow) * TURN.py, TURN.w, TURN.h];
+const atlasHeight = (turns) => TURN_TOP + (turns.length ? Math.ceil(turns.length / TURN.perRow) * TURN.py : 0);
 const atlases = new Map(); // by what the turn boards say
 
 /** The atlas texture for these turn boards ({ number, name } each): built once per set, shared. */
@@ -152,6 +157,21 @@ function furnitureAtlas(turns = []) {
       g.fill();
     }
   }
+  // the panel under a local yellow, and under the safety car (SC): lit LEDs on yellow
+  for (const [k, label] of [['yellow', null], ['sc', 'SC']]) {
+    const [x, y, w, h] = PANEL_CELLS[k];
+    cell(PANEL_CELLS[k], '#f0bd00', '#f0bd00');
+    g.fillStyle = '#ffe980';
+    for (let r = 0; r < 9; r++) for (let c = 0; c < 12; c++) {
+      g.beginPath();
+      g.arc(x + 20 + c * 21.5, y + 18 + r * 20.5, 7, 0, Math.PI * 2);
+      g.fill();
+    }
+    if (label) {
+      g.fillStyle = '#1a1400';
+      fitText(label, x + w / 2, y + h / 2 + 4, w - 70, 150);
+    }
+  }
   // post numbers: black digits on white plates
   for (let d = 0; d < 10; d++) {
     const r = [DIGIT.x + d * DIGIT.pitch, DIGIT.y, DIGIT.w, DIGIT.h];
@@ -211,17 +231,19 @@ class Builder {
   /** H: the atlas's height (px), which the uvs are against. */
   constructor(H = S) {
     this.H = H;
-    this.pos = []; this.nor = []; this.uv = []; this.glow = []; this.idx = [];
+    this.pos = []; this.nor = []; this.uv = []; this.glow = []; this.sec = []; this.idx = [];
+    this.sectorAt = null; // (lap sample) => its marshal sector, for the panels
   }
 
   /** A quad: centre c, half extents along unit vectors a (uv u) and b (uv v), normal n. */
-  quad(c, a, b, n, [u0, v0, u1, v1], glow = 0) {
+  quad(c, a, b, n, [u0, v0, u1, v1], glow = 0, sector = -1) {
     const base = this.pos.length / 3;
     for (const [sa, sb, u, v] of [[-1, -1, u0, v0], [1, -1, u1, v0], [1, 1, u1, v1], [-1, 1, u0, v1]]) {
       this.pos.push(c[0] + a[0] * sa + b[0] * sb, c[1] + a[1] * sa + b[1] * sb, c[2] + a[2] * sa + b[2] * sb);
       this.nor.push(...n);
       this.uv.push(u, v);
       this.glow.push(glow);
+      this.sec.push(sector);
     }
     // wound counter-clockwise seen from the side n points to
     const cr = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -248,6 +270,7 @@ class Builder {
     g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nor, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
     g.setAttribute('glow', new THREE.Float32BufferAttribute(this.glow, 1));
+    g.setAttribute('sector', new THREE.Float32BufferAttribute(this.sec, 1));
     g.setIndex(this.idx);
     g.computeBoundingSphere();
     return g;
@@ -324,13 +347,19 @@ function addPost(b, it, road, ground, tx, tz) {
   const yc = PANEL.bottom + PANEL.h / 2;
   b.box(pf, 0, (CABIN_H + PANEL.bottom) / 2, -0.1, 0.1, PANEL.bottom - CABIN_H + 0.1, 0.1, solidUv('steel', b.H));
   b.box(pf, 0, yc, 0, PANEL.w + 0.1, PANEL.h + 0.1, 0.1, solidUv('dark', b.H));
-  b.quad(pf.at(0, yc, 0.054), [pf.R[0] * PANEL.w / 2, 0, pf.R[2] * PANEL.w / 2], [0, PANEL.h / 2, 0], pf.F, rectUv(CELLS.panel, b.H), 1);
+  b.quad(pf.at(0, yc, 0.054), [pf.R[0] * PANEL.w / 2, 0, pf.R[2] * PANEL.w / 2], [0, PANEL.h / 2, 0], pf.F, rectUv(CELLS.panel, b.H), 1, b.sectorAt ? b.sectorAt(it.ground.i) : -1);
 }
 
 /** The furniture's one material: the atlas, matt paint, and the panels' faint glow at night. */
-function furnitureMaterial(turns) {
+function furnitureMaterial(turns, flagTex, sectors, H) {
   const m = new THREE.MeshStandardNodeMaterial();
-  const c = texture(furnitureAtlas(turns), uv()).rgb;
+  // a panel's face is the blank cell, or (state 1, yellow; 2, safety car) a cell further down the atlas:
+  // its sector's state read from a one-row texture (src/furniture.js setFlags writes it)
+  const sec = attribute('sector', 'float');
+  const state = texture(flagTex, vec2(max(sec, float(0)).add(0.5).div(sectors), 0.5)).r.mul(4).add(0.5).floor().mul(step(0, sec));
+  const dv = -(PANEL_ROW - CELLS.panel[1]) / H, du = (PANEL_CELLS.sc[0] - PANEL_CELLS.yellow[0]) / S;
+  const at = uv().add(vec2(step(1.5, state).mul(du), step(0.5, state).mul(dv)));
+  const c = texture(furnitureAtlas(turns), at).rgb;
   m.colorNode = c;
   m.roughnessNode = float(0.6);
   m.metalnessNode = float(0);
@@ -348,7 +377,16 @@ function furnitureMaterial(turns) {
  */
 export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shadows = true } = {}) {
   const turns = plan.turns ?? [];
-  const b = new Builder(atlasHeight(turns));
+  const H = atlasHeight(turns);
+  const b = new Builder(H);
+  // the marshal sectors, as src/flags.js cuts the lap: one texel each of the state the panels show
+  const sectors = Math.max(4, Math.round(P.length / YELLOW.sector));
+  b.sectorAt = (i) => Math.min(sectors - 1, Math.floor((i * P.ds) / (P.length / sectors)));
+  const flagData = new Uint8Array(sectors * 4);
+  const flagTex = new THREE.DataTexture(flagData, sectors, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+  flagTex.magFilter = flagTex.minFilter = THREE.NearestFilter;
+  flagTex.generateMipmaps = false;
+  flagTex.needsUpdate = true;
   const pit = P.pit;
   const heights = (it) => {
     const g = it.ground;
@@ -365,7 +403,7 @@ export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shad
   for (const it of plan.posts) addPost(b, it, ...heights(it), P.tx[it.ground.i], P.tz[it.ground.i]);
   if (!b.idx.length) return null;
   const geo = b.geometry();
-  const mesh = new THREE.Mesh(geo, furnitureMaterial(turns));
+  const mesh = new THREE.Mesh(geo, furnitureMaterial(turns, flagTex, sectors, H));
   mesh.castShadow = shadows;
   mesh.receiveShadow = true;
   mesh.userData.dynamic = true; // its index changes when a board breaks: not for mergeStatic
@@ -379,6 +417,21 @@ export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shad
       index.array.fill(0, at, at + n); // degenerate: nothing drawn
       index.needsUpdate = true;
       cut = true;
+    },
+    /**
+     * The marshal panels show the flags (src/flags.js Flags): yellow in a sector with one out, "SC"
+     * everywhere under the safety car. Cheap to call every frame: a compare of one byte a sector, and
+     * the texture goes up only when something changed.
+     */
+    setFlags(flags) {
+      const sc = flags && flags.underSC;
+      let changed = false;
+      for (let k = 0; k < sectors; k++) {
+        const st = sc ? 2 : flags && flags.until[k] > flags.time ? 1 : 0;
+        const v = st * 64; // (the shader reads state = r * 4)
+        if (flagData[k * 4] !== v) { flagData[k * 4] = v; changed = true; }
+      }
+      if (changed) flagTex.needsUpdate = true;
     },
     restore() {
       if (!cut) return;
