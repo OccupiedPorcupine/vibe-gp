@@ -1,10 +1,12 @@
 // Screenshot team cars in the car studio (studio.html) with the real GPU.
 //
-//   node scripts/car-shot.mjs <teamId|all> [outDir] [--view=grid|side|front|rear|top|three|threeRear] [--w=1800 --h=1000]
+//   node scripts/car-shot.mjs <teamId|all> [outDir] [--view=grid|side|front|rear|top|three|threeRear] [--w=1800 --h=1000] [--webgl]
 //
 // Starts a Vite dev server, drives Chrome over the DevTools protocol (headless, hardware
 // WebGPU) and writes <outDir>/<teamId>-<view>.png (default outDir: ./car-shots). Prints
 // the GPU adapter and refuses results rendered by SwiftShader (a CPU fallback).
+// --webgl: the WebGL2 backend (studio.html?webgl=1). Headless Chrome has WebGL2 on the GPU but
+// no WebGPU adapter, so this is the one to use for shots on a machine someone is working at.
 import { createServer } from 'vite';
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync, existsSync, mkdtempSync } from 'node:fs';
@@ -15,6 +17,7 @@ const args = process.argv.slice(2);
 const opt = Object.fromEntries(args.filter((a) => a.startsWith('--')).map((a) => a.slice(2).split('=')));
 const [which = 'all', outDir = 'car-shots'] = args.filter((a) => !a.startsWith('--'));
 const view = opt.view ?? 'grid';
+const GL = 'webgl' in opt ? '&webgl=1' : '';
 const W = +(opt.w ?? 1800), H = +(opt.h ?? 1000);
 
 const CHROME = [
@@ -75,7 +78,7 @@ try {
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
     await send('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 1, mobile: false }, sessionId);
     await send('Page.enable', {}, sessionId);
-    await send('Page.navigate', { url: `${base}/studio.html?team=${id}&view=${view}&w=${W}&h=${H}` }, sessionId);
+    await send('Page.navigate', { url: `${base}/studio.html?team=${id}&view=${view}&w=${W}&h=${H}${GL}` }, sessionId);
     let st = null;
     for (let i = 0; i < 240 && !st?.ready; i++) {
       await sleep(250);
