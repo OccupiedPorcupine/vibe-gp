@@ -1074,6 +1074,7 @@ async function start() {
         acc -= FIXED;
       }
       syncCar(dt);
+      track.furnitureMesh?.setFlags(race?.flags); // the marshal panels' yellow and SC (one byte a sector, uploaded on a change)
       monitor.inGame = freecam.active || director.on;
       monitor.update(race?.entries, dt, monitor.inGame, watching ? watching.physics : physics);
       if (freecam.active) freecam.update(input, dt);

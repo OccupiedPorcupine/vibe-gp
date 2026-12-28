@@ -5,13 +5,14 @@
 //   node scripts/furniture-shots.mjs [outDir] [spot ...]        (default outDir: ./furniture-shots)
 //   spot: track:what[:view], what = zone<n>[@m] (the n-th major braking zone, 0 = the first after the line;
 //         the eye m before its corner, default LEAD),
-//         post<n> | board<n> (the n-th marshal post or board), pitIn | limit | limitEnd | pitExit (the pit-lane signs), or s<metres>;
+//         post<n> | board<n> (the n-th marshal post or board) | turn<n> (the n-th corner's turn board), pitIn | limit | limitEnd | pitExit (the pit-lane signs), or s<metres>;
 //         break<n>: drive your car into board n (#234, one on the run-off), shoot the broken board from the side
 //         as its pieces fly, and check it broke (cut out of the furniture mesh, two harmless pieces, no damage,
 //         only the knock) and that a restart (R) puts it back; prints ok / FAIL lines (VERBOSE=1: and where its pieces are);
 //         view = driver | chase | side (default: driver)
 //   node scripts/furniture-shots.mjs shots monza:zone0 monza:zone0:chase spa:post3:side lasvegas:zone1
 //   W=1600 H=900 NIGHT=1 ...
+//   FLAG=yellow|sc  the marshal panels under a yellow in the post's sector (post<n> spots), or the safety car (#187)
 //
 // Starts its own Vite dev server on a free port (and stops it), drives Chrome (headless, WebGL; see HEADED)
 // through playwright-core (PLAYWRIGHT_FROM=<dir with node_modules/playwright-core>), hides the HUD,
@@ -51,9 +52,9 @@ function camFor(P, line, plan, what, view) {
   };
   let s;
   let item = null;
-  const m = /^(zone|post|board)(\d+)(?:@(\d+))?$/.exec(what);
+  const m = /^(zone|post|board|turn)(\d+)(?:@(\d+))?$/.exec(what);
   if (m && m[1] === 'zone') s = plan.zones[+m[2]].corner * P.ds - (m[3] ? +m[3] : LEAD);
-  else if (m) item = (m[1] === 'post' ? plan.posts : plan.boards)[+m[2]];
+  else if (m) item = m[1] === 'post' ? plan.posts[+m[2]] : m[1] === 'turn' ? plan.boards.find((b) => b.turn === +m[2]) : plan.boards[+m[2]];
   else if (what.startsWith('s')) s = +what.slice(1);
   else {
     const face = what === 'pitIn' ? /^pitIn/ : new RegExp(`^${what}$`);
@@ -151,7 +152,7 @@ await server.listen();
 const base = server.resolvedUrls.local[0];
 const browser = await chromium.launchPersistentContext(join('/tmp', `furniture-shots-profile-${process.pid}`), {
   executablePath: CHROME, headless: !HEADED, viewport: { width: W, height: H },
-  args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'],
+  args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', ...(HEADED ? ['--window-position=-4000,0'] : [])], // (HEADED: off-screen, never in the way)
 });
 mkdirSync(outDir, { recursive: true });
 try {
@@ -186,8 +187,18 @@ try {
     }
     const cam = camFor(P, line, plan, what, view);
     await page.evaluate((c) => { window.__fixedCam = c; }, cam);
+    // FLAG=yellow | sc: the marshal panels under a yellow in the spot's sector (post<n>), or the safety car
+    if (process.env.FLAG) {
+      const pm = /^post(\d+)$/.exec(what);
+      const sPost = pm ? plan.posts[+pm[1]].ground.i * P.ds : cam.s ?? 0;
+      await page.evaluate(({ mode, s }) => {
+        const f = window.__game.race.flags;
+        if (mode === 'sc') Object.defineProperty(f, 'underSC', { get: () => true, configurable: true });
+        else f.until[f.sectorOf(s)] = f.time + 1e9;
+      }, { mode: process.env.FLAG, s: sPost });
+    }
     await page.waitForTimeout(1500); // the terrain near the camera streams in
-    const file = `${id}-${what.replace('@', '-')}-${view}.jpg`;
+    const file = `${id}-${what.replace('@', '-')}-${view}${process.env.FLAG ? `-${process.env.FLAG}` : ''}.jpg`;
     await page.screenshot({ path: join(outDir, file), type: 'jpeg', quality: 88 });
     console.log(file);
   }

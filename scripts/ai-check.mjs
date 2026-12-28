@@ -12,7 +12,7 @@
 //
 // Prints each car's best lap, finishing order, wall contact (touch: frames touching a wall;
 // wall: frames with wallHit over 0.05, which holds from a hit while the car stays touching;
-// pinned: runs of over 1 s touching a wall below 2 m/s; none of these count a retired car's frames), off-track time, respawns and its tyres: the compound of each stint (S-M: started on softs, one stop for mediums).
+// pinned: runs of over 1 s touching a wall below 2 m/s; none of these count a retired or finished car's frames), off-track time, respawns and its tyres: the compound of each stint (S-M: started on softs, one stop for mediums).
 // Pit stops: how many, the time from entering the pit lane to leaving it, and the wall
 // contact frames in the pit lane, by box (0 = the garage nearest the pit entry).
 // logos.js builds Path2D objects at import time (browser only): stub it for Node
@@ -140,7 +140,14 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   if (process.env.HARDLOG) { globalThis.__hard = CONTACTS.hard; globalThis.__rearHard = CONTACTS.rearHard; for (const x of race.entries) x._inv = CONTACTS.involving.get(x) ?? 0; }
   for (const e of race.entries) {
     const s = stats.get(e);
-    const live = !e.retired; // a retired car parked on a wall or in the gravel is no longer a driving car: its frames don't count
+    const live = !e.retired && !e.finished; // a retired car parked on a wall or in the gravel, or a finished one on its cool-down, is no longer racing: its frames don't count
+    if (process.env.SPINLOG) { // a 'wide' mistake's outcome: how far past the asphalt's edge the car got, from its start to 4 s after its end (#269)
+      const d = e.driver, ph = e.physics, w = (e.__wm ??= { m: null, off: -99, end: 0 });
+      const mm = d.mistake?.kind === 'wide' ? d.mistake : null;
+      const over = Math.abs(ph.lateral) - ph.track.hwNear(ph.trackIndex);
+      if (mm && mm !== w.m) { if (w.m) console.log('WIDE ' + JSON.stringify({ car: e.racer.code, s: w.s, off: +w.off.toFixed(1), surf: w.surf })); w.m = mm; w.off = -99; w.s = Math.round(ph.trackS); w.end = 0; w.surf = 'asphalt'; }
+      if (w.m) { if (over > w.off) { w.off = over; if (over > 0.3) w.surf = ph.surface; } if (!mm) { w.end += dt; if (w.end > 4) { console.log('WIDE ' + JSON.stringify({ car: e.racer.code, s: w.s, off: +w.off.toFixed(1), surf: w.surf })); w.m = null; } } }
+    }
     if (process.env.SPINLOG) { // each spin (the car >57 deg off the road at speed): the 10 s before it, every 0.25 s (#269)
       const ph = e.physics, T = ph.track, sp = (e.__sp ??= { h: [], last: -99 });
       const hd = T.heading[T.wrap(ph.trackIndex < 0 ? 0 : ph.trackIndex)], dy = Math.atan2(Math.sin(ph.yaw - hd), Math.cos(ph.yaw - hd));
@@ -148,7 +155,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
         const d = e.driver, ln = d.line, s0 = ph.trackS;
         let gap = 99, along = 0;
         for (const o of race.entries) { if (o === e || o.physics.onPitLane) continue; const dd = ((o.physics.trackS - s0 + P.length * 1.5) % P.length) - P.length / 2; if (Math.abs(dd) < 12) { const g = Math.abs(o.physics.lateral - ph.lateral); if (g < gap) { gap = g; along = dd; } } }
-        sp.h.push({ t: +race.time.toFixed(1), s: Math.round(s0), v: +ph.speed.toFixed(1), plan: +(ln.vAt(s0)).toFixed(1), clear: ln.vAtClear ? +ln.vAtClear(s0).toFixed(1) : null, want: +(d.vWant ?? 0).toFixed(1), thr: +(ph.throttle ?? 0).toFixed(2), brk: +(ph.brake ?? 0).toFixed(2), rs: +Math.max(ph.wheels[2].slide, ph.wheels[3].slide).toFixed(1), fs: +Math.max(ph.wheels[0].slide, ph.wheels[1].slide).toFixed(1), lat: +ph.lateral.toFixed(1), line: +ln.latAt(s0).toFixed(1), hw: +T.hwNear(ph.trackIndex).toFixed(1), yaw: +dy.toFixed(2), crowd: +(d.crowdW ?? 0).toFixed(2), gap: +gap.toFixed(1), along: +along.toFixed(1), off: +(d.offset ?? 0).toFixed(1), surf: ph.surface, mist: d.mistake?.kind ?? '-', tmp: Math.round(Math.min(...ph.wheels.map((w) => w.temp))), lap: Math.floor(e.progress / P.length) + 1 });
+        sp.h.push({ t: +race.time.toFixed(1), s: Math.round(s0), v: +ph.speed.toFixed(1), plan: +(ln.vAt(s0)).toFixed(1), clear: ln.vAtClear ? +ln.vAtClear(s0).toFixed(1) : null, want: +(d.vWant ?? 0).toFixed(1), thr: +(ph.throttle ?? 0).toFixed(2), brk: +(ph.brake ?? 0).toFixed(2), rs: +Math.max(ph.wheels[2].slide, ph.wheels[3].slide).toFixed(1), fs: +Math.max(ph.wheels[0].slide, ph.wheels[1].slide).toFixed(1), lat: +ph.lateral.toFixed(1), line: +ln.latAt(s0).toFixed(1), hw: +T.hwNear(ph.trackIndex).toFixed(1), yaw: +dy.toFixed(2), crowd: +(d.crowdW ?? 0).toFixed(2), gap: +gap.toFixed(1), along: +along.toFixed(1), off: +(d.offset ?? 0).toFixed(1), surf: ph.surface, air: ph.airborne ? 1 : 0, mist: d.mistake?.kind ?? '-', tmp: Math.round(Math.min(...ph.wheels.map((w) => w.temp))), lap: Math.floor(e.progress / P.length) + 1 });
         if (sp.h.length > 40) sp.h.shift();
       }
       if (Math.abs(dy) > 1.0 && ph.speed > 8 && race.time - sp.last > 20 && race.time > 12) { sp.last = race.time; console.log('SPIN ' + JSON.stringify({ car: e.racer.code, s: Math.round(ph.trackS), lap: Math.floor(e.progress / P.length) + 1, t: +race.time.toFixed(1), h: sp.h.slice() })); }
