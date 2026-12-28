@@ -297,3 +297,5 @@ for (const e of race.order) {
 if (process.env.HITS) console.log('HITS', JSON.stringify([...globalThis.__hits].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k * 50}:${n}`)));
 
 if (process.env.OFFLOG && globalThis.__off) console.log('OFFBINS ' + JSON.stringify([...globalThis.__off].sort((a, b) => a[0] - b[0]).map(([b, t]) => [b * 50, +t.toFixed(1)])));
+
+if (process.env.SPINLOG) { const by = {}; for (const e of race.entries) { const d = e.driver, k = e.style?.name ?? '?'; const o = (by[k] ??= { snaps: 0, drawn: 0, caught: 0, mistakes: 0 }); o.snaps += d.snaps ?? 0; o.drawn += d.snapsDrawn ?? 0; o.caught += d.snapsCaught ?? 0; o.mistakes += d.mistakes ?? 0; } console.log('SNAPS ' + JSON.stringify(by)); }
