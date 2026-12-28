@@ -12,7 +12,47 @@ export default {
   name: "Nürburgring",
   country: "Germany",
   realLength: 5148, // metres, official lap length
-  width: 14,
+  width: 10,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, rounded to 0.5 m (+-1 m), no stretch
+  // below the FIA's 10 m; some blocks under the trees and over junctions read few rows or a wildly wide road (20 m+), and were
+  // read from their neighbours and the strips; see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 13, width: 14 }, // the start straight and the pit lane's exit (255 m), kept at the old 14 m (the lane is laid out against it; 14-16.5 m measured)
+    { at: 301, width: 14 }, // 14 m
+    { at: 335, width: 15 }, // the run to the RAVENOL-S: 14-17.7 m measured
+    { at: 559, width: 15 }, // 15 m
+    { at: 609, width: 12 }, // AMG Arena: 10.7-13.3 m measured
+    { at: 720, width: 12 }, // 12 m
+    { at: 759, width: 14.5 }, // the run to the Mercedes-Arena: 14-15 m measured
+    { at: 879, width: 14.5 }, // 14.5 m
+    { at: 918, width: 14 }, // 14 m (14.1-14.8 m measured; one block read 21 m across a junction)
+    { at: 1100, width: 14 }, // 14 m
+    { at: 1127, width: 13 }, // 12.9 m measured
+    { at: 1166, width: 10 }, // the Mercedes-Arena infield: 9-11 m between the edge lines, the FIA reference width of 10 m as the floor
+    { at: 1628, width: 10 }, // 10 m
+    { at: 1664, width: 14 }, // 14.1 m measured
+    { at: 1712, width: 13.5 }, // the Dunlop-Kehre approach: 12.3-15.3 m measured (the edge detection finds few rows under the trees)
+    { at: 2077, width: 13.5 }, // 13.5 m
+    { at: 2117, width: 12 }, // Goodyear-Kehre: 12 m
+    { at: 2187, width: 12 }, // 12 m
+    { at: 2227, width: 10.5 }, // the Michael-Schumacher-S approach: 9.6-11.6 m measured
+    { at: 2341, width: 10.5 }, // 10.5 m
+    { at: 2370, width: 14.5 }, // 14.8-14.9 m measured
+    { at: 2427, width: 14.5 }, // 14.5 m
+    { at: 2467, width: 10 }, // Michael-Schumacher-S: 9.6-10.3 m measured, 10 m, the floor
+    { at: 2687, width: 10 }, // 10 m
+    { at: 2726, width: 11.5 }, // 11.3-11.6 m measured
+    { at: 2789, width: 11.5 }, // 11.5 m
+    { at: 2833, width: 12.5 }, // Xiaomi Kurve approach: 11.9-12.7 m measured
+    { at: 3096, width: 12.5 }, // 12.5 m
+    { at: 3126, width: 14.5 }, // Xiaomi Kurve: 14.4-14.7 m measured
+    { at: 3186, width: 14.5 }, // 14.5 m
+    { at: 3228, width: 12 }, // BILSTEIN-Kurve to the Veedol-Schikane: 11.4-12.5 m measured, 12 m
+    { at: 4276, width: 12 }, // 12 m
+    { at: 4336, width: 14 }, // the run to the pit entry (4391 m), through the Hyundai N Kurve to the lane's exit: the old 14 m
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 50.3340012, lon: 6.9452991, projLat: 50.3315 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
