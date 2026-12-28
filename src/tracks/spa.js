@@ -47,8 +47,7 @@ export default {
     { at: 6370, width: 12 }, // 12 m measured before the Bus Stop
     { at: 6450, width: 12 }, // 12 m
     { at: 6490, width: 11 }, // Bus Stop: 10.8-11.6 m measured
-    { at: 6540, width: 11 }, // 11 m, to the pit entry
-    { at: 6560, width: 14 }, // the pit entry (6552 m) to the lane exit: the old 14 m
+    { at: 6540, width: 14 }, // the pit entry (6552 m) to the lane exit: the old 14 m
   ],
   // projection origin of the points (equirectangular), for scripts/fetch-elevation.mjs
   geo: { lat: 50.437, lon: 5.97 },
