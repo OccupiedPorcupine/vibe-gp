@@ -26,9 +26,8 @@ export default {
   // laid out against it.
   widths: [
     { at: 0, width: 14 }, // pit straight, kept at the old 14 m: the pit lane is laid out against it (the measured 12.5-14.5 m)
-    { at: 300, width: 14 }, // pit lane exit after the Senna S, still 14 m
-    { at: 325, width: 11 }, // T2 to T3: 10-12 m, wall on the outside
-    { at: 425, width: 10 }, // the run down to T3: 9.5-10.5 m (the FIA minimum is 10 m, the floor)
+    { at: 420, width: 14 }, // the pit lane's exit is at 393 m: the road keeps 14 m as far as the lane runs beside it
+    { at: 470, width: 10 }, // the run down to T3: 9.5-10.5 m (the FIA minimum is 10 m, the floor)
     { at: 675, width: 11 }, // 10.5-11 m before T3
     { at: 750, width: 10 }, // T3-T4 and the run to T5: 9.5-10.5 m between the edge lines
     { at: 1225, width: 11 }, // 11 m on the T5 exit, T6-T7 esses
@@ -50,10 +49,8 @@ export default {
     { at: 2800, width: 12.5 }, // the Casino straight's start: 12-13 m (no imagery rows at 2875-3050: the bridge's shadow; the strip reads 12.5-13 m)
     { at: 3300, width: 11 }, // the Casino straight down the rowing basin: 10.5-11 m
     { at: 3475, width: 10 }, // 10 m down to the final chicane
-    { at: 3900, width: 11 }, // the final chicane (T13): 11 m
-    { at: 3950, width: 13 }, // the Wall of Champions exit: 13 m
-    { at: 4025, width: 12 }, // 12 m
-    { at: 4100, width: 14 }, // the pit straight again, kept at 14 m (pit lane)
+    { at: 3850, width: 10 }, // 10 m down to the final chicane
+    { at: 3880, width: 14 }, // the pit entry (3893 m) to the pit straight, kept at the old 14 m: the lane is laid out against it (the final chicane reads 11-13 m)
   ],
   // projection origin of the points (the start line; scale taken at 45.505 N), for scripts/fetch-elevation.mjs
   geo: { lat: 45.500082, lon: -73.5227086, projLat: 45.505 },
