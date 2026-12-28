@@ -13,7 +13,30 @@ export default {
   name: "Interlagos",
   country: "Brazil",
   realLength: 4309, // metres, official lap length
-  width: 14,
+  width: 12,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, rounded to 0.5 m (+-1 m), no stretch
+  // below 12 m, the minimum of the circuit's published 12-15 m (Prefeitura de Sao Paulo): the detection reads 6-10 m on
+  // long stretches (the Reta Oposta, Ferradura, the run to Juncao), where trees and building shadows cover the edge lines,
+  // so 12 m is the published floor there, not a measurement; see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 10, width: 14 }, // the pit straight and the start, kept at the old 14 m (the lane is laid out against it; 11-12.7 m measured beside it)
+    { at: 1070, width: 14 }, // the pit lane's exit is at 1054 m (it runs past the Senna S and the Curva do Sol): the road keeps 14 m as far as the lane runs beside it
+    { at: 1133, width: 12 }, // 12 m: the published minimum (see the note above); 7-12 m measured from Reta Oposta to Descida do Lago, in tree and building shadow
+    { at: 1440, width: 12 }, // 12 m
+    { at: 1500, width: 12.5 }, // Descida do Lago exit: 11.4-13.2 m measured
+    { at: 1700, width: 12.5 }, // 12.5 m
+    { at: 1741, width: 12 }, // Ferradura and Curva do Laranjinha: 6-10 m measured (shadow), 12 m, the published minimum
+    { at: 2230, width: 12 }, // 12 m
+    { at: 2269, width: 13.5 }, // the Esse and Pinheirinho: 12.6-15.4 m measured
+    { at: 2689, width: 13.5 }, // 13.5 m
+    { at: 2738, width: 14.5 }, // Bico de Pato: 14.5-16 m measured
+    { at: 2831, width: 15 }, // 15 m, the published maximum
+    { at: 2867, width: 12 }, // the run to Mergulho and Juncao: 10-12.5 m measured, 12 m
+    { at: 3688, width: 12 }, // Juncao to Subida dos Boxes: 7.5-11.5 m measured, the stretch under the trees at Cafe unreadable: 12 m
+    { at: 3760, width: 14 }, // the pit entry (3924 m) to the lane exit: the old 14 m
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: -23.7032203, lon: -46.7001284, projLat: -23.7036 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
