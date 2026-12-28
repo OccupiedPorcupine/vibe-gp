@@ -23,6 +23,7 @@ export default {
   // 11 m; see the comment in scripts/circuits.mjs
   widths: [
     { at: 0, width: 14 }, // pit straight and the grid, kept at the old 14 m (the pit lane is laid out against it; 12-14.5 m measured)
+    { at: 195, width: 14 }, // the lane's exit is at 170 m: the road keeps 14 m as far as it runs beside it
     { at: 321, width: 12.5 }, // the run to Turn 1: 12.5 m
     { at: 400, width: 11 }, // Turns 1-2 and the run along Albert Road: 9-11.5 m between the edge lines; 11 m here, the FIA minimum (floor)
     { at: 1100, width: 12 }, // 12 m
@@ -37,7 +38,8 @@ export default {
     { at: 4149, width: 13.5 }, // 13.5 m out of the final chicane run (13-14.8 m)
     { at: 4246, width: 12.5 }, // 12.5 m
     { at: 4298, width: 11.5 }, // 11-12 m back along the lake
-    { at: 4901, width: 14 }, // the pit straight again, kept at 14 m (pit lane)
+    { at: 4618, width: 11.5 }, // 11.5 m
+    { at: 4678, width: 14 }, // the pit entry (4707 m) and the pit straight, kept at the old 14 m (the pit lane is laid out against it)
   ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: -37.850058, lon: 144.9689868, projLat: -37.8497 },

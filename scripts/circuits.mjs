@@ -56,6 +56,7 @@ export const CIRCUITS = {
       // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
       at: [
         [-37.850058, 144.968987, 14, "pit straight and the grid, kept at the old 14 m (the pit lane is laid out against it; 12-14.5 m measured)"],
+        [-37.848775, 144.967390, 14, "the lane's exit is at 170 m: the road keeps 14 m as far as it runs beside it"],
         [-37.847984, 144.966379, 12.5, "the run to Turn 1: 12.5 m"],
         [-37.847421, 144.966079, 11, "Turns 1-2 and the run along Albert Road: 9-11.5 m between the edge lines; 11 m here, the FIA minimum (floor)"],
         [-37.842259, 144.962158, 12, "12 m"],
@@ -70,7 +71,8 @@ export const CIRCUITS = {
         [-37.853372, 144.978547, 13.5, "13.5 m out of the final chicane run (13-14.8 m)"],
         [-37.853593, 144.977445, 12.5, "12.5 m"],
         [-37.853703, 144.976893, 11.5, "11-12 m back along the lake"],
-        [-37.852390, 144.971908, 14, "the pit straight again, kept at 14 m (pit lane)"],
+        [-37.852274, 144.974380, 11.5, "11.5 m"],
+        [-37.852215, 144.973858, 14, "the pit entry (4707 m) and the pit straight, kept at the old 14 m (the pit lane is laid out against it)"],
       ],
     },
   },
