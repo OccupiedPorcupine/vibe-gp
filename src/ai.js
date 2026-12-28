@@ -54,6 +54,9 @@ const WALL_MARGIN = 2.2; // m between the racing line and a wall face
 const CROWD_BLEND = 0.6, CROWD_ALONG = 6, CROWD_SIDE = 4; // s, m, m: see AIDriver.crowd
 // a car alongside is judged where it will be PREDICT s from now as well as where it is (#287): its sideways speed
 const PREDICT = 0.5;
+// conceding a corner (#287, #280): squeezed against the edge by a car alongside that is ahead or level, the outside car lifts to this
+// much (m/s) under its speed and tucks in behind; squeezed = our gap from it would put us within EDGE_KEEP m of the road's edge ahead
+const CONCEDE = { slower: 4, edge: 0.8, level: -1.5 };
 const NARROW_REF = 14; // m: racing cars take corners on a road narrower than this (or the track's default width) slower, see narrow
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_CLOSE = 3; // no-resets mode: m a forward move must close on the road to count as going, when it can only crawl (gravel)
@@ -964,7 +967,7 @@ export class AIDriver {
         if (Math.abs(dlEff) >= 3.5 + extra) continue;
         const slot = dlEff > 0 ? nextL : nextR;
         if (slot && Math.abs(dlEff) >= Math.abs(slot.dl)) continue;
-        const rec = { op, lat: opLatEff, dl: dlEff, extra };
+        const rec = { op, lat: opLatEff, dl: dlEff, extra, d };
         if (dlEff > 0) nextL = rec; else nextR = rec;
       }
     }
@@ -1031,6 +1034,13 @@ export class AIDriver {
       // alongside: hold our side, give each other a car's width
       const side = besideDl > 0 ? -1 : 1; // the other car is left of us: lean right
       want = clampLat(besideLat + side * (3.3 + besideExtra)) - lineLat;
+      // the road runs out where we're heading (a corner exit): the gap would put us on the edge or past it. If the other
+      // car is ahead or level, give way: lift, and drop in behind it rather than both holding our side
+      const reach = this.line.limits(s + Math.max(10, v * PREDICT));
+      const target = besideLat + side * (3.3 + besideExtra);
+      if (near.d > CONCEDE.level && (side < 0 ? target < reach.right + CONCEDE.edge : target > reach.left - CONCEDE.edge)) {
+        follow = Math.min(follow, Math.max(0, near.op.speed - CONCEDE.slower));
+      }
       if (sandwich) {
         // a car on the other side too: keep a car's width from both, as near the first one's gap as the other lets us;
         // with no room for both, the middle
