@@ -1253,6 +1253,52 @@ export const CIRCUITS = {
     // 55 m (German Wikipedia, Nürburgring infobox), from the Veedol-Schikane at the top down to the
     // Dunlop/Goodyear hairpin. EU-DEM shows 53.5 m with the same shape and no steps; scaled to the figure.
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, range: 55 },
+    // FIA's licence gives the Grand-Prix-Strecke a reference width of 10 m (the list of 2025-05-06); no published width for the lap
+    // was found, so that is the floor. `width` is the default and the narrowest stretch; minGap keeps the old 14 m default's
+    // value (14 + 7.5 m), so the lap's geometry does not change.
+    width: 10, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, rounded to 0.5 m (+-1 m), no stretch
+        below the FIA's 10 m; some blocks under the trees and over junctions read few rows or a wildly wide road (20 m+), and were
+        read from their neighbours and the strips; see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [50.333937, 6.945200, 14, "the start straight and the pit lane's exit (255 m), kept at the old 14 m (the lane is laid out against it; 14-16.5 m measured)"],
+        [50.332141, 6.942245, 14, "14 m"],
+        [50.331940, 6.941778, 15, "the run to the RAVENOL-S: 14-17.7 m measured"],
+        [50.333097, 6.941669, 15, "15 m"],
+        [50.333494, 6.941383, 12, "AMG Arena: 10.7-13.3 m measured"],
+        [50.333541, 6.939891, 12, "12 m"],
+        [50.333448, 6.939347, 14.5, "the run to the Mercedes-Arena: 14-15 m measured"],
+        [50.332721, 6.938938, 14.5, "14.5 m"],
+        [50.332714, 6.939498, 14, "14 m (14.1-14.8 m measured; one block read 21 m across a junction)"],
+        [50.331326, 6.939796, 14, "14 m"],
+        [50.331061, 6.939721, 13, "12.9 m measured"],
+        [50.330706, 6.939625, 10, "the Mercedes-Arena infield: 9-11 m between the edge lines, the FIA reference width of 10 m as the floor"],
+        [50.327263, 6.940427, 10, "10 m"],
+        [50.327072, 6.940135, 14, "14.1 m measured"],
+        [50.326770, 6.939270, 13.5, "the Dunlop-Kehre approach: 12.3-15.3 m measured (the edge detection finds few rows under the trees)"],
+        [50.324650, 6.935914, 13.5, "13.5 m"],
+        [50.324441, 6.935476, 12, "Goodyear-Kehre: 12 m"],
+        [50.323960, 6.934873, 12, "12 m"],
+        [50.324024, 6.934339, 10.5, "the Michael-Schumacher-S approach: 9.6-11.6 m measured"],
+        [50.324772, 6.934617, 10.5, "10.5 m"],
+        [50.325026, 6.935016, 14.5, "14.8-14.9 m measured"],
+        [50.325408, 6.935614, 14.5, "14.5 m"],
+        [50.325663, 6.936012, 10, "Michael-Schumacher-S: 9.6-10.3 m measured, 10 m, the floor"],
+        [50.327315, 6.937226, 10, "10 m"],
+        [50.327664, 6.937099, 11.5, "11.3-11.6 m measured"],
+        [50.328193, 6.937236, 11.5, "11.5 m"],
+        [50.328536, 6.937405, 12.5, "Xiaomi Kurve approach: 11.9-12.7 m measured"],
+        [50.330850, 6.938557, 12.5, "12.5 m"],
+        [50.331107, 6.938684, 14.5, "Xiaomi Kurve: 14.4-14.7 m measured"],
+        [50.331611, 6.938622, 14.5, "14.5 m"],
+        [50.331779, 6.938127, 12, "BILSTEIN-Kurve to the Veedol-Schikane: 11.4-12.5 m measured, 12 m"],
+        [50.336708, 6.946183, 12, "12 m"],
+        [50.337115, 6.946662, 14, "the run to the pit entry (4391 m), through the Hyundai N Kurve to the lane's exit: the old 14 m"],
+      ],
+    },
   },
   nordschleife: {
     name: 'Nürburgring Nordschleife', country: 'Germany', realLength: 25378, dir: 'cw',
