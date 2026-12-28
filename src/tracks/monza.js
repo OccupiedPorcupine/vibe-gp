@@ -18,13 +18,13 @@ export default {
   // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
   // current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, checked on the
   // straightened strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 10 m (the detection
-  // reads 8.6-9.7 m between the inner edges of the lines on most of the lap, about 10 m between their
-  // centres); see the comment in scripts/circuits.mjs
+  // reads 8.6-9.7 m between the inner edges of the lines on most of the lap, below the 10 m minimum,
+  // so 10 m is the FIA floor, not a measurement); see the comment in scripts/circuits.mjs
   widths: [
     { at: 0, width: 14 }, // the pit straight, kept at the old 14 m (the pit lane is laid out against it; 11.6-12.6 m measured beside the lane)
     { at: 210, width: 14 }, // the pit lane's exit is at 184 m: the road keeps 14 m as far as the lane runs beside it
     { at: 260, width: 11 }, // 11-12 m after the first corner approach (10.3-12 m)
-    { at: 330, width: 10 }, // Variante del Rettifilo to the Roggia and Lesmo: 8.6-9.7 m between the inner edges of the edge lines (about 10 m between their centres), floored at the FIA's 10 m
+    { at: 330, width: 10 }, // Variante del Rettifilo to the Roggia and Lesmo: 8.6-9.7 m between the inner edges of the edge lines, so the 10 m is the FIA's minimum used as the floor
     { at: 4798, width: 10 }, // the Parabolica exit
     { at: 4848, width: 11 }, // 10.8-11.3 m on the approach to the pit straight
     { at: 5149, width: 11 }, // 11 m
