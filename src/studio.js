@@ -1,7 +1,8 @@
 // Car studio (studio.html): one team's car on a turntable-style grid of fixed views, for
 // comparing the model against photos of the real car. Dev tool, not part of the game.
 //
-//   studio.html?team=<id>[&view=grid|side|front|rear|top|three|threeRear][&w=1600&h=1000]
+//   studio.html?team=<id>[&view=grid|side|front|rear|top|three|threeRear][&w=1600&h=1000][&webgl=1]
+//   (webgl=1: the WebGL2 backend, as in the game; headless Chrome has no WebGPU adapter)
 //   (team=safetycar: the safety car, src/gtCar.js)
 //
 // Sets window.__studio = { ready, renderer, adapter } once the frame is drawn
@@ -34,14 +35,14 @@ const view = q.get('view') ?? 'grid';
 const W = +(q.get('w') ?? innerWidth), H = +(q.get('h') ?? innerHeight);
 
 async function main() {
-  const renderer = new THREE.WebGPURenderer({ antialias: true });
+  const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: q.has('webgl') });
   renderer.setPixelRatio(1);
   renderer.setSize(W, H);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.shadowMap.enabled = true;
-  renderer.setScissorTest(true);
   document.body.appendChild(renderer.domElement);
   await renderer.init();
+  renderer.setScissorTest(true); // after init: the WebGL backend has no context before it
 
   let adapter = 'unknown';
   const be = renderer.backend;
