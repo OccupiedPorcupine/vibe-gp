@@ -13,7 +13,43 @@ export default {
   name: 'Spa-Francorchamps',
   country: 'Belgium',
   realLength: 7004, // metres, official lap length
-  width: 14,
+  width: 10,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, rounded to 0.5 m (+-1 m),
+  // no stretch below the FIA's 10 m reference width (the list of licensed circuits of 2025-05-06); see the comment in
+  // scripts/circuits.mjs's other width entries
+  widths: [
+    { at: 10, width: 14 }, // pit straight, the grid and La Source, kept at the old 14 m (the lane is laid out against it; 14-17 m measured)
+    { at: 360, width: 14 }, // the lane's exit is at 354 m: 14 m as far as it runs beside it
+    { at: 400, width: 12 }, // the run to Eau Rouge: 11-12.2 m measured
+    { at: 540, width: 10.5 }, // 10.5-11 m measured
+    { at: 600, width: 10 }, // Eau Rouge and Raidillon: 7.6-9.8 m measured, 10 m here, the FIA reference width (floor)
+    { at: 1130, width: 10 }, // 10 m
+    { at: 1180, width: 10.5 }, // 10.5-10.8 m measured
+    { at: 1290, width: 10.5 }, // 10.5 m
+    { at: 1320, width: 10 }, // 8 m measured at the start of the Kemmel straight: 10 m, the floor
+    { at: 1440, width: 10 }, // 10 m
+    { at: 1470, width: 11 }, // Kemmel straight: 11-11.6 m measured
+    { at: 2070, width: 11 }, // 11 m
+    { at: 2110, width: 10 }, // 8.2-11 m measured through Les Combes and Malmedy: 10 m, the floor
+    { at: 3120, width: 10 }, // 7.7-10 m measured through Bruxelles and Speaker's Corner: 10 m, the floor
+    { at: 3180, width: 10.5 }, // 10.4-11 m measured
+    { at: 3300, width: 10.5 }, // 10.5 m
+    { at: 3340, width: 10 }, // Pouhon to Stavelot and Courbe Paul: 7.7-10.9 m measured, 10 m, the floor
+    { at: 5480, width: 10 }, // 10 m
+    { at: 5520, width: 10.5 }, // 10-10.6 m measured
+    { at: 5740, width: 10.5 }, // 10.5 m
+    { at: 5780, width: 10 }, // Blanchimont: 10 m
+    { at: 6040, width: 10 }, // 10 m
+    { at: 6080, width: 11 }, // the run to the Bus Stop: 10.8-11.3 m measured
+    { at: 6300, width: 11 }, // 11 m
+    { at: 6370, width: 12 }, // 12 m measured before the Bus Stop
+    { at: 6450, width: 12 }, // 12 m
+    { at: 6490, width: 11 }, // Bus Stop: 10.8-11.6 m measured
+    { at: 6540, width: 11 }, // 11 m, to the pit entry
+    { at: 6560, width: 14 }, // the pit entry (6552 m) to the lane exit: the old 14 m
+  ],
   // projection origin of the points (equirectangular), for scripts/fetch-elevation.mjs
   geo: { lat: 50.437, lon: 5.97 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
