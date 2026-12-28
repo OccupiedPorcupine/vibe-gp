@@ -472,6 +472,7 @@ const PIT_TURN_IN = { maxAngle: 0.7, minSpeed: 6, maxGap: 9 }; // rad, m/s, m: p
 const SNAP = { slide: 1.5, delay: 0.12, hold: 0.6, settle: 1.2, gain: 3 }; // a snap's catch: the rear slide that starts the reaction, its delay (s), how long it lasts at least (s), the slide that keeps it up, the countersteer gain
 const PIT_IN = 2.5; // m inside the track edge where the lane counts as having left the track
 const PIT_ROOM = HULL.y1 + 0.5; // m: the car's aim in the lane stays this far inside its garage-side edge
+const PIT_BRAKE_EARLY = 12; // m: the approach's braking is worked back from this far before the turn-off, so a car that brakes late or understeers on the kerb is slow enough to stay on the asphalt and off the gore where the lane's wall begins (Miami's entry, #279)
 const PIT_MISS = 15; // m past where the lane should have taken the car (it never got onto it): the stop is off
 // share of the tyres' grip the lane's own speed profile counts on in its bends (laneGuide). 0.8 had cars arrive at
 // Las Vegas's tight entry bend too fast to hold it with a full field's slipstream and run into the wall (#152)
@@ -1361,7 +1362,7 @@ export class AIDriver {
           const here = pit.poseAt(Math.min(pit.length, Math.max(0, car.pitS)), 0);
           if (v > PIT_TURN_IN.minSpeed && Math.abs(turn) > PIT_TURN_IN.maxAngle && Math.hypot(here.x - car.position.x, here.z - car.position.z) > PIT_TURN_IN.maxGap) return this.abandonPit('offLine');
         }
-        vt = Math.min(this.line.vAt(s + 3 + v * 0.08) * this.pace, g.approach(dOff - 3 - v * 0.08));
+        vt = Math.min(this.line.vAt(s + 3 + v * 0.08) * this.pace, g.approach(dOff - 3 - v * 0.08 - PIT_BRAKE_EARLY));
         // and the bends on the way, on the line it takes across to the pit side: tighter than
         // the racing line through a bend towards the lane (Suzuka's and the Nürburgring's
         // entries are on the inside of the last corner), so the line's speed would run it wide
