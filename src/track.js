@@ -45,8 +45,8 @@ const VERGE_UNDER = 0.03; // the main verges' grass sits this far under the road
 
 /**
  * Pit lane surface. uv.x = metres along the lane, uv.y = metres across from the lane
- * centre towards the garages. White line on the track side, white line between the
- * fast lane and the working lane, yellow pit-box dividers in front of each garage.
+ * centre towards the garages. Yellow pit-box dividers in front of each garage. (The white
+ * line on the track side and the one between the fast and the working lane are decals, Track.laneLines.)
  * Drawn on top where the lane overlaps the track at the merges.
  */
 function pitLaneMaterial(garageStart, pitch, garages) {
@@ -58,8 +58,6 @@ function pitLaneMaterial(garageStart, pitch, garages) {
   const across = uv().y, along = uv().x;
   const working = step(PIT.hw + 0.1, across); // working lane in front of the garages
   let c = mix(tarmac, color(0x55565a).add(grain.mul(0.05)), working);
-  const white = step(across, -PIT.hw + 0.25).add(step(abs(across.sub(PIT.hw)), 0.1)).clamp(0, 1);
-  c = mix(c, color(0xe8e8e8), white);
   if (garages > 0) {
     const t = along.sub(garageStart).div(pitch);
     const inBoxes = step(0, t).mul(step(t, garages)).mul(working);
@@ -410,6 +408,42 @@ export class Track {
     return Array.from(r.lat, (lat, m) => [pit.px[j] + lx * lat, r.y[m] + LANE_TOP, pit.pz[j] + lz * lat]);
   }
 
+  /**
+   * The pit lane's white lines, as paint on the lane: the one along its track side and the one
+   * between the fast lane and the working lane. Each starts where it clears the track's asphalt
+   * (the pit entry's line comes off the track's own edge line, the exit's runs back into it)
+   * rather than crossing the racing surface where the lane overlaps it at its ends.
+   */
+  laneLines(group, material) {
+    const P = this.path, pit = P.pit;
+    const clear = (j, a, w) => {
+      const x = pit.px[j] + pit.leftX(j) * pit.outer * a, z = pit.pz[j] + pit.leftZ(j) * pit.outer * a;
+      const q = P.query(x, z, pit.mainI[j], 30);
+      return Math.abs(q.lateral) >= P.hwI[q.i] + w + 0.15;
+    };
+    for (const [a, w] of [[-PIT.hw + 0.125, 0.125], [PIT.hw, 0.1]]) {
+      let from = -1;
+      for (let j = 0; j <= pit.N; j++) {
+        const ok = j < pit.N && clear(j, a, w);
+        if (ok && from < 0) from = j;
+        if (!ok && from >= 0) {
+          if (j - from >= 2) group.add(this.mesh(this.laneLine(from, j - 1, a, w), material));
+          from = -1;
+        }
+      }
+    }
+  }
+
+  /** A line of half-width w at lateral a on the pit lane, from sample j0 to j1, PAINT_LIFT over its surface. */
+  laneLine(j0, j1, a, w) {
+    const pit = this.path.pit, o = pit.outer;
+    const at = (j, lat) => [pit.px[j] + pit.leftX(j) * o * lat, pit.rowY(j, lat) + LANE_TOP + PAINT_LIFT, pit.pz[j] + pit.leftZ(j) * o * lat];
+    return ribbonGeometry(j1 - j0 + 1, (k) => {
+      const j = j0 + k;
+      return { a: at(j, a - w), b: at(j, a + w), na: slopeNormal(pit.grade[j], pit.tx[j], pit.tz[j]), uva: [0, 0], uvb: [1, 0] };
+    });
+  }
+
   /** Height of the pit lane as drawn at (x, z). */
   laneHeight(x, z, hint) {
     const pit = this.path.pit, q = pit.query(x, z, hint);
@@ -727,6 +761,7 @@ export class Track {
 
     // speed-limit lines across the lane
     const paint = layered(simpleMaterial(0xf2f2f2, 0.6), 3);
+    this.laneLines(g, paint);
     for (const s of [pit.limitStart, pit.limitEnd]) {
       g.add(this.mesh(this.lanePaint(pit.poseAt(s), -PIT.hw, -0.3, PIT.hw, 0.3), paint));
     }
