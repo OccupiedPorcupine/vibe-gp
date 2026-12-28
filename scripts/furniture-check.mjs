@@ -185,9 +185,9 @@ for (const def of defs) {
   });
   const offTxt = offs.length ? `${Math.min(...offs).toFixed(1)}/${(offs.reduce((a, b) => a + b, 0) / offs.length).toFixed(1)}/${Math.max(...offs).toFixed(1)}` : '-';
   const nRun = plan.boards.filter((b) => b.mount === 'runoff').length;
-  rows.push([def.id, plan.zones.length, withBoards, plan.boards.length, perDist.join('/'), `${nRun}/${plan.boards.length - nRun}`, offTxt, plan.posts.length, low.posts.length, plan.signs.map((s) => s.face).join(' '), bad.length]);
+  rows.push([def.id, plan.zones.length, withBoards, plan.boards.length - plan.turns.length, perDist.join('/'), `${nRun}/${plan.boards.length - nRun}`, offTxt, plan.posts.length, low.posts.length, `${plan.turns.length}/${(def.corners ?? []).length}`, plan.signs.map((s) => s.face).join(' '), bad.length]);
   // the boards don't depend on the posts' spacing (the game's Low has the same ones as the headless races)
-  if (JSON.stringify(low.boards) !== JSON.stringify(plan.boards)) { bad.push('boards differ on Low'); failures++; rows.at(-1)[10]++; }
+  if (JSON.stringify(low.boards) !== JSON.stringify(plan.boards)) { bad.push('boards differ on Low'); failures++; rows.at(-1)[11]++; }
   if (VERBOSE) {
     for (const z of plan.zones) {
       console.log(`  ${def.id} corner s=${(z.corner * P.ds).toFixed(0)} (${z.turn > 0 ? 'left' : 'right'}): ${(z.vTop * 3.6).toFixed(0)} -> ${(z.vLow * 3.6).toFixed(0)} km/h, braking from s=${(z.top * P.ds).toFixed(0)}; boards ${z.boards.join(' ') || '-'}${z.missed.length ? ` (no room: ${z.missed.join(' ')})` : ''}`);
@@ -196,12 +196,12 @@ for (const def of defs) {
   for (const b of bad) console.log(`  FAIL ${def.id}: ${b}`);
 }
 
-const head = ['track', 'zones', 'w/ boards', 'boards', '300/200/100/50', 'run-off/wall', 'off kerb (m)', 'posts', 'posts (Low)', 'pit signs', 'failures'];
+const head = ['track', 'zones', 'w/ boards', 'boards', '300/200/100/50', 'run-off/wall', 'off kerb (m)', 'posts', 'posts (Low)', 'turn boards/corners', 'pit signs', 'failures'];
 const w = head.map((h, k) => Math.max(h.length, ...rows.map((r) => String(r[k]).length)));
 const fmt = (r) => r.map((c, k) => String(c).padEnd(w[k])).join('  ');
 console.log(fmt(head));
 for (const r of rows) console.log(fmt(r));
 const tot = (k) => rows.reduce((a, r) => a + r[k], 0);
 const mounts = rows.reduce((a, r) => { const [x, y] = r[5].split('/').map(Number); return [a[0] + x, a[1] + y]; }, [0, 0]);
-console.log(`\n${rows.length} tracks: ${tot(1)} major braking zones, ${tot(3)} boards (${mounts[0]} on the run-off, ${mounts[1]} on a barrier), ${tot(7)} marshal posts (${tot(8)} on Low), ${rows.reduce((a, r) => a + r[9].split(' ').filter(Boolean).length, 0)} pit-lane signs; ${failures} failures (boards on a road, kerb, the pit lane or behind a barrier; posts or signs on the road, run-off, barriers or pit lane)`);
+console.log(`\n${rows.length} tracks: ${tot(1)} major braking zones, ${tot(3)} braking boards and ${rows.reduce((a, r) => a + parseInt(r[9], 10), 0)} turn boards (${mounts[0]} on the run-off, ${mounts[1]} on a barrier), ${tot(7)} marshal posts (${tot(8)} on Low), ${rows.reduce((a, r) => a + r[9].split(' ').filter(Boolean).length, 0)} pit-lane signs; ${failures} failures (boards on a road, kerb, the pit lane or behind a barrier; posts or signs on the road, run-off, barriers or pit lane)`);
 process.exit(failures ? 1 : 0);

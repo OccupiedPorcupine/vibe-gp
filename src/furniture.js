@@ -37,13 +37,20 @@ const SINK = 0.6; // m: legs and cabins reach this far under the ground they sta
 const PANEL_GLOW = 2.5; // the panel's standby glow at night, times its (dim) atlas colour
 const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
 
-let atlas = null;
+// The turn boards' faces (a number and a name each, per circuit) are cells in rows under the
+// fixed ones, so the same atlas serves every part of the one mesh: built per circuit, once.
+const TURN = { w: 270, h: 180, px: 288, py: 198, perRow: 3 };
+const turnCell = (k) => [12 + (k % TURN.perRow) * TURN.px, S + 12 + Math.floor(k / TURN.perRow) * TURN.py, TURN.w, TURN.h];
+const atlasHeight = (turns) => S + (turns.length ? 12 + Math.ceil(turns.length / TURN.perRow) * TURN.py : 0);
+const atlases = new Map(); // by what the turn boards say
 
-/** The atlas texture (built once, shared by every circuit). */
-function furnitureAtlas() {
-  if (atlas) return atlas;
+/** The atlas texture for these turn boards ({ number, name } each): built once per set, shared. */
+function furnitureAtlas(turns = []) {
+  const sig = turns.map((t) => `${t.number ?? ''}:${t.name ?? ''}`).join('|');
+  if (atlases.has(sig)) return atlases.get(sig);
   const cv = document.createElement('canvas');
-  cv.width = cv.height = S;
+  cv.width = S;
+  cv.height = atlasHeight(turns);
   const g = cv.getContext('2d');
   g.textAlign = 'center';
   g.textBaseline = 'middle';
@@ -157,24 +164,53 @@ function furnitureAtlas() {
     const x = SWATCH.x + n * SWATCH.pitch;
     cell([x, SWATCH.y, SWATCH.size, SWATCH.size], hex(SOLID[k]));
   });
+  // turn boards: white on dark blue, the turn's number big and its name under it (or the name alone, on up to two lines)
+  turns.forEach((t, k) => {
+    const r = turnCell(k), [x, y, w, h] = r, cx = x + w / 2;
+    cell(r, '#14213d', '#ffffff');
+    g.lineWidth = 12;
+    g.strokeStyle = '#ffffff';
+    g.strokeRect(x + 6, y + 6, w - 12, h - 12);
+    g.fillStyle = '#ffffff';
+    if (t.number !== null) {
+      fitText(String(t.number), cx, y + (t.name ? 66 : h / 2 + 4), w - 60, t.name ? 112 : 140);
+      if (t.name) fitText(t.name.toUpperCase(), cx, y + 144, w - 40, 36, 800);
+    } else {
+      const text = t.name.toUpperCase(), words = text.split(' ');
+      g.font = font(50);
+      if (g.measureText(text).width <= w - 40 || words.length < 2) fitText(text, cx, y + h / 2 + 3, w - 40, 50);
+      else {
+        // two lines, split where their widths are closest
+        let best = 1, gap = Infinity;
+        for (let c = 1; c < words.length; c++) {
+          const a = g.measureText(words.slice(0, c).join(' ')).width, b = g.measureText(words.slice(c).join(' ')).width;
+          if (Math.abs(a - b) < gap) [best, gap] = [c, Math.abs(a - b)];
+        }
+        fitText(words.slice(0, best).join(' '), cx, y + h / 2 - 32, w - 40, 50);
+        fitText(words.slice(best).join(' '), cx, y + h / 2 + 34, w - 40, 50);
+      }
+    }
+  });
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  atlas = tex;
-  return atlas;
+  atlases.set(sig, tex);
+  return tex;
 }
 
 /** uv rectangle [u0, v0, u1, v1] of a canvas rect (flipY: canvas row 0 is the top, v = 1). */
-const rectUv = ([x, y, w, h]) => [x / S, 1 - (y + h) / S, (x + w) / S, 1 - y / S];
-const solidUv = (k) => {
-  const n = SOLID_KEYS.indexOf(k), c = (SWATCH.x + n * SWATCH.pitch + SWATCH.size / 2) / S, v = 1 - (SWATCH.y + SWATCH.size / 2) / S;
+const rectUv = ([x, y, w, h], H = S) => [x / S, 1 - (y + h) / H, (x + w) / S, 1 - y / H];
+const solidUv = (k, H = S) => {
+  const n = SOLID_KEYS.indexOf(k), c = (SWATCH.x + n * SWATCH.pitch + SWATCH.size / 2) / S, v = 1 - (SWATCH.y + SWATCH.size / 2) / H;
   return [c, v, c, v];
 };
-const digitUv = (d) => rectUv([DIGIT.x + d * DIGIT.pitch, DIGIT.y, DIGIT.w, DIGIT.h]);
+const digitUv = (d, H = S) => rectUv([DIGIT.x + d * DIGIT.pitch, DIGIT.y, DIGIT.w, DIGIT.h], H);
 
 /** Accumulates quads and boxes in world space into one geometry. */
 class Builder {
-  constructor() {
+  /** H: the atlas's height (px), which the uvs are against. */
+  constructor(H = S) {
+    this.H = H;
     this.pos = []; this.nor = []; this.uv = []; this.glow = []; this.idx = [];
   }
 
@@ -241,24 +277,27 @@ const faceNormal = (f) => [f.F[0] * Math.cos(FACE_TILT), Math.sin(FACE_TILT), f.
  * ground: the ground under it. A braking board on top of a barrier (mount 'wall') stands just
  * over the wall on one post at its outer end, over the concrete. parts: 'plate', 'legs' or both.
  */
+/** A face's rectangle on the atlas: a fixed cell, or a turn board's ('turn3'). */
+const cellRect = (key) => (typeof key === 'string' && key.startsWith('turn') ? turnCell(+key.slice(4)) : CELLS[key]);
+
 function addBoard(b, it, road, ground, cellKey, parts = 'both') {
   const w = it.hw * 2, h = BOARD.h, d = BOARD.depth;
   const f = frame(it.x, road, it.z, it.fx, it.fz);
   const onWall = it.mount === 'wall';
   const y0 = it.kind === 'board' ? (onWall ? BOARD.wallBottom : BOARD.bottom) : SIGN_BOTTOM, yc = y0 + h / 2;
   if (parts !== 'legs') {
-    b.box(f, 0, yc, 0, w, h, d, solidUv('back'));
-    b.quad(f.at(0, yc, d / 2 + 0.004), [f.R[0] * w / 2, 0, f.R[2] * w / 2], [0, h / 2, 0], faceNormal(f), rectUv(CELLS[cellKey]));
+    b.box(f, 0, yc, 0, w, h, d, solidUv('back', b.H));
+    b.quad(f.at(0, yc, d / 2 + 0.004), [f.R[0] * w / 2, 0, f.R[2] * w / 2], [0, h / 2, 0], faceNormal(f), rectUv(cellRect(cellKey), b.H));
   }
   if (parts === 'plate') return;
   const top = y0 + h * 0.8;
   if (onWall) {
     const low = WALL_TOP - 0.25; // into the wall's top
-    b.box(f, it.outer * (w / 2 - 0.15), (low + top) / 2, -d / 2 - 0.04, 0.09, top - low, 0.07, solidUv('steel'));
+    b.box(f, it.outer * (w / 2 - 0.15), (low + top) / 2, -d / 2 - 0.04, 0.09, top - low, 0.07, solidUv('steel', b.H));
     return;
   }
   const low = ground - road - SINK;
-  for (const lx of [-1, 1]) b.box(f, lx * (w / 2 - 0.22), (low + top) / 2, -d / 2 - 0.04, 0.09, top - low, 0.07, solidUv('steel'));
+  for (const lx of [-1, 1]) b.box(f, lx * (w / 2 - 0.22), (low + top) / 2, -d / 2 - 0.04, 0.09, top - low, 0.07, solidUv('steel', b.H));
 }
 
 /**
@@ -269,29 +308,29 @@ function addBoard(b, it, road, ground, cellKey, parts = 'both') {
 function addPost(b, it, road, ground, tx, tz) {
   const f = frame(it.x, road, it.z, it.fx, it.fz); // F: towards the track
   const w = POST.along - 0.3, d = POST.deep - 0.2, low = ground - road - SINK;
-  b.box(f, 0, (low + CABIN_H) / 2, 0, w, CABIN_H - low, d, solidUv('white'));
-  b.box(f, 0, CABIN_H - 0.45, 0, w + 0.02, 0.28, d + 0.02, solidUv('orange'));
-  b.box(f, 0, CABIN_H + 0.06, 0, POST.along, 0.12, POST.deep, solidUv('dark'));
+  b.box(f, 0, (low + CABIN_H) / 2, 0, w, CABIN_H - low, d, solidUv('white', b.H));
+  b.box(f, 0, CABIN_H - 0.45, 0, w + 0.02, 0.28, d + 0.02, solidUv('orange', b.H));
+  b.box(f, 0, CABIN_H + 0.06, 0, POST.along, 0.12, POST.deep, solidUv('dark', b.H));
   // the number, centred on the track face
   const digits = String(it.n).split('').map(Number), dw = 0.3, dh = 0.45;
   digits.forEach((dg, k) => {
     const x = (k - (digits.length - 1) / 2) * dw;
-    b.quad(f.at(x, 1.1, d / 2 + 0.01), [f.R[0] * dw / 2, 0, f.R[2] * dw / 2], [0, dh / 2, 0], f.F, digitUv(dg));
+    b.quad(f.at(x, 1.1, d / 2 + 0.01), [f.R[0] * dw / 2, 0, f.R[2] * dw / 2], [0, dh / 2, 0], f.F, digitUv(dg, b.H));
   });
   // the panel: at the cabin's upstream track-side corner, square to the cars coming
   const up = f.R[0] * tx + f.R[2] * tz > 0 ? -1 : 1; // the cabin's end the cars come from, along R
   const [px, , pz] = f.at(up * (w / 2 - 0.1), 0, d / 2 - PANEL.w / 2 - 0.05); // (its width runs across, towards the track)
   const pf = frame(px, road, pz, -tx, -tz);
   const yc = PANEL.bottom + PANEL.h / 2;
-  b.box(pf, 0, (CABIN_H + PANEL.bottom) / 2, -0.1, 0.1, PANEL.bottom - CABIN_H + 0.1, 0.1, solidUv('steel'));
-  b.box(pf, 0, yc, 0, PANEL.w + 0.1, PANEL.h + 0.1, 0.1, solidUv('dark'));
-  b.quad(pf.at(0, yc, 0.054), [pf.R[0] * PANEL.w / 2, 0, pf.R[2] * PANEL.w / 2], [0, PANEL.h / 2, 0], pf.F, rectUv(CELLS.panel), 1);
+  b.box(pf, 0, (CABIN_H + PANEL.bottom) / 2, -0.1, 0.1, PANEL.bottom - CABIN_H + 0.1, 0.1, solidUv('steel', b.H));
+  b.box(pf, 0, yc, 0, PANEL.w + 0.1, PANEL.h + 0.1, 0.1, solidUv('dark', b.H));
+  b.quad(pf.at(0, yc, 0.054), [pf.R[0] * PANEL.w / 2, 0, pf.R[2] * PANEL.w / 2], [0, PANEL.h / 2, 0], pf.F, rectUv(CELLS.panel, b.H), 1);
 }
 
 /** The furniture's one material: the atlas, matt paint, and the panels' faint glow at night. */
-function furnitureMaterial() {
+function furnitureMaterial(turns) {
   const m = new THREE.MeshStandardNodeMaterial();
-  const c = texture(furnitureAtlas(), uv()).rgb;
+  const c = texture(furnitureAtlas(turns), uv()).rgb;
   m.colorNode = c;
   m.roughnessNode = float(0.6);
   m.metalnessNode = float(0);
@@ -308,7 +347,8 @@ function furnitureMaterial() {
  * for debris.
  */
 export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shadows = true } = {}) {
-  const b = new Builder();
+  const turns = plan.turns ?? [];
+  const b = new Builder(atlasHeight(turns));
   const pit = P.pit;
   const heights = (it) => {
     const g = it.ground;
@@ -325,7 +365,7 @@ export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shad
   for (const it of plan.posts) addPost(b, it, ...heights(it), P.tx[it.ground.i], P.tz[it.ground.i]);
   if (!b.idx.length) return null;
   const geo = b.geometry();
-  const mesh = new THREE.Mesh(geo, furnitureMaterial());
+  const mesh = new THREE.Mesh(geo, furnitureMaterial(turns));
   mesh.castShadow = shadows;
   mesh.receiveShadow = true;
   mesh.userData.dynamic = true; // its index changes when a board breaks: not for mergeStatic
@@ -352,7 +392,7 @@ export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shad
       // tight (debris measures its size from it); the posts from the ground up, pulled out of it
       const local = { ...board, x: 0, z: 0, fx: 0, fz: 1 };
       return ['plate', 'legs'].map((part) => {
-        const pb = new Builder();
+        const pb = new Builder(b.H);
         addBoard(pb, local, 0, SINK, board.face, part);
         const m = new THREE.Mesh(pb.geometry(), mesh.material);
         m.position.set(board.x, road, board.z);
