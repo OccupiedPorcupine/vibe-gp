@@ -7,7 +7,7 @@ export const TYRE_WORK = {
   albertpark: [0.828, 1.02],
   bahrain: [0.807, 1.019],
   baku: [0.75, 1.055],
-  barcelona: [1.002, 1.225],
+  barcelona: [0.949, 1.155],
   cota: [0.988, 1.14],
   hungaroring: [0.928, 1.234],
   imola: [0.834, 1.106],
