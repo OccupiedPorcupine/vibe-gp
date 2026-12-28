@@ -12,7 +12,7 @@
 //
 // Prints each car's best lap, finishing order, wall contact (touch: frames touching a wall;
 // wall: frames with wallHit over 0.05, which holds from a hit while the car stays touching;
-// pinned: runs of over 1 s touching a wall below 2 m/s; none of these count a retired car's frames), off-track time, respawns and its tyres: the compound of each stint (S-M: started on softs, one stop for mediums).
+// pinned: runs of over 1 s touching a wall below 2 m/s; none of these count a retired or finished car's frames), off-track time, respawns and its tyres: the compound of each stint (S-M: started on softs, one stop for mediums).
 // Pit stops: how many, the time from entering the pit lane to leaving it, and the wall
 // contact frames in the pit lane, by box (0 = the garage nearest the pit entry).
 // logos.js builds Path2D objects at import time (browser only): stub it for Node
@@ -140,7 +140,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   if (process.env.HARDLOG) { globalThis.__hard = CONTACTS.hard; globalThis.__rearHard = CONTACTS.rearHard; for (const x of race.entries) x._inv = CONTACTS.involving.get(x) ?? 0; }
   for (const e of race.entries) {
     const s = stats.get(e);
-    const live = !e.retired; // a retired car parked on a wall or in the gravel is no longer a driving car: its frames don't count
+    const live = !e.retired && !e.finished; // a retired car parked on a wall or in the gravel, or a finished one on its cool-down, is no longer racing: its frames don't count
     if (process.env.SPINLOG) { // a 'wide' mistake's outcome: how far past the asphalt's edge the car got, from its start to 4 s after its end (#269)
       const d = e.driver, ph = e.physics, w = (e.__wm ??= { m: null, off: -99, end: 0 });
       const mm = d.mistake?.kind === 'wide' ? d.mistake : null;
