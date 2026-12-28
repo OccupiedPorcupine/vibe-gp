@@ -22,8 +22,8 @@ export default {
   // see the comment in scripts/circuits.mjs
   widths: [
     { at: 0, width: 14 }, // pit straight, kept at the old 14 m (the pit lane is laid out against it; 14-15.5 m measured)
-    { at: 250, width: 12.5 }, // the pit exit: 12.5 m
-    { at: 276, width: 10.5 }, // Tamburello and Villeneuve: 10-10.5 m between the edge lines (the strip reads 7-9 m beside the pit-lane exit line; floored at the FIA 10 m)
+    { at: 486, width: 14 }, // the pit lane's exit: the road keeps 14 m as far as the lane runs beside it (the strip reads 7-9 m beside the pit-lane exit line; the road itself is narrower)
+    { at: 523, width: 10.5 }, // Tamburello and Villeneuve: 10-10.5 m between the edge lines (floored at the FIA 10 m)
     { at: 726, width: 11.5 }, // Tosa: 11.5-12.5 m (edge lines 10-11 m)
     { at: 849, width: 10 }, // the climb to Piratella: 10 m
     { at: 1547, width: 11 }, // 11-12 m
@@ -39,7 +39,7 @@ export default {
     { at: 3374, width: 11 }, // 11 m
     { at: 3469, width: 10 }, // the run to Rivazza: 10 m
     { at: 4274, width: 11 }, // 11 m
-    { at: 4401, width: 14 }, // the pit straight again, kept at 14 m (pit lane)
+    { at: 4325, width: 14 }, // the pit entry and the pit straight, kept at the old 14 m (the lane runs beside it from 4356 m)
   ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 44.3440479, lon: 11.7166933, projLat: 44.3439 },

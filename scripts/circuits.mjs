@@ -950,8 +950,8 @@ export const CIRCUITS = {
       // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
       at: [
         [44.344048, 11.716693, 14, "pit straight, kept at the old 14 m (the pit lane is laid out against it; 14-15.5 m measured)"],
-        [44.344462, 11.713609, 12.5, "the pit exit: 12.5 m"],
-        [44.344491, 11.713297, 10.5, "Tamburello and Villeneuve: 10-10.5 m between the edge lines (the strip reads 7-9 m beside the pit-lane exit line; floored at the FIA 10 m)"],
+        [44.344421, 11.710576, 14, "the pit lane's exit: the road keeps 14 m as far as the lane runs beside it (the strip reads 7-9 m beside the pit-lane exit line; the road itself is narrower)"],
+        [44.344394, 11.710163, 10.5, "Tamburello and Villeneuve: 10-10.5 m between the edge lines (floored at the FIA 10 m)"],
         [44.343756, 11.708032, 11.5, "Tosa: 11.5-12.5 m (edge lines 10-11 m)"],
         [44.343114, 11.706839, 10, "the climb to Piratella: 10 m"],
         [44.337707, 11.703284, 11, "11-12 m"],
@@ -967,7 +967,7 @@ export const CIRCUITS = {
         [44.340501, 11.717316, 11, "11 m"],
         [44.340779, 11.718487, 10, "the run to Rivazza: 10 m"],
         [44.345042, 11.724269, 11, "11 m"],
-        [44.344649, 11.722797, 14, "the pit straight again, kept at 14 m (pit lane)"],
+        [44.344879, 11.723617, 14, "the pit entry and the pit straight, kept at the old 14 m (the lane runs beside it from 4356 m)"],
       ],
     },
   },
