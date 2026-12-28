@@ -80,8 +80,22 @@ for (const id of ids.length ? ids : ['spa', 'silverstone', 'monaco']) {
   const plan = planFurniture(P, racingLine(P));
   const field = new BoardField(P, plan.boards);
   console.log(`\n${id}: ${field.boards.length} boards (${plan.boards.filter((b) => b.mount === 'runoff').length} on the run-off)`);
-  // the first board on the run-off with a clear run at it from the road (a straight bit)
-  const runoff = field.boards.find((b) => b.plan.mount === 'runoff');
+  // the first board on the run-off with a clear run at it from the road (a straight bit): the straight line the
+  // car takes from the road's edge 45 m before it must stay short of the barrier's track face (on Jeddah's first
+  // board, in a bay where the barrier steps back, the car hit the nearer barrier first, #256)
+  const clearRun = (board) => {
+    const b = board.plan, i = b.ground.i, side = Math.sign(b.ground.lat);
+    const from = P.wrap(i - Math.round(45 / P.ds)), lat0 = side * (P.hwI[from] - 1.2);
+    const sx = P.px[from] + P.leftX(from) * lat0, sz = P.pz[from] + P.leftZ(from) * lat0;
+    for (let u = 0; u <= 1; u += 0.02) {
+      const q = P.query(sx + (b.x - sx) * u, sz + (b.z - sz) * u);
+      const k = P.wrap(Math.round(q.s / P.ds));
+      if (Math.sign(q.lateral) === side && Math.abs(q.lateral) > (side > 0 ? P.wallL : P.wallR)[k] - 1.0 - (u > 0.9 ? 1 : 0)) return false;
+    }
+    return true;
+  };
+  const runoff = field.boards.find((b) => b.plan.mount === 'runoff' && clearRun(b));
+  if (!runoff && field.boards.some((b) => b.plan.mount === 'runoff')) console.log(`note ${id}: no run-off board has a clear run at it from the road (they stand in a bay behind the end of a barrier): the run-off tests are skipped`);
   if (runoff) {
     const b = runoff.plan, i = b.ground.i, side = Math.sign(b.ground.lat);
     const from = P.wrap(i - Math.round(45 / P.ds)); // 45 m before it, on the road's edge on its side
@@ -101,14 +115,26 @@ for (const id of ids.length ? ids : ['spa', 'silverstone', 'monaco']) {
       const again = carAt(P, sx, sz, b.x, b.z, speed);
       check(drive(field, again, (45 / speed) * 1.3).broke === 0 && field.broken === 1, `${id}:   a broken board stays broken (another car through it counts nothing)`);
     }
-    // passing a metre clear of it, on its track side, parallel to the track
+    // passing a metre clear of it, on its track side. The car drives the straight chord between a point 45 m
+    // before the board and one 40 m after it, so on a bend the chord cuts inside the road's own offset curve
+    // (Imola's first run-off board: the chord passed 1.6 m from the board where the offset curve is 2.9 m, #256):
+    // the lateral offset is moved until the chord's closest approach to the board is half a car (1 m) + 1 m
+    // + the board's half width
     field.reset();
     {
-      const clear = side * (Math.abs(b.ground.lat) - b.hw - 1.0 - 1.0); // the car's side 1 m from its near edge (half a car is 1 m wide)
-      const px = P.px[from] + P.leftX(from) * clear, pz = P.pz[from] + P.leftZ(from) * clear;
       const to = P.wrap(i + Math.round(40 / P.ds));
-      const car = carAt(P, px, pz, P.px[to] + P.leftX(to) * clear, P.pz[to] + P.leftZ(to) * clear, 40);
-      check(drive(field, car, 2.5).broke === 0, `${id}: a car passing a metre clear of the board leaves it standing`);
+      const need = b.hw + 1.0 + 1.0;
+      const ends = (clear) => [P.px[from] + P.leftX(from) * clear, P.pz[from] + P.leftZ(from) * clear, P.px[to] + P.leftX(to) * clear, P.pz[to] + P.leftZ(to) * clear];
+      const gap = (clear) => { // the chord's closest approach to the board's centre
+        const [ax, az, bx, bz] = ends(clear), dx = bx - ax, dz = bz - az;
+        const u = Math.max(0, Math.min(1, ((b.x - ax) * dx + (b.z - az) * dz) / (dx * dx + dz * dz)));
+        return Math.hypot(b.x - (ax + dx * u), b.z - (az + dz * u));
+      };
+      let clear = side * (Math.abs(b.ground.lat) - need); // the offset curve, 1 m clear of the board's near edge
+      for (let k = 0; k < 30 && Math.abs(gap(clear) - need) > 0.02; k++) clear -= side * (need - gap(clear)); // out from (or in towards) the board
+      const [ax, az, bx, bz] = ends(clear);
+      const car = carAt(P, ax, az, bx, bz, 40);
+      check(drive(field, car, 2.5).broke === 0, `${id}: a car passing a metre clear of the board leaves it standing`, `chord ${gap(clear).toFixed(2)} m from its centre`);
     }
     // reset: every board back
     for (const x of field.boards) x.broken = true;
