@@ -890,6 +890,7 @@ export class AIDriver {
     this.closeBehind = null; // { d, lat } of a car we're about to hit
     const range = 40 + v * 2.2; // look further up the road the faster we go
     let blocker = null, blockerLat = 0, blockerD = Infinity, blockerLine = 0, blockerExtra = 0, beside = null, besideLat = 0, besideDl = 0, besideExtra = 0;
+    let nextL = null, nextR = null; // the nearest car alongside on each side: { op, lat, dl, extra } (#287)
     // the first seconds after the start the pack is bunched: give everyone more room
     const startGap = sinceGreen < 8 ? 4 : 0;
     const ov = this.state === 'overtake' ? overtakeKnobs(this.baseStyle.name.toLowerCase(), this.race?.level) : null;
@@ -960,13 +961,17 @@ export class AIDriver {
         if (!(Math.abs(dlEff) < 3.5 + extra || held)) continue;
         // alongside under a yellow: whoever's ahead stays ahead, however far across the road
         if (held && d > 0.5) follow = Math.min(follow, Math.max(0, op.speed - 1));
-        if (Math.abs(dlEff) >= 3.5 + extra || (beside && Math.abs(dlEff) >= Math.abs(besideDl))) continue;
-        beside = op;
-        besideLat = opLatEff;
-        besideDl = dlEff;
-        besideExtra = extra;
+        if (Math.abs(dlEff) >= 3.5 + extra) continue;
+        const slot = dlEff > 0 ? nextL : nextR;
+        if (slot && Math.abs(dlEff) >= Math.abs(slot.dl)) continue;
+        const rec = { op, lat: opLatEff, dl: dlEff, extra };
+        if (dlEff > 0) nextL = rec; else nextR = rec;
       }
     }
+    // the nearest one is the car alongside the rest of this works with; one on the other side too: we're between two
+    const near = nextL && nextR ? (Math.abs(nextL.dl) <= Math.abs(nextR.dl) ? nextL : nextR) : nextL ?? nextR;
+    if (near) { beside = near.op; besideLat = near.lat; besideDl = near.dl; besideExtra = near.extra; }
+    const sandwich = nextL && nextR ? nextL === near ? nextR : nextL : null;
     let want = 0; // offset from the line we'd like (m)
     // off the start: keep to our own side of the grid for the first seconds, blending onto
     // the line, rather than every car converging on it at once
@@ -1026,6 +1031,14 @@ export class AIDriver {
       // alongside: hold our side, give each other a car's width
       const side = besideDl > 0 ? -1 : 1; // the other car is left of us: lean right
       want = clampLat(besideLat + side * (3.3 + besideExtra)) - lineLat;
+      if (sandwich) {
+        // a car on the other side too: keep a car's width from both, as near the first one's gap as the other lets us;
+        // with no room for both, the middle
+        const lo = (side < 0 ? sandwich : near).lat + 3.3 + (side < 0 ? sandwich : near).extra;
+        const hi = (side < 0 ? near : sandwich).lat - 3.3 - (side < 0 ? near : sandwich).extra;
+        const at = lineLat + want;
+        want = (lo <= hi ? clampLat(Math.max(lo, Math.min(hi, at))) : clampLat((lo + hi) / 2)) - lineLat;
+      }
     }
     // just out of the pit lane: keep to the pit side of the track until up to speed
     if (this.rejoin) {
