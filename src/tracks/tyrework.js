@@ -31,6 +31,6 @@ export const TYRE_WORK = {
   singapore: [0.889, 1.221],
   spa: [0.749, 0.885],
   suzuka: [0.939, 1.137],
-  yasmarina: [0.793, 1.085],
+  yasmarina: [0.86, 1.08],
   zandvoort: [0.923, 1.187],
 };
