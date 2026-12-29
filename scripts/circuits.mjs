@@ -1166,6 +1166,8 @@ export const CIRCUITS = {
     // no published figure: NED 10 m shows the gentle real slope (the Strip climbs ~12 m from Sands Avenue south to Harmon)
     elevation: { dataset: 'ned10m', label: 'USGS NED 1/3 arc-second (10 m)', median: 60, tol: 0.5, maxRange: 20 },
   },
+  // Hand trim of the learned profile (aipaceMc.js), re-apply after every relearn: node scripts/pace-trim.mjs lusail 0.93 3450-3800,4250-4400
+  // (T12-T16: Expert hit the walls and punctured there on the learned profile).
   lusail: {
     name: 'Lusail International Circuit', country: 'Qatar', realLength: 5419, dir: 'cw',
     center: [25.49, 51.4542],
@@ -1298,6 +1300,13 @@ export const CIRCUITS = {
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
     // the DEM gives a 40.1 m range and an 8.0% steepest grade; the one published figure found (8.1%) agrees, so no shaping
+    // Turn 8 (four apexes, s 2278, 2388, 2484, 2672): OSM has R43-57 m kinks at the apexes where the imagery shows one wide arc, and the
+    // line took them at 185-230 km/h against a real slowest apex of about 260 (Autosport, Motorsport.com, F1.com: 4.3-5.2 g). The first three
+    // are eased to R88 m (reach 50 m), which gives a lap of +14.5% on the 2021 pole and a T8 of about 260 km/h flat out. The fourth is left
+    // alone: easing it pulled the line 3-4.5 m from the road's middle in the imagery (s 2600-2700), and R88 there is no faster in the lap.
+    ease: [[40.96038, 29.41596, 88, 50], [40.96084, 29.41711, 88, 50], [40.96165, 29.41745, 88, 50]],
+    // Hand trim of the learned profile (aipaceMc.js), re-apply after every relearn: node scripts/pace-trim.mjs istanbul 0.90 2150-2750
+    // (the learner takes the T8 sweeps at the grip limit; with traffic, cars leave the road there, and 10% off the plan halves that).
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1 },
   },
   yasmarina: {
