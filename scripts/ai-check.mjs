@@ -6,6 +6,9 @@
 //   SC=0 node scripts/ai-check.mjs ...          (no safety car)
 //   JSON=1 node scripts/ai-check.mjs ...        also prints one 'RESULT {...}' line with every metric (scripts/ai-compare.mjs reads it)
 //   BOARDS=0 node scripts/ai-check.mjs ...      the braking boards beside the track can't be hit (src/boards.js; they are by default, as in the game)
+//   DEPLOG=1100-1330 node scripts/ai-check.mjs ...   each car's first frame off the asphalt between those track metres: the 4 s before it (lateral, road limits,
+//                                               line, state, steering offset, brake, cars within 30 m), and a PASS line per car entering the stretch (how it came in)
+//   PINLOG=1 node scripts/ai-check.mjs ...      the same for a car pinning against a wall; HITS=1 lists every 50 m bin of wall hits
 //
 // Also prints the racecraft counters (scripts/race-metrics.mjs: passes by class, failed attempts, defend moves, time
 // stuck behind a slower car, cars stopped dead) and a digest of the race, equal for equal runs of one SEED.
@@ -175,9 +178,27 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
       if (frames % 15 === 0) {
         const ph = e.physics, lim = race.line.limits?.(ph.trackS) ?? {};
         const nb = race.entries.filter((o) => o !== e && Math.hypot(o.physics.position.x - ph.position.x, o.physics.position.z - ph.position.z) < 25).map((o) => `${o.racer.code}:${(o.physics.lateral - ph.lateral).toFixed(1)}/${(((o.physics.trackS - ph.trackS + P.length * 1.5) % P.length) - P.length / 2).toFixed(1)}`).join(' ');
-        h.push(`t ${race.time.toFixed(1)} s ${ph.trackS.toFixed(0)} v ${(ph.speed * 3.6).toFixed(0)} lat ${ph.lateral.toFixed(1)} lim ${lim.right?.toFixed?.(1)}..${lim.left?.toFixed?.(1)} line ${race.line.latAt(ph.trackS).toFixed(1)} [${nb}]${ph.wallTouch ? ' WALL' : ''} hit ${(ph.wallHit ?? 0).toFixed(2)} ${ph.surface} brk ${(ph.input?.brake ?? ph.brake ?? 0).toFixed?.(1)} thr ${(ph.input?.throttle ?? ph.throttle ?? 0).toFixed?.(1)} yaw ${(((ph.yaw - ph.track.heading[ph.track.wrap(ph.trackIndex < 0 ? 0 : ph.trackIndex)] + 3 * Math.PI) % (2 * Math.PI)) - Math.PI).toFixed(2)} ${e.driver?.mode ?? ''}`);
+        h.push(`t ${race.time.toFixed(1)} s ${ph.trackS.toFixed(0)} v ${(ph.speed * 3.6).toFixed(0)} lat ${ph.lateral.toFixed(1)} lim ${lim.right?.toFixed?.(1)}..${lim.left?.toFixed?.(1)} line ${race.line.latAt(ph.trackS).toFixed(1)} [${nb}]${ph.wallTouch ? ' WALL' : ''} hit ${(ph.wallHit ?? 0).toFixed(2)} ${ph.surface} brk ${(ph.input?.brake ?? ph.brake ?? 0).toFixed?.(1)} thr ${(ph.input?.throttle ?? ph.throttle ?? 0).toFixed?.(1)} off ${(e.driver?.offset ?? 0).toFixed(1)}>${(e.driver?.offsetTarget ?? 0).toFixed(1)} yaw ${(((ph.yaw - ph.track.heading[ph.track.wrap(ph.trackIndex < 0 ? 0 : ph.trackIndex)] + 3 * Math.PI) % (2 * Math.PI)) - Math.PI).toFixed(2)} ${e.driver?.mode ?? ''}`);
         if (h.length > 40) h.shift();
       }
+    }
+    if (process.env.DEPLOG) { // each departure (a car's first frame off the asphalt) between s DEPLOG=from-to: the 5 s before it, every 0.25 s
+      const [d0, d1] = process.env.DEPLOG.split('-').map(Number), ph = e.physics, h = (e.__dh ??= []);
+      const offNow = ['grass', 'gravel', 'runoff'].includes(ph.surface);
+      if (frames % 15 === 0) {
+        const lim = race.line.limits?.(ph.trackS) ?? {};
+        const nb = race.entries.filter((o) => o !== e && Math.hypot(o.physics.position.x - ph.position.x, o.physics.position.z - ph.position.z) < 30).map((o) => `${o.racer.code}${o.state?.[0] ?? '?'}:${(o.physics.lateral - ph.lateral).toFixed(1)}/${(((o.physics.trackS - ph.trackS + P.length * 1.5) % P.length) - P.length / 2).toFixed(1)}`).join(' ');
+        h.push(`t ${race.time.toFixed(1)} s ${ph.trackS.toFixed(0)} v ${(ph.speed * 3.6).toFixed(0)} lat ${ph.lateral.toFixed(1)} lim ${lim.right?.toFixed?.(1)}..${lim.left?.toFixed?.(1)} line ${race.line.latAt(ph.trackS).toFixed(1)} ${ph.surface} ${e.state ?? ''} off ${(e.driver?.offset ?? 0).toFixed(1)}>${(e.driver?.offsetTarget ?? 0).toFixed(1)} brk ${(ph.input?.brake ?? ph.brake ?? 0).toFixed?.(1)} [${nb}]`);
+        if (h.length > 24) h.shift();
+      }
+      if (live && e.__prevS !== undefined && e.__prevS < d0 && ph.trackS >= d0 && ph.trackS - e.__prevS < 50) { // entering the stretch: how it came in (the 2 s before)
+        const last = h.slice(-8), ovdef = last.some((x) => / (overtake|defend) /.test(x)), nbr = last.some((x) => /\[.+\]/.test(x));
+        e.__cls = ovdef ? (nbr ? 'traffic' : 'stale') : nbr ? 'near' : 'alone';
+        console.log('PASS', e.__cls);
+      }
+      e.__prevS = ph.trackS;
+      if (live && offNow && !e.__wasOff && ph.trackS >= d0 && ph.trackS <= d1) console.log('DEP', e.__cls ?? '?', e.racer.code, e.state, 'lap', Math.floor(e.progress / P.length) + 1, 't', race.time.toFixed(1), '\n  ' + h.slice(-16).join('\n  '));
+      e.__wasOff = offNow;
     }
     // pinned: touching a wall at a crawl, frame after frame
     if (live && e.physics.wallTouch && Math.abs(e.physics.speed) < 2) {
@@ -311,7 +332,7 @@ for (const e of race.order) {
   }
 }
 
-if (process.env.HITS) console.log('HITS', JSON.stringify([...globalThis.__hits].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([k, n]) => `${k * 50}:${n}`)));
+if (process.env.HITS) console.log('HITS', JSON.stringify([...globalThis.__hits].sort((a, b) => b[1] - a[1]).slice(0, 400).map(([k, n]) => `${k * 50}:${n}`)));
 
 if (process.env.OFFLOG && globalThis.__off) console.log('OFFBINS ' + JSON.stringify([...globalThis.__off].sort((a, b) => a[0] - b[0]).map(([b, t]) => [b * 50, +t.toFixed(1)])));
 
