@@ -16,6 +16,8 @@ export default {
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 24.4699775, lon: 54.605524, projLat: 24.4672 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
+  // lap metres [from, to] in tunnels (OSM tunnel / covered ways)
+  tunnels: [[4410, 4438]],
   // red/white kerbs
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
   night: true, // twilight race: starts at sunset, finishes under floodlights
