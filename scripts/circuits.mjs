@@ -192,6 +192,7 @@ export const CIRCUITS = {
     scenery: { trees: 0.45, conifer: 0.35 },
     // F1: 40.4 m, low between T1 and T2, high just past Spoon. The crossover: about 7.5 m road
     // to road (a 1.5 m deck over 6 m of headroom).
+    // re-fetch before the next relearn (#171): the committed profile was fetched at older positions
     elevation: {
       provider: 'gsi-dem5a', label: 'GSI DEM5A 5 m airborne-laser DEM (Geospatial Information Authority of Japan)',
       median: 0, tol: 0.3, checkRange: 40.4,
@@ -310,6 +311,7 @@ export const CIRCUITS = {
     scenery: { trees: 0.0, paved: true, illuminated: true, city: true, tall: 1.4, sea: 'west' },
     // No published figure (nearly flat, up to ~8 m). Mapzen has ±3 m noise and a ~10 m dip (sea
     // pixels by the shore) before T13: a 200 m median drops it, a ±2 m band leaves gentle grades.
+    // re-fetch before the next relearn (#171): the committed profile was fetched at older positions
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 200, tol: 2, maxRange: 8 },
   },
   miami: {
@@ -435,6 +437,7 @@ export const CIRCUITS = {
     // under the Fairmont hotel): a median filter drops the spikes. From Portier to the Nouvelle Chicane
     // the DEM has the sea, the hotel and the hillside above the tunnel, and at Rascasse-Anthony Noghes
     // the buildings beside the road: both bridged. Mapzen follows the Beau Rivage climb better than EU-DEM.
+    // re-fetch before the next relearn (#171): the committed profile was fetched at older positions
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 60, tol: 2, range: 42, gaps: [[1430, 2140], [2870, 3080]] },
   },
   barcelona: {
@@ -1053,6 +1056,7 @@ export const CIRCUITS = {
     kerb: [0x1e9e3a, 0xffd100],
     scenery: { trees: 0.3, conifer: 0.1 },
     // F1: 43 m, highest between the line and T1, lowest at T5 (Descida do Lago)
+    // re-fetch before the next relearn (#171): the committed profile was fetched at older positions
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 60, tol: 3, range: 43 },
     // The track's own published width is 12 to 15 m (Prefeitura de Sao Paulo, Autodromo de Interlagos, 'Pista Oficial':
     // https://prefeitura.sp.gov.br/web/autodromodeinterlagos/pistaoficial), above FIA's licence reference width of 10 m
@@ -1380,6 +1384,7 @@ export const CIRCUITS = {
       ['Hotel', 24.466579, 54.605337],
     ],
     // F1: 10.7 m (pre-2021 layout, highest at T3)
+    // re-fetch before the next relearn (#171): the committed profile was fetched at older positions
     elevation: { dataset: 'aster30m', label: 'ASTER GDEM 30 m', median: 100, tol: 1, range: 10.7 },
     about: `Yas Marina Circuit, Abu Dhabi: the 2021 layout, driven anticlockwise around the marina
       and under the Yas hotel.`,
@@ -1520,6 +1525,7 @@ export const CIRCUITS = {
     scenery: { trees: 0.4, conifer: 0.7 },
     // 55 m (German Wikipedia, Nürburgring infobox), from the Veedol-Schikane at the top down to the
     // Dunlop/Goodyear hairpin. EU-DEM shows 53.5 m with the same shape and no steps; scaled to the figure.
+    // re-fetch before the next relearn (#171): the committed profile was fetched at older positions
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, range: 55 },
     // FIA's licence gives the Grand-Prix-Strecke a reference width of 10 m (the list of 2025-05-06); no published width for the lap
     // was found, so that is the floor. `width` is the default and the narrowest stretch; minGap keeps the old 14 m default's
