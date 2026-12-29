@@ -84,6 +84,7 @@ const REAL_POLE = {
   bahrain: { time: 89.841, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Bahrain_Grand_Prix' },
   mexico: { time: 75.586, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Mexico_City_Grand_Prix' },
   shanghai: { time: 90.641, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Chinese_Grand_Prix' },
+  redbullring: { time: 63.971, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Austrian_Grand_Prix' },
   miami: { time: 86.204, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Miami_Grand_Prix' },
   cota: { time: 92.51, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_United_States_Grand_Prix' },
   interlagos: { time: 69.511, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_S%C3%A3o_Paulo_Grand_Prix' },
@@ -161,6 +162,10 @@ const POINTS = {
   shanghai: [
     { name: 'into the T14 hairpin', type: 'max', corner: 'Turn 14' },
     { name: 'Turn 6 hairpin', type: 'min', corner: 'Turn 6' },
+  ],
+  redbullring: [
+    { name: 'into the Turn 3 hairpin', type: 'max', corner: 'Turn 3' },
+    { name: 'Turn 3 hairpin', type: 'min', corner: 'Turn 3' },
   ],
   miami: [
     { name: 'into Turn 8', type: 'max', corner: 'Turn 8' },
