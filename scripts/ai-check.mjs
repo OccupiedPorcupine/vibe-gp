@@ -188,7 +188,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
       if (frames % 15 === 0) {
         const lim = race.line.limits?.(ph.trackS) ?? {};
         const nb = race.entries.filter((o) => o !== e && Math.hypot(o.physics.position.x - ph.position.x, o.physics.position.z - ph.position.z) < 30).map((o) => `${o.racer.code}${o.state?.[0] ?? '?'}:${(o.physics.lateral - ph.lateral).toFixed(1)}/${(((o.physics.trackS - ph.trackS + P.length * 1.5) % P.length) - P.length / 2).toFixed(1)}`).join(' ');
-        h.push(`t ${race.time.toFixed(1)} s ${ph.trackS.toFixed(0)} v ${(ph.speed * 3.6).toFixed(0)} lat ${ph.lateral.toFixed(1)} lim ${lim.right?.toFixed?.(1)}..${lim.left?.toFixed?.(1)} line ${race.line.latAt(ph.trackS).toFixed(1)} ${ph.surface} ${e.state ?? ''} off ${(e.driver?.offset ?? 0).toFixed(1)}>${(e.driver?.offsetTarget ?? 0).toFixed(1)} brk ${(ph.input?.brake ?? ph.brake ?? 0).toFixed?.(1)} [${nb}]`);
+        h.push(`t ${race.time.toFixed(1)} s ${ph.trackS.toFixed(0)} v ${(ph.speed * 3.6).toFixed(0)} plan ${(race.line.vAt(ph.trackS) * 3.6).toFixed(0)} want ${((e.driver?.vWant ?? 0) * 3.6).toFixed(0)} lat ${ph.lateral.toFixed(1)} lim ${lim.right?.toFixed?.(1)}..${lim.left?.toFixed?.(1)} line ${race.line.latAt(ph.trackS).toFixed(1)} ${ph.surface} ${e.state ?? ''} mist ${e.driver?.mistake?.kind ?? '-'} off ${(e.driver?.offset ?? 0).toFixed(1)}>${(e.driver?.offsetTarget ?? 0).toFixed(1)} brk ${(ph.input?.brake ?? ph.brake ?? 0).toFixed?.(1)} [${nb}]`);
         if (h.length > 24) h.shift();
       }
       if (live && e.__prevS !== undefined && e.__prevS < d0 && ph.trackS >= d0 && ph.trackS - e.__prevS < 50) { // entering the stretch: how it came in (the 2 s before)
@@ -196,8 +196,10 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
         e.__cls = ovdef ? (nbr ? 'traffic' : 'stale') : nbr ? 'near' : 'alone';
         console.log('PASS', e.__cls);
       }
+      if (live && e.__prevS !== undefined && e.__prevS < 1240 && ph.trackS >= 1240 && ph.trackS - e.__prevS < 50) console.log('AT1240', e.__cls ?? '?', e.racer.code, (ph.speed * 3.6).toFixed(0), (race.line.vAt(ph.trackS) * 3.6).toFixed(0), ph.lateral.toFixed(1), race.line.latAt(ph.trackS).toFixed(1), e.__dep ? 1 : 0, ph.surface);
       e.__prevS = ph.trackS;
       if (live && offNow && !e.__wasOff && ph.trackS >= d0 && ph.trackS <= d1) console.log('DEP', e.__cls ?? '?', e.racer.code, e.state, 'lap', Math.floor(e.progress / P.length) + 1, 't', race.time.toFixed(1), '\n  ' + h.slice(-16).join('\n  '));
+      if (live && offNow && !e.__wasOff && ph.trackS >= d0 && ph.trackS <= d1) e.__dep = 1; else if (e.__prevS < d0) e.__dep = 0;
       e.__wasOff = offNow;
     }
     // pinned: touching a wall at a crawl, frame after frame
