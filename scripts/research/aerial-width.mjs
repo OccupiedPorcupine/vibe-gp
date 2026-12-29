@@ -6,7 +6,7 @@
 //
 // 1. The imagery is straightened along the track's centreline (src/tracks/<id>.js projected
 //    back to lat/lon through its `geo`): a row every 0.5 m of lap, 0.1 m pixels across, HALF m
-//    either side. Cached in node_modules/.cache/aerial/<id>-<release>.rgb.
+//    either side. Cached in node_modules/.cache/aerial/<id>-<geometry hash>-<release>.rgb.
 // 2. The road's edges: rows averaged over 6 m of lap (the painted edge lines and the kerbs run
 //    along the road, so they stay sharp while the asphalt's noise averages out), then on each
 //    side, out from the centre, the first place the asphalt ends: a band >= 0.2 m clearly
@@ -32,6 +32,7 @@
 // The imagery itself is not kept in the repo; only the widths read off it.
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 globalThis.Path2D ??= class { moveTo() {} lineTo() {} closePath() {} bezierCurveTo() {} quadraticCurveTo() {} arc() {} rect() {} };
 const { TRACKS } = await import('../../src/tracks/index.js');
 const { TrackPath } = await import('../../src/trackPath.js');
@@ -90,7 +91,9 @@ async function px(lat, lon, out, o) {
 
 // ---- 1. the straightened imagery: row r is lap metre r * DS, column k is offset HALF - k * RES (left first)
 const DS = 0.5, RES = 0.1, M = Math.round((2 * HALF) / RES) + 1, ROWS = Math.floor(L / DS);
-const rgbFile = `${cache}/${id}-${RELEASE ?? 'live'}-${Z}-${HALF}.rgb`;
+// keyed by the geometry too: the straightened strip follows the centreline, so a changed track file needs a new one
+const geo = createHash('md5').update(JSON.stringify(def.points)).digest('hex').slice(0, 8);
+const rgbFile = `${cache}/${id}-${geo}-${RELEASE ?? 'live'}-${Z}-${HALF}.rgb`;
 let img;
 if (existsSync(rgbFile)) img = readFileSync(rgbFile);
 else {
