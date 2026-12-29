@@ -179,6 +179,18 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
         if (h.length > 40) h.shift();
       }
     }
+    if (process.env.DEPLOG) { // each departure (a car's first frame off the asphalt) between s DEPLOG=from-to: the 5 s before it, every 0.25 s
+      const [d0, d1] = process.env.DEPLOG.split('-').map(Number), ph = e.physics, h = (e.__dh ??= []);
+      const offNow = ['grass', 'gravel', 'runoff'].includes(ph.surface);
+      if (frames % 15 === 0) {
+        const lim = race.line.limits?.(ph.trackS) ?? {};
+        const nb = race.entries.filter((o) => o !== e && Math.hypot(o.physics.position.x - ph.position.x, o.physics.position.z - ph.position.z) < 30).map((o) => `${o.racer.code}${o.state?.[0] ?? '?'}:${(o.physics.lateral - ph.lateral).toFixed(1)}/${(((o.physics.trackS - ph.trackS + P.length * 1.5) % P.length) - P.length / 2).toFixed(1)}`).join(' ');
+        h.push(`t ${race.time.toFixed(1)} s ${ph.trackS.toFixed(0)} v ${(ph.speed * 3.6).toFixed(0)} lat ${ph.lateral.toFixed(1)} lim ${lim.right?.toFixed?.(1)}..${lim.left?.toFixed?.(1)} line ${race.line.latAt(ph.trackS).toFixed(1)} ${ph.surface} ${e.state ?? ''} off ${(e.driver?.offset ?? 0).toFixed(1)}>${(e.driver?.offsetTarget ?? 0).toFixed(1)} brk ${(ph.input?.brake ?? ph.brake ?? 0).toFixed?.(1)} [${nb}]`);
+        if (h.length > 24) h.shift();
+      }
+      if (live && offNow && !e.__wasOff && ph.trackS >= d0 && ph.trackS <= d1) console.log('DEP', e.racer.code, e.state, 'lap', Math.floor(e.progress / P.length) + 1, 't', race.time.toFixed(1), '\n  ' + h.slice(-16).join('\n  '));
+      e.__wasOff = offNow;
+    }
     // pinned: touching a wall at a crawl, frame after frame
     if (live && e.physics.wallTouch && Math.abs(e.physics.speed) < 2) {
       s.pinRun += dt;
