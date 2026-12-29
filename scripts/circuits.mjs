@@ -480,6 +480,9 @@ export const CIRCUITS = {
     // side of the straight, crossing it at the junction node 47.22336, 14.75728; one avoid point on each half) and 'MotoGP Long
     // Lap Penalty' (a loop off T1's exit; the third point) are the motorcycles' ways round
     avoid: [[47.22310, 14.75714], [47.22371, 14.75744], [47.21928, 14.76036]],
+    // the pit entry leaves the track on the inside of T9 behind white dashes only; the red/white hatched island between track and lane
+    // is paint, and the pit wall begins where it ends, about 80 m after the entry (aerial imagery)
+    pitOpen: { at: [[3822, 3905]], note: 'painted gore and dashes, no wall, between the track and the entry road (aerial imagery)' },
     // the tight points of the imported lap, in racing order (T2, T6, T7 and T8 are each two apexes close together)
     corners: [
       ['Turn 1', 47.21927, 14.76096], ['Turn 2', 47.22325, 14.75656], ['Turn 3', 47.22618, 14.75409],

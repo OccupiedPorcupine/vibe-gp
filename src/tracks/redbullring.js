@@ -77,6 +77,8 @@ export default {
   ],
   // pit lane from OSM, from where it leaves the track to where it rejoins
   pitlane: {
+    // painted gore and dashes, no wall, between the track and the entry road (aerial imagery)
+    open: [[3822, 3905]],
     points: [
       [253.4, 263.2], [253.3, 237.2], [253.6, 211.2], [253.9, 185.2], [254.1, 159.1], [254, 151.1], [253.4, 145.2], [252.4, 139.2],
       [251.1, 133.4], [248.9, 127.9], [244.1, 119.1], [240.8, 114], [237.3, 109.2], [228.8, 100.8], [225.8, 98.2], [221, 94.5],
