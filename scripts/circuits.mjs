@@ -282,7 +282,24 @@ export const CIRCUITS = {
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 60, tol: 1, range: 16.9 },
   },
   jeddah: {
-    name: 'Jeddah Corniche Circuit', country: 'Saudi Arabia', realLength: 6174, dir: 'ccw', width: 13,
+    name: 'Jeddah Corniche Circuit', country: 'Saudi Arabia', realLength: 6174, dir: 'ccw',
+    // FIA's licence gives the lap a reference width of 12 m (the list of 2025-05-06). `width` is the default and the narrowest
+    // stretch; minGap keeps the old 13 m default's value (13 + 7.5 m), so the lap's geometry does not change.
+    width: 12, minGap: 20.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 100 m blocks, rounded to 0.5 m (+-1 m),
+        no stretch below the FIA's 12 m (9.2-12.4 m measured away from the start and finish straights; 11.3 m on average);
+        see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [21.631647, 39.104852, 13, "pit straight and the grid, kept at the old 13 m (the lane is laid out against it; 13.4-14.1 m measured)"],
+        [21.634981, 39.103022, 13, "the pit lane exit is at 457 m: 13 m as far as it runs beside it"],
+        [21.635518, 39.103174, 12, "Turn 1 and on round the lap: 9.2-12.4 m between the edge lines (11.3 m on average); 12 m, the FIA reference width, as the floor"],
+        [21.627485, 39.106132, 12, "12 m to the last corner"],
+        [21.627890, 39.106041, 13, "the pit entry (5746 m) and the pit straight: the old 13 m"],
+      ],
+    },
     center: [21.6319, 39.1044], radius: 3200,
     about: `Jeddah Corniche Circuit: the fast, walled seafront street circuit, driven anticlockwise.
       (On the 2026 calendar but cancelled in March 2026.)`,

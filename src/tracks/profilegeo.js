@@ -10,7 +10,7 @@ export const PROFILE_GEO = {
   imola: { mc: 'd0a43fda', pace: 'd0a43fda', tyre: 'd0a43fda' },
   interlagos: { mc: '016e5705', pace: '016e5705', tyre: '016e5705' },
   istanbul: { mc: 'f0c35943', pace: 'f0c35943', tyre: 'f0c35943' },
-  jeddah: { mc: 'd7bbad43', pace: 'd7bbad43', tyre: 'd7bbad43' },
+  jeddah: { mc: 'e6e9dc18', pace: 'e6e9dc18', tyre: 'e6e9dc18' },
   lasvegas: { mc: '1c762db1', pace: '1c762db1', tyre: '1c762db1' },
   lusail: { mc: 'df7751cf', pace: 'df7751cf', tyre: 'df7751cf' },
   mexico: { mc: '3b0e88fe', pace: '3b0e88fe', tyre: '3b0e88fe' },
