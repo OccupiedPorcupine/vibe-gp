@@ -15,7 +15,7 @@
 // mean per race of each version, the difference with a 95% interval (Welch), and whether it is outside the noise. Rare
 // counts (hard contacts, launches ...) are compared as totals over all races (a Poisson z).
 import { spawn, execFileSync } from 'node:child_process';
-import { readFileSync, writeFileSync, mkdirSync, copyFileSync, symlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, copyFileSync, symlinkSync, existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
@@ -133,7 +133,17 @@ function poolRun(jobs, onDone) {
   });
 }
 
+/** Header of a run: warn, loudly, when a version's learned profiles are not on its tracks' geometry (scripts/geo-check.mjs; older versions have no check). */
+function geoWarnings(arms) {
+  for (const arm of arms) {
+    if (!existsSync(join(arm.dir, 'scripts/geo-check.mjs'))) continue;
+    try { execFileSync(process.execPath, ['scripts/geo-check.mjs', ...TRACKS.map((t) => t.split(':')[0])], { cwd: arm.dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); }
+    catch (e) { console.log(`\n!!! STALE PROFILES in ${arm.name} (${arm.dir}): its learned profiles are not on its tracks' geometry, so its laps are not comparable\n${String(e.stdout).split('\n').filter((l) => l.startsWith('FAIL')).join('\n')}\n`); }
+  }
+}
+
 async function runSet(arms) {
+  geoWarnings(arms);
   const jobs = [];
   for (const track of TRACKS) for (let seed = 1; seed <= SEEDS; seed++) for (const arm of arms) jobs.push({ arm: arm.name, dir: arm.dir, track, seed });
   const t0 = Date.now();

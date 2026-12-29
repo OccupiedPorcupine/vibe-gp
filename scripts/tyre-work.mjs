@@ -97,3 +97,4 @@ for (const id of ids) {
 const body = Object.keys(table).sort().map((id) => `  ${id}: [${table[id].join(', ')}],`).join('\n');
 const header = readFileSync(FILE, 'utf8').split('export const TYRE_WORK')[0];
 writeFileSync(FILE, `${header}export const TYRE_WORK = {\n${body}\n};\n`);
+await (await import('./profile-geo.mjs')).recordProfileGeo('tyre', TRACKS.filter((t) => ids.includes(t.id)));

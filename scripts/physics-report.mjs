@@ -546,6 +546,8 @@ function bench() {
 // run
 // ---------------------------------------------------------------------------
 const defs = TRACKS.filter((t) => t.id !== 'oval' && (!opt.tracks || opt.tracks.includes(t.id)));
+const { profileGeoBanner } = await import('../src/trackGeo.js');
+for (const def of defs) { const b = profileGeoBanner(def); if (b) { console.log(b); console.error(b); } } // profiles made on another geometry: the lap times below are not the track's
 if (opt.tracks) for (const id of opt.tracks) if (!TRACKS.some((t) => t.id === id)) {
   console.error(`Unknown track "${id}". Known: ${TRACKS.map((t) => t.id).join(', ')}`);
   process.exit(1);

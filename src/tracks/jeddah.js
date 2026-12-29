@@ -12,7 +12,19 @@ export default {
   name: "Jeddah Corniche Circuit",
   country: "Saudi Arabia",
   realLength: 6174, // metres, official lap length
-  width: 13,
+  width: 12,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 100 m blocks, rounded to 0.5 m (+-1 m),
+  // no stretch below the FIA's 12 m (9.2-12.4 m measured away from the start and finish straights; 11.3 m on average);
+  // see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 0, width: 13 }, // pit straight and the grid, kept at the old 13 m (the lane is laid out against it; 13.4-14.1 m measured)
+    { at: 457, width: 13 }, // the pit lane exit is at 457 m: 13 m as far as it runs beside it
+    { at: 519, width: 12 }, // Turn 1 and on round the lap: 9.2-12.4 m between the edge lines (11.3 m on average); 12 m, the FIA reference width, as the floor
+    { at: 5694, width: 12 }, // 12 m to the last corner
+    { at: 5741, width: 13 }, // the pit entry (5746 m) and the pit straight: the old 13 m
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 21.6316468, lon: 39.1048521, projLat: 21.6319 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
