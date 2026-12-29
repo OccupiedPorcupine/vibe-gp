@@ -8,6 +8,7 @@ import jeddah from './jeddah.js';
 import albertpark from './albertpark.js';
 import shanghai from './shanghai.js';
 import redbullring from './redbullring.js';
+import lusail from './lusail.js';
 import montreal from './montreal.js';
 import miami from './miami.js';
 import monaco from './monaco.js';
@@ -35,6 +36,7 @@ import jeddahLand from './land/jeddah.js';
 import albertparkLand from './land/albertpark.js';
 import shanghaiLand from './land/shanghai.js';
 import redbullringLand from './land/redbullring.js';
+import lusailLand from './land/lusail.js';
 import montrealLand from './land/montreal.js';
 import miamiLand from './land/miami.js';
 import monacoLand from './land/monaco.js';
@@ -107,6 +109,7 @@ const FAR = {
   miami: () => import('./land/osm/miami-far.js'),
   shanghai: () => import('./land/osm/shanghai-far.js'),
   redbullring: () => import('./land/osm/redbullring-far.js'),
+  lusail: () => import('./land/osm/lusail-far.js'),
   mexico: () => import('./land/osm/mexico-far.js'),
 };
 
@@ -117,7 +120,7 @@ const LANDMARKS = {
 
 export const TRACKS = [
   oval, ...[
-    [bahrain, bahrainLand, () => import('./land/osm/bahrain.js')], [jeddah, jeddahLand, () => import('./land/osm/jeddah.js')], [albertpark, albertparkLand, () => import('./land/osm/albertpark.js')], [shanghai, shanghaiLand, () => import('./land/osm/shanghai.js')], [redbullring, redbullringLand, () => import('./land/osm/redbullring.js')], [suzuka, suzukaLand, () => import('./land/osm/suzuka.js')],
+    [bahrain, bahrainLand, () => import('./land/osm/bahrain.js')], [jeddah, jeddahLand, () => import('./land/osm/jeddah.js')], [albertpark, albertparkLand, () => import('./land/osm/albertpark.js')], [shanghai, shanghaiLand, () => import('./land/osm/shanghai.js')], [redbullring, redbullringLand, () => import('./land/osm/redbullring.js')], [lusail, lusailLand, () => import('./land/osm/lusail.js')], [suzuka, suzukaLand, () => import('./land/osm/suzuka.js')],
     [montreal, montrealLand, () => import('./land/osm/montreal.js')], [miami, miamiLand, () => import('./land/osm/miami.js')], [monaco, monacoLand, () => import('./land/osm/monaco.js')],
     [barcelona, barcelonaLand, () => import('./land/osm/barcelona.js')], [silverstone, silverstoneLand, () => import('./land/osm/silverstone.js')], [spa, spaLand, () => import('./land/osm/spa.js')], [hungaroring, hungaroringLand, () => import('./land/osm/hungaroring.js')], [zandvoort, zandvoortLand, () => import('./land/osm/zandvoort.js')],
     [monza, monzaLand, () => import('./land/osm/monza.js')],
