@@ -48,6 +48,8 @@ const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/M
 const SPOTS = {
   oval: { up: 14, ahead: 260 },
   spa: { corner: 'Eau Rouge', side: 1, before: 160, up: 12 }, // down from La Source to Eau Rouge and the Raidillon climb
+  nurburgring: { up: 20 }, // over the bridge across the start straight
+  nordschleife: { up: 20 },
 };
 
 /** The camera for a circuit: { x, y, z, tx, ty, tz }. */
