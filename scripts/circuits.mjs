@@ -1347,6 +1347,10 @@ export const CIRCUITS = {
     // kerbs both sides, the strip checked by eye): 12 m there, the FIA's. (12.0 m at s 600-700; 9.3 m at s 1000-1100 is the pit-exit
     // tunnel under the road, not read.) `width` is the default and the narrowest stretch; minGap keeps the old 14 m default's value
     // (14 + 7.5 m), so the lap's geometry does not change.
+    // The learned profiles (aipace.js, aipaceMc.js, tyrework.js) were learned on the 14 m geometry and are backfilled onto this one
+    // on purpose (scripts/profile-geo.mjs backfill, 2026-12-30): the only change is the 12 m stretch at s 4100-4400. Every relearn,
+    // cold or seeded, with or without the knots, moved the pit-entry hairpin hot spot (s 4980-5010) from about 212 to about 520
+    // wall hits in 20 Expert races (22 opponents, 5 laps): whoever relearns Yas next should watch s5000.
     width: 12, minGap: 21.5,
     widths: {
       about: `the width between the painted edge lines and kerbs, measured off aerial imagery (Esri World Imagery,
