@@ -160,7 +160,7 @@ for (const def of defs) {
   const bad = [];
   const where = (it) => (it.ground.i !== undefined ? `s=${(it.ground.i * P.ds).toFixed(0)}` : `lane s=${(it.ground.j * P.pit.ds).toFixed(0)}`);
   for (const it of [...plan.boards, ...plan.signs, ...plan.markers, ...plan.posts, ...plan.aids]) {
-    const board = it.kind === 'board' ? it.mount : null;
+    const board = it.kind === 'board' || it.marker ? it.mount : null;
     for (const [x, z] of footprint(it)) {
       const h = hit(P, x, z, board);
       if (h) {
@@ -173,7 +173,7 @@ for (const def of defs) {
       if (why) bad.push(`board ${it.face} (${board}) at ${where(it)}: ${why}`);
       // no post or sign in its way (they stand beyond the barriers, so this is only ever a wall board's back)
       for (const o of [...plan.signs, ...plan.markers, ...plan.posts, ...plan.aids]) {
-        if (Math.hypot(o.x - it.x, o.z - it.z) > 6) continue;
+        if (o === it || Math.hypot(o.x - it.x, o.z - it.z) > 6) continue;
         if (footprint(it).some(([x, z]) => inside(o, x, z)) || footprint(o).some(([x, z]) => inside(it, x, z))) bad.push(`board ${it.face} at ${where(it)}: overlaps ${o.kind} ${o.face ?? o.n}`);
       }
     }

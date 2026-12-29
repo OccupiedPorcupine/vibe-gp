@@ -48,11 +48,10 @@ const WARN_ROW = PANEL_ROW + 200 + 24;
 for (const [k, d] of PIT_WARN_DISTS.entries()) CELLS[`pitW${d}`] = [12 + k * 324, WARN_ROW, 300, 200];
 CELLS.fire = [12, WARN_ROW + 224, 200, 200];
 CELLS.medical = [236, WARN_ROW + 224, 200, 200];
-// the sector and timing-line markers (#187), square, in the rest of the fire / medical row
-CELLS.sector1 = [460, WARN_ROW + 224, 160, 160];
-CELLS.sector2 = [644, WARN_ROW + 224, 160, 160];
-CELLS.timing = [828, WARN_ROW + 224, 160, 160];
-const TURN_TOP = WARN_ROW + 448; // y of the first row of turn boards
+// the sector and timing-line markers (#187), boards like the braking ones, in the row after
+const MARK_ROW = WARN_ROW + 448;
+for (const [k, face] of ['sector1', 'sector2', 'timing'].entries()) CELLS[face] = [12 + k * 324, MARK_ROW, 300, 200];
+const TURN_TOP = MARK_ROW + 224; // y of the first row of turn boards
 const TURN = { w: 270, h: 180, px: 288, py: 198, perRow: 3 };
 const turnCell = (k) => [12 + (k % TURN.perRow) * TURN.px, TURN_TOP + Math.floor(k / TURN.perRow) * TURN.py, TURN.w, TURN.h];
 const atlasHeight = (turns) => TURN_TOP + (turns.length ? Math.ceil(turns.length / TURN.perRow) * TURN.py : 0);
@@ -191,27 +190,30 @@ function furnitureAtlas(turns = []) {
     g.fillRect(cx - 18, cy - 62, 36, 124);
     g.fillRect(cx - 62, cy - 18, 124, 36);
   }
-  // sector markers: white S1 / S2 on black with an orange band, the timing line's a chequered band over TIMING
-  for (const [k, label] of [['sector1', 'S1'], ['sector2', 'S2']]) {
+  // sector markers: a big white S1 / S2 on black in a white frame with an orange band; the timing line's a chequered band over TIMING LINE
+  for (const [k, label, sub] of [['sector1', 'S1', 'SECTOR 1'], ['sector2', 'S2', 'SECTOR 2']]) {
     const [x, y, w, h] = CELLS[k];
     cell(CELLS[k], '#111111', '#ffffff');
     g.fillStyle = '#e8661a';
-    g.fillRect(x, y + h - 34, w, 34);
+    g.fillRect(x, y + h - 50, w, 50);
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 8;
+    g.strokeRect(x + 6, y + 6, w - 12, h - 12);
     g.fillStyle = '#ffffff';
-    fitText(label, x + w / 2, y + 66, w - 30, 112);
-    fitText('SECTOR', x + w / 2, y + h - 17, w - 30, 24);
+    fitText(label, x + w / 2, y + 80, w - 60, 150);
+    fitText(sub, x + w / 2, y + h - 25, w - 60, 34);
   }
   {
     const [x, y, w, h] = CELLS.timing;
     cell(CELLS.timing, '#111111', '#ffffff');
-    const q = w / 8;
-    for (let r = 0; r < 2; r++) for (let c = 0; c < 8; c++) {
+    const q = w / 12;
+    for (let r = 0; r < 3; r++) for (let c = 0; c < 12; c++) {
       g.fillStyle = (r + c) % 2 ? '#111111' : '#ffffff';
       g.fillRect(x + c * q, y + r * q, q, q);
     }
     g.fillStyle = '#ffffff';
-    fitText('TIMING', x + w / 2, y + 80, w - 24, 44);
-    fitText('LINE', x + w / 2, y + 124, w - 24, 44);
+    fitText('TIMING', x + w / 2, y + 100, w - 40, 62);
+    fitText('LINE', x + w / 2, y + 160, w - 40, 62);
   }
   // the LED flag panel, blank: a grid of dark LEDs (their dim grey is what glows a little at night)
   {
@@ -371,10 +373,10 @@ const faceNormal = (f) => [f.F[0] * Math.cos(FACE_TILT), Math.sin(FACE_TILT), f.
 const cellRect = (key) => (typeof key === 'string' && key.startsWith('turn') ? turnCell(+key.slice(4)) : CELLS[key]);
 
 function addBoard(b, it, road, ground, cellKey, parts = 'both') {
-  const w = it.hw * 2, h = BOARD.h, d = BOARD.depth;
+  const w = it.hw * 2, h = it.h ?? BOARD.h, d = BOARD.depth;
   const f = frame(it.x, road, it.z, it.fx, it.fz);
   const onWall = it.mount === 'wall';
-  const y0 = it.kind === 'board' ? (onWall ? BOARD.wallBottom : BOARD.bottom) : SIGN_BOTTOM, yc = y0 + h / 2;
+  const y0 = it.bottom ?? (it.kind === 'board' ? (onWall ? BOARD.wallBottom : BOARD.bottom) : SIGN_BOTTOM), yc = y0 + h / 2;
   if (parts !== 'legs') {
     b.box(f, 0, yc, 0, w, h, d, solidUv('back', b.H));
     b.quad(f.at(0, yc, d / 2 + 0.004), [f.R[0] * w / 2, 0, f.R[2] * w / 2], [0, h / 2, 0], faceNormal(f), rectUv(cellRect(cellKey), b.H));

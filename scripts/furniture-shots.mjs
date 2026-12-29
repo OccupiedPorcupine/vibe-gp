@@ -5,7 +5,7 @@
 //   node scripts/furniture-shots.mjs [outDir] [spot ...]        (default outDir: ./furniture-shots)
 //   spot: track:what[:view], what = zone<n>[@m] (the n-th major braking zone, 0 = the first after the line;
 //         the eye m before its corner, default LEAD),
-//         post<n> | board<n> (the n-th marshal post or board) | turn<n> (the n-th corner's turn board), pitIn | limit | limitEnd | pitExit (the pit-lane signs), sector1 | sector2 | timing (the sector and timing-line markers), or s<metres>;
+//         post<n> | board<n> (the n-th marshal post or board) | turn<n> (the n-th corner's turn board), pitIn | limit | limitEnd | pitExit (the pit-lane signs), sector1 | sector2 | timing (the sector and timing-line markers; a driver's eye 30 m before it, or sector1@100: 100 m), or s<metres>;
 //         break<n>: drive your car into board n (#234, one on the run-off), shoot the broken board from the side
 //         as its pieces fly, and check it broke (cut out of the furniture mesh, two harmless pieces, no damage,
 //         only the knock) and that a restart (R) puts it back; prints ok / FAIL lines (VERBOSE=1: and where its pieces are);
@@ -58,7 +58,7 @@ function camFor(P, line, plan, what, view) {
   else if (m) item = m[1] === 'post' ? plan.posts[+m[2]] : m[1] === 'fire' ? plan.aids.filter((a) => a.kind === 'extinguisher')[+m[2]] : m[1] === 'medical' ? plan.aids.filter((a) => a.kind === 'medical')[+m[2]] : m[1] === 'pitwarn' ? plan.boards.find((b) => b.pitWarn === +m[2]) : m[1] === 'turn' ? plan.boards.find((b) => b.turn === +m[2]) : plan.boards[+m[2]];
   else if (/^s\d+$/.test(what)) s = +what.slice(1);
   else {
-    const face = what === 'pitIn' ? /^pitIn/ : new RegExp(`^${what}$`);
+    const face = what === 'pitIn' ? /^pitIn/ : new RegExp(`^${what.replace(/@\d+$/, '')}$`);
     item = [...plan.signs, ...plan.markers].find((it) => face.test(it.face));
   }
   if (item) {
@@ -76,8 +76,8 @@ function camFor(P, line, plan, what, view) {
       const a = pose(s - 8, item.ground.lat - side * 7);
       return { x: a.x, y: a.y + 1.8, z: a.z, tx: item.x, ty: P.py[i] + 1.8, tz: item.z };
     }
-    // from the racing line 30 m before it, looking at it
-    const a = pose(s - 30);
+    // from the racing line 30 m before it (what@m: m before it), looking at it
+    const a = pose(s - (/@(\d+)$/.exec(what)?.[1] ?? 30));
     const up = view === 'chase' ? 2.6 : 1;
     return { x: a.x, y: a.y + up, z: a.z, tx: item.x, ty: P.py[i] + 1.5, tz: item.z };
   }
