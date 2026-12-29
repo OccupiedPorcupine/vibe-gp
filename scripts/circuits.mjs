@@ -1221,6 +1221,47 @@ export const CIRCUITS = {
     night: 'raced under floodlights', // floodlit night race
     scenery: { trees: 0.0, desert: true },
   },
+  portimao: {
+    name: 'Algarve International Circuit', country: 'Portugal', realLength: 4653, dir: 'cw',
+    center: [37.2273, -8.6267],
+    // the timing line: OSM node 5006070798 (raceway=finish); the lap is the F1 layout (OSM has one set of raceway ways, the corner refs 1-15 on them)
+    about: `Algarve International Circuit, Portimao: a roller-coaster of blind crests and fast
+      corners in the Algarve hills, driven clockwise.`,
+    // OSM's corner refs 1-15 (Curva Lagos, da Torre Vip, Samsung, Craig Jones, Portimao, Sagres, Galp) sit on the lap's curvature peaks; T10 and T11 are the one
+    // way ref'd '10-11', T14 is two apexes and T15 is the long final right-hander
+    corners: [
+      ['Turn 1', 37.23566, -8.63202], ['Turn 2', 37.23647, -8.63060], ['Turn 3', 37.23604, -8.62886],
+      ['Turn 4', 37.23519, -8.63006], ['Turn 5', 37.23030, -8.62816], ['Turn 6', 37.23242, -8.62787],
+      ['Turn 7', 37.23426, -8.62887], ['Turn 8', 37.23516, -8.62771], ['Turn 9', 37.23193, -8.62678],
+      ['Turn 10', 37.23087, -8.62463], ['Turn 11', 37.23021, -8.62441], ['Turn 12', 37.22936, -8.62675],
+      ['Turn 13', 37.22761, -8.62690], ['Turn 14', 37.22849, -8.62467], ['Turn 15', 37.22609, -8.62746],
+    ],
+    // FIA's licence list (2025-12-01) gives the circuit a reference width of 14 m (OSM's width tag is 14 too). `width` is the default and
+    // the narrowest stretch; minGap keeps the old 14 m default's value (14 + 7.5 m), so the lap's geometry does not change.
+    width: 15, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines and kerbs, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs --lines (100 m blocks: 14.7-15.3 m wherever both lines
+        read) and read off the straightened strips on the pit straight and the final corner (about 16.5 m); rounded to 0.5 m
+        (+-1 m), no stretch below the FIA's 14 m; see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [37.229810, -8.629982, 16.5, "the pit straight (strips: 16.5 m from the left line to the pit-lane kerb)"],
+        [37.234994, -8.631865, 16.5, "16.5 m up to T1"],
+        [37.235741, -8.631904, 15, "T1 and on round the lap: 14.7-15.3 m between the line centres on every block both lines read; 15 m"],
+        [37.226103, -8.627589, 15, "15 m through T15's entry"],
+        [37.226289, -8.628222, 16.5, "the exit of T15 and the pit straight (17.3-17.5 m between the lines, 16.5 m on the strip), which also keeps the pit lane's 14 m"],
+      ],
+    },
+    kerbNote: 'red/white kerbs',
+    kerb: [RED, WHITE],
+    // Mercedes: lowest to highest point 'just under 30 m' (the DEM gives 28.7 m); the circuit's data (Honda's circuit page): steepest climb 6.2%, steepest descent 12% (T11, a 16 m drop); shaped to the T6 climb and the T11 drop; the climb to T10 keeps the DEM's 7.8% (shaping it pushed the grade onto its neighbours)
+    elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1,
+      features: [
+        { name: 'climb to T6', from: 1700, to: 2020, peakGrade: 0.062 },
+        { name: 'T11 drop', from: 3040, to: 3180, peakGrade: 0.12 },
+      ] },
+  },
   yasmarina: {
     name: 'Yas Marina', country: 'United Arab Emirates', realLength: 5281, dir: 'ccw',
     center: [24.4672, 54.6031], relation: 11378665,
