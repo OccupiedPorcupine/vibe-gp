@@ -12,18 +12,31 @@ export default {
   name: "Lusail International Circuit",
   country: "Qatar",
   realLength: 5419, // metres, official lap length
-  width: 12,
+  width: 12.5,
   // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
-  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
-  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, checked on the
-  // straightened strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 12 m; see the comment in
-  // scripts/circuits.mjs
+  // the width between the centres of the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs --lines: 100 m blocks, checked on the straightened
+  // strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 12 m; see the comment in scripts/circuits.mjs
   widths: [
-    { at: 0, width: 14 }, // the pit straight (13.4-14.2 m between the edge lines), and the old 14 m as far as the pit lane's exit (368 m)
-    { at: 570, width: 14 }, // 14 m up to T1 (13.4-14.2 m measured)
-    { at: 651, width: 12 }, // from the exit of T1 round the lap: 10.7-12.5 m between the edge lines (11-12 m on most blocks); 12 m, the FIA reference width, as the floor
-    { at: 4476, width: 12 }, // 12 m up to the pit entry
-    { at: 4526, width: 14 }, // 14 m from the pit entry (4531 m) along the lane and the start straight (13.8 m measured) to the lane's exit: the old 14 m
+    { at: 0, width: 14.5 }, // the pit straight and T1's approach (14.2-14.6 m between the line centres), which also keeps the old 14 m as far as the pit lane's exit (368 m)
+    { at: 651, width: 14.5 }, // 14.5 m up to the exit of T1
+    { at: 699, width: 13 }, // T2 (700-900 m): 12.9-13.7 m
+    { at: 899, width: 13 }, // 13 m
+    { at: 940, width: 12.5 }, // round the lap: 12.1-12.7 m between the line centres on most blocks; 12.5 m (the FIA reference width is 12 m)
+    { at: 1100, width: 12.5 }, // 12.5 m
+    { at: 1143, width: 13 }, // T3 to T4 (1100-1300 m): 12.9-13.5 m
+    { at: 1298, width: 13 }, // 13 m
+    { at: 1338, width: 12.5 }, // 12.5 m through the T4-T5 U-turn and on
+    { at: 1991, width: 12.5 }, // 12.5 m up to T6
+    { at: 2019, width: 13 }, // T6 and the run after it (2000-2100 m): 12.9 m
+    { at: 2098, width: 13 }, // 13 m
+    { at: 2129, width: 12.5 }, // 12.5 m
+    { at: 3787, width: 12.5 }, // 12.5 m up to T12
+    { at: 3820, width: 13 }, // T12 to T15 (3800-4300 m): 12.6-13.1 m
+    { at: 4276, width: 13 }, // 13 m
+    { at: 4325, width: 12.5 }, // 12.5 m on to the pit entry
+    { at: 4486, width: 12.5 }, // 12.5 m
+    { at: 4528, width: 14.5 }, // 14.5 m from the pit entry (4531 m) along the lane and the start straight (14.4-14.6 m measured) to the lane's exit: the old 14 m or more
   ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 25.4890527, lon: 51.4497355, projLat: 25.49 },

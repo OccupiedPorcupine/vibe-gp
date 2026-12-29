@@ -1190,19 +1190,32 @@ export const CIRCUITS = {
     // FIA's licence gives the lap a reference width of 12 m (the list of 2025-12-01). `width` is the default
     // and the narrowest stretch; minGap keeps the old 14 m default's value (14 + 7.5 m), so the lap's geometry
     // does not change.
-    width: 12, minGap: 21.5,
+    width: 12.5, minGap: 21.5,
     widths: {
-      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
-        current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, checked on the
-        straightened strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 12 m; see the comment in
-        scripts/circuits.mjs`,
+      about: `the width between the centres of the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs --lines: 100 m blocks, checked on the straightened
+        strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 12 m; see the comment in scripts/circuits.mjs`,
       // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
       at: [
-        [25.489053, 51.449736, 14, "the pit straight (13.4-14.2 m between the edge lines), and the old 14 m as far as the pit lane's exit (368 m)"],
-        [25.493388, 51.448103, 14, "14 m up to T1 (13.4-14.2 m measured)"],
-        [25.493110, 51.448822, 12, "from the exit of T1 round the lap: 10.7-12.5 m between the edge lines (11-12 m on most blocks); 12 m, the FIA reference width, as the floor"],
-        [25.485616, 51.454657, 12, "12 m up to the pit entry"],
-        [25.485215, 51.454430, 14, "14 m from the pit entry (4531 m) along the lane and the start straight (13.8 m measured) to the lane's exit: the old 14 m"],
+        [25.489053, 51.449736, 14.5, "the pit straight and T1's approach (14.2-14.6 m between the line centres), which also keeps the old 14 m as far as the pit lane's exit (368 m)"],
+        [25.493110, 51.448822, 14.5, "14.5 m up to the exit of T1"],
+        [25.492872, 51.449244, 13, "T2 (700-900 m): 12.9-13.7 m"],
+        [25.493035, 51.450746, 13, "13 m"],
+        [25.493395, 51.450745, 12.5, "round the lap: 12.1-12.7 m between the line centres on most blocks; 12.5 m (the FIA reference width is 12 m)"],
+        [25.494780, 51.450977, 12.5, "12.5 m"],
+        [25.495048, 51.451243, 13, "T3 to T4 (1100-1300 m): 12.9-13.5 m"],
+        [25.496110, 51.452318, 13, "13 m"],
+        [25.496377, 51.452586, 12.5, "12.5 m through the T4-T5 U-turn and on"],
+        [25.493915, 51.453578, 12.5, "12.5 m up to T6"],
+        [25.494015, 51.453855, 13, "T6 and the run after it (2000-2100 m): 12.9 m"],
+        [25.494282, 51.454595, 13, "13 m"],
+        [25.494382, 51.454872, 12.5, "12.5 m"],
+        [25.488011, 51.459769, 12.5, "12.5 m up to T12"],
+        [25.487707, 51.459556, 13, "T12 to T15 (3800-4300 m): 12.6-13.1 m"],
+        [25.487195, 51.455599, 13, "13 m"],
+        [25.486897, 51.455382, 12.5, "12.5 m on to the pit entry"],
+        [25.485536, 51.454611, 12.5, "12.5 m"],
+        [25.485199, 51.454421, 14.5, "14.5 m from the pit entry (4531 m) along the lane and the start straight (14.4-14.6 m measured) to the lane's exit: the old 14 m or more"],
       ],
     },
     night: 'raced under floodlights', // floodlit night race
