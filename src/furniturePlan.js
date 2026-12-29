@@ -22,6 +22,7 @@
 // braking is all but done: CORNER_SHARE of the drop left, about where a driver turns in.
 import { PIT, WALL_THICKNESS, KERB_WIDTH, cellKey } from './trackPath.js';
 import { PARAMS, ENGINE } from './physics.js';
+import { sectorBounds } from './sectors.js';
 
 const MAJOR_DROP = 80 / 3.6; // m/s: a stop that sheds more than this gets boards (#187: "a speed drop of over ~80 km/h")
 const CORNER_SHARE = 0.08; // the corner starts where all but this share of the stop's speed drop is shed
@@ -62,6 +63,10 @@ export const MEDICAL_EVERY = 3;
 export const PIT_WARN_DISTS = [300, 200, 100];
 // Clearance (m) every item keeps beyond the back face of any barrier and the edge of the pit lane
 export const MARGIN = 0.3;
+// the sector and timing-line markers (#187): square signs (as tall as a board) beyond the barrier, like the pit signs,
+// at the lap metres src/sectors.js times S1, S2 and the line, moved along up to MARKER_SHIFTS' furthest where there's no room
+export const MARKER = { size: BOARD.h };
+export const MARKER_SHIFTS = [0, 6, -6, 12, -12, 20, -20, 30, -30, 45, -45];
 // Where an item may stand, metres beyond the barrier's back face: back on the verge first, then
 // against the wall (street circuits, where a facade or another road is just behind it)
 const SETBACK = [0.8, 2.0, 0.08];
@@ -521,5 +526,28 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
     tryAid('extinguisher', EXTINGUISHER.along / 2, EXTINGUISHER.deep / 2, [4, -4, 6, -6, 9]);
     if (k % MEDICAL_EVERY === 1) tryAid('medical', MEDICAL.along / 2, MEDICAL.deep / 2, [8, -8, 12, -12, 16]);
   });
-  return { zones, boards, signs, posts, aids, turns };
+  // sector and timing-line markers: on the pit wall's side (the timing line's own side on a real circuit), beyond the barrier,
+  // facing the cars; after everything else, so nothing placed before moves. Not physical, like the posts and signs.
+  const markers = [];
+  {
+    const [b1, b2] = sectorBounds(P.def?.id, P.length);
+    const first = P.pit ? P.pit.side : 1;
+    for (const [face, at] of [['timing', 0], ['sector1', b1], ['sector2', b2]]) {
+      let it = null;
+      for (const shift of MARKER_SHIFTS) {
+        const i = P.wrap(Math.round((at + shift) / P.ds));
+        if (unusable(i)) continue;
+        for (const side of [first, -first]) {
+          for (const back of [0.6, 1.6, 0.08]) {
+            const c = atLap(i, side, back, MARKER.size / 2, BOARD.depth / 2 + 0.05, true);
+            if (fits(c)) { it = { ...c, shift }; break; }
+          }
+          if (it) break;
+        }
+        if (it) break;
+      }
+      if (it) markers.push(keep({ kind: 'sign', marker: true, face, at, ...it }));
+    }
+  }
+  return { zones, boards, signs, posts, aids, turns, markers };
 }

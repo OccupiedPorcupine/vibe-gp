@@ -48,6 +48,10 @@ const WARN_ROW = PANEL_ROW + 200 + 24;
 for (const [k, d] of PIT_WARN_DISTS.entries()) CELLS[`pitW${d}`] = [12 + k * 324, WARN_ROW, 300, 200];
 CELLS.fire = [12, WARN_ROW + 224, 200, 200];
 CELLS.medical = [236, WARN_ROW + 224, 200, 200];
+// the sector and timing-line markers (#187), square, in the rest of the fire / medical row
+CELLS.sector1 = [460, WARN_ROW + 224, 160, 160];
+CELLS.sector2 = [644, WARN_ROW + 224, 160, 160];
+CELLS.timing = [828, WARN_ROW + 224, 160, 160];
 const TURN_TOP = WARN_ROW + 448; // y of the first row of turn boards
 const TURN = { w: 270, h: 180, px: 288, py: 198, perRow: 3 };
 const turnCell = (k) => [12 + (k % TURN.perRow) * TURN.px, TURN_TOP + Math.floor(k / TURN.perRow) * TURN.py, TURN.w, TURN.h];
@@ -186,6 +190,28 @@ function furnitureAtlas(turns = []) {
     g.fillStyle = '#ffffff';
     g.fillRect(cx - 18, cy - 62, 36, 124);
     g.fillRect(cx - 62, cy - 18, 124, 36);
+  }
+  // sector markers: white S1 / S2 on black with an orange band, the timing line's a chequered band over TIMING
+  for (const [k, label] of [['sector1', 'S1'], ['sector2', 'S2']]) {
+    const [x, y, w, h] = CELLS[k];
+    cell(CELLS[k], '#111111', '#ffffff');
+    g.fillStyle = '#e8661a';
+    g.fillRect(x, y + h - 34, w, 34);
+    g.fillStyle = '#ffffff';
+    fitText(label, x + w / 2, y + 66, w - 30, 112);
+    fitText('SECTOR', x + w / 2, y + h - 17, w - 30, 24);
+  }
+  {
+    const [x, y, w, h] = CELLS.timing;
+    cell(CELLS.timing, '#111111', '#ffffff');
+    const q = w / 8;
+    for (let r = 0; r < 2; r++) for (let c = 0; c < 8; c++) {
+      g.fillStyle = (r + c) % 2 ? '#111111' : '#ffffff';
+      g.fillRect(x + c * q, y + r * q, q, q);
+    }
+    g.fillStyle = '#ffffff';
+    fitText('TIMING', x + w / 2, y + 80, w - 24, 44);
+    fitText('LINE', x + w / 2, y + 124, w - 24, 44);
   }
   // the LED flag panel, blank: a grid of dark LEDs (their dim grey is what glows a little at night)
   {
@@ -462,6 +488,7 @@ export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shad
     runs.push([at, b.idx.length - at]);
   }
   for (const it of plan.signs) addBoard(b, it, ...heights(it), it.face);
+  for (const it of plan.markers ?? []) addBoard(b, it, ...heights(it), it.face);
   for (const it of plan.aids ?? []) addAid(b, it, ...heights(it));
   for (const it of plan.posts) addPost(b, it, ...heights(it), P.tx[it.ground.i], P.tz[it.ground.i]);
   if (!b.idx.length) return null;

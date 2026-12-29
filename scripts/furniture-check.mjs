@@ -30,7 +30,8 @@ globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo()
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath, PIT, KERB_WIDTH, WALL_THICKNESS } = await import('../src/trackPath.js');
 const { racingLine } = await import('../src/ai.js');
-const { planFurniture, POST_EVERY, MARGIN, BOARD_DISTS, BOARD, WALL_TOP } = await import('../src/furniturePlan.js');
+const { planFurniture, POST_EVERY, MARGIN, BOARD_DISTS, BOARD, WALL_TOP, MARKER_SHIFTS } = await import('../src/furniturePlan.js');
+const { sectorBounds } = await import('../src/sectors.js');
 
 const ids = process.argv.slice(2);
 const defs = TRACKS.filter((t) => !ids.length || ids.includes(t.id));
@@ -158,7 +159,7 @@ for (const def of defs) {
   const low = planFurniture(P, racingLine(P), { postEvery: POST_EVERY * 2 });
   const bad = [];
   const where = (it) => (it.ground.i !== undefined ? `s=${(it.ground.i * P.ds).toFixed(0)}` : `lane s=${(it.ground.j * P.pit.ds).toFixed(0)}`);
-  for (const it of [...plan.boards, ...plan.signs, ...plan.posts, ...plan.aids]) {
+  for (const it of [...plan.boards, ...plan.signs, ...plan.markers, ...plan.posts, ...plan.aids]) {
     const board = it.kind === 'board' ? it.mount : null;
     for (const [x, z] of footprint(it)) {
       const h = hit(P, x, z, board);
@@ -171,11 +172,19 @@ for (const def of defs) {
       const why = boardFails(P, it);
       if (why) bad.push(`board ${it.face} (${board}) at ${where(it)}: ${why}`);
       // no post or sign in its way (they stand beyond the barriers, so this is only ever a wall board's back)
-      for (const o of [...plan.signs, ...plan.posts, ...plan.aids]) {
+      for (const o of [...plan.signs, ...plan.markers, ...plan.posts, ...plan.aids]) {
         if (Math.hypot(o.x - it.x, o.z - it.z) > 6) continue;
         if (footprint(it).some(([x, z]) => inside(o, x, z)) || footprint(o).some(([x, z]) => inside(it, x, z))) bad.push(`board ${it.face} at ${where(it)}: overlaps ${o.kind} ${o.face ?? o.n}`);
       }
     }
+  }
+  // the sector and timing-line markers: all three, within the furthest allowed shift of their line, on the right side of the road's far end
+  if (plan.markers.length !== 3) bad.push(`${plan.markers.length} of 3 sector / timing markers placed (${plan.markers.map((m) => m.face).join(', ')})`);
+  for (const m of plan.markers) if (Math.abs(m.shift) > Math.max(...MARKER_SHIFTS)) bad.push(`marker ${m.face} is ${m.shift} m from its line`);
+  const [sb1, sb2] = sectorBounds(def.id, P.length);
+  for (const [face, at] of [['timing', 0], ['sector1', sb1], ['sector2', sb2]]) {
+    const m = plan.markers.find((o) => o.face === face);
+    if (m && Math.abs(m.at - at) > 1e-6) bad.push(`marker ${face} was planned for s=${m.at.toFixed(0)}, the clock times it at ${at.toFixed(0)}`);
   }
   failures += bad.length;
   const perDist = BOARD_DISTS.map((d) => plan.boards.filter((b) => b.d === d).length);
@@ -189,9 +198,9 @@ for (const def of defs) {
   const offTxt = offs.length ? `${Math.min(...offs).toFixed(1)}/${(offs.reduce((a, b) => a + b, 0) / offs.length).toFixed(1)}/${Math.max(...offs).toFixed(1)}` : '-';
   const nWarn = plan.boards.filter((b) => b.pitWarn).length;
   const nRun = plan.boards.filter((b) => b.mount === 'runoff').length;
-  rows.push([def.id, plan.zones.length, withBoards, plan.boards.length - plan.turns.length - nWarn, perDist.join('/'), `${nRun}/${plan.boards.length - nRun}`, offTxt, plan.posts.length, low.posts.length, `${plan.turns.length}/${(def.corners ?? []).length}`, plan.signs.map((s) => s.face).join(' '), plan.boards.filter((b) => b.pitWarn).map((b) => b.pitWarn).join('/') || '-', `${plan.aids.filter((a) => a.kind === 'extinguisher').length}/${plan.aids.filter((a) => a.kind === 'medical').length}`, bad.length]);
+  rows.push([def.id, plan.zones.length, withBoards, plan.boards.length - plan.turns.length - nWarn, perDist.join('/'), `${nRun}/${plan.boards.length - nRun}`, offTxt, plan.posts.length, low.posts.length, `${plan.turns.length}/${(def.corners ?? []).length}`, plan.signs.map((s) => s.face).join(' '), plan.boards.filter((b) => b.pitWarn).map((b) => b.pitWarn).join('/') || '-', `${plan.aids.filter((a) => a.kind === 'extinguisher').length}/${plan.aids.filter((a) => a.kind === 'medical').length}`, `${plan.markers.length}/3 (${Math.max(0, ...plan.markers.map((m) => Math.abs(m.shift)))})`, bad.length]);
   // the boards don't depend on the posts' spacing (the game's Low has the same ones as the headless races)
-  if (JSON.stringify(low.boards) !== JSON.stringify(plan.boards)) { bad.push('boards differ on Low'); failures++; rows.at(-1)[13]++; }
+  if (JSON.stringify(low.boards) !== JSON.stringify(plan.boards)) { bad.push('boards differ on Low'); failures++; rows.at(-1)[14]++; }
   if (VERBOSE) {
     for (const z of plan.zones) {
       console.log(`  ${def.id} corner s=${(z.corner * P.ds).toFixed(0)} (${z.turn > 0 ? 'left' : 'right'}): ${(z.vTop * 3.6).toFixed(0)} -> ${(z.vLow * 3.6).toFixed(0)} km/h, braking from s=${(z.top * P.ds).toFixed(0)}; boards ${z.boards.join(' ') || '-'}${z.missed.length ? ` (no room: ${z.missed.join(' ')})` : ''}`);
@@ -200,7 +209,7 @@ for (const def of defs) {
   for (const b of bad) console.log(`  FAIL ${def.id}: ${b}`);
 }
 
-const head = ['track', 'zones', 'w/ boards', 'boards', '300/200/100/50', 'run-off/wall', 'off kerb (m)', 'posts', 'posts (Low)', 'turn boards/corners', 'pit signs', 'pit warn', 'fire/medical', 'failures'];
+const head = ['track', 'zones', 'w/ boards', 'boards', '300/200/100/50', 'run-off/wall', 'off kerb (m)', 'posts', 'posts (Low)', 'turn boards/corners', 'pit signs', 'pit warn', 'fire/medical', 'markers (max shift m)', 'failures'];
 const w = head.map((h, k) => Math.max(h.length, ...rows.map((r) => String(r[k]).length)));
 const fmt = (r) => r.map((c, k) => String(c).padEnd(w[k])).join('  ');
 console.log(fmt(head));
