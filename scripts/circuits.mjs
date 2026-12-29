@@ -601,6 +601,9 @@ export const CIRCUITS = {
     // to go back to the LiDAR once it answers.
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 60, tol: 1, range: 11.3 },
   },
+  // DO NOT regenerate src/tracks/hungaroring.js without relearning (node scripts/geo-check.mjs fails if you do): the file is the OSM snapshot of
+  // 2026-11-04 and its profiles, tyre work and widths were made on it (2026-12-28). OSM has been edited since (node_modules/.cache/osm re-fetched
+  // 2026-12-28): regenerating moves the line by 1.1 m on average, 2.2 m at most, and the start line by 0.2 m; the lap length is the same (4358.7 m).
   hungaroring: {
     name: 'Hungaroring', country: 'Hungary', realLength: 4381, dir: 'cw',
     center: [47.5789, 19.2486],
@@ -1302,16 +1305,21 @@ export const CIRCUITS = {
     // the DEM gives a 40.1 m range and an 8.0% steepest grade; the one published figure found (8.1%) agrees, so no shaping
     // Turn 8 (four apexes, s 2278, 2388, 2484, 2672): OSM has R43-57 m kinks at the apexes where the imagery shows one wide arc, and the
     // line took them at 185-230 km/h against a real slowest apex of about 260 (Autosport, Motorsport.com, F1.com: 4.3-5.2 g). The first three
-    // are eased to R88 m (reach 50 m), which gives a lap of +14.5% on the 2021 pole and a T8 of about 260 km/h flat out. The fourth is left
-    // alone: easing it pulled the line 3-4.5 m from the road's middle in the imagery (s 2600-2700), and R88 there is no faster in the lap.
+    // are eased to R88 m (reach 50 m); with the profile trim below the Expert lone lap is +15.2% on the 2021 pole and T8 is 248 km/h (261 untrimmed,
+    // +14.4%). The fourth is left alone: easing it pulled the line 3-4.5 m from the road's middle in the imagery (s 2600-2700), and R88 there is no
+    // faster in the lap.
     ease: [[40.96038, 29.41596, 88, 50], [40.96084, 29.41711, 88, 50], [40.96165, 29.41745, 88, 50]],
     // Hand trim of the learned profile (aipaceMc.js), re-apply after every relearn: node scripts/pace-trim.mjs istanbul 0.90 2150-2750
     // (the learner takes the T8 sweeps at the grip limit; with traffic, cars leave the road there, and 10% off the plan halves that).
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1 },
   },
+  // No tunnel at s 4410-4438: OSM way 1255169704 is covered=yes on the track there, and it is the Yas Viceroy hotel's neck crossing the road
+  // (the aerial shows it). The game already draws that crossing as the 'road' bridge at s 4440 in land/yasmarina.js (a 13 m deck, 6 m clear, spanning
+  // barrier to barrier), and the tunnel renderer would add a closed tunnel with a hotel block on top of it, which the real two-building, open-sided
+  // link bridge is not. notTunnels skips the way.
   yasmarina: {
     name: 'Yas Marina', country: 'United Arab Emirates', realLength: 5281, dir: 'ccw',
-    center: [24.4672, 54.6031], relation: 11378665,
+    center: [24.4672, 54.6031], relation: 11378665, notTunnels: [1255169704],
     // the 2021 T5 hairpin, not the old T5-T7 chicane
     via: [[24.47857, 54.60559]],
     // OSM has no timing-line node: the line on the pit straight, ~250 m before T1 (from memory)
