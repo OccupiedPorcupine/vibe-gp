@@ -157,6 +157,7 @@ Everything below runs from the repository root. The headless scripts run the rea
 | `node scripts/sector-check.mjs [track ...]` | Sector timing adds up to the lap time, for AI races with a clock on every car |
 | `node scripts/track-check.mjs <track> [outDir]` | A track definition: lap length, tightest corner, sections too close together, an autopilot lap and a pit-lane lap. Writes an SVG map to `track-check/<track>.svg` |
 | `node scripts/physics-report.mjs` | The car's numbers (acceleration, braking, cornering) and the AI's lap times, to compare before and after a physics change |
+| `node scripts/ideal-lap.mjs [--track id,...] [--centre]` | The ideal lap of the game's own car on each circuit's racing line (a point-mass sim: the car's grip, aero, power and brake limits), next to the real pole; `physics-report` uses it to show how far the AI drives under the car's limit |
 | `node scripts/perf-bench.mjs [track ...]` | Frame time, draw calls and triangles of the running game, for each graphics setting ([docs/performance.md](docs/performance.md)) |
 | `node scripts/load-bench.mjs [track ...]` | Where a track's loading time goes, cold and warm |
 | `node scripts/track-hash.mjs [track ...]` | A track builds identically with and without the terrain workers. Exits 1 on any difference |
