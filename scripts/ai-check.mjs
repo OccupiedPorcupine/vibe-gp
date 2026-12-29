@@ -6,6 +6,9 @@
 //   SC=0 node scripts/ai-check.mjs ...          (no safety car)
 //   JSON=1 node scripts/ai-check.mjs ...        also prints one 'RESULT {...}' line with every metric (scripts/ai-compare.mjs reads it)
 //   BOARDS=0 node scripts/ai-check.mjs ...      the braking boards beside the track can't be hit (src/boards.js; they are by default, as in the game)
+//   DEPLOG=1100-1330 node scripts/ai-check.mjs ...   each car's first frame off the asphalt between those track metres: the 4 s before it (lateral, road limits,
+//                                               line, state, steering offset, brake, cars within 30 m), and a PASS line per car entering the stretch (how it came in)
+//   PINLOG=1 node scripts/ai-check.mjs ...      the same for a car pinning against a wall; HITS=1 lists every 50 m bin of wall hits
 //
 // Also prints the racecraft counters (scripts/race-metrics.mjs: passes by class, failed attempts, defend moves, time
 // stuck behind a slower car, cars stopped dead) and a digest of the race, equal for equal runs of one SEED.
