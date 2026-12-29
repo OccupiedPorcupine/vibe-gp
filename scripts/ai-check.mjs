@@ -54,6 +54,13 @@ console.log(`racing line built in ${(performance.now() - t0).toFixed(0)} ms; ${r
 player.reset(race.playerGrid());
 race.player.driver = new AIDriver(race.player, race.line, { pace: teamPace(TEAMS.length - 1, level), seed: 99, look: (LEVELS[level] ?? LEVELS.normal).look, margin: (LEVELS[level] ?? LEVELS.normal).brake });
 race.player.driver.race = race; // so it keeps to the flags (src/flags.js) as the others do
+// the player's car stops in its team's box like the AI cars (in the game main.js does this with the player's own PitStop); without a box
+// considerPit never runs for it and it drove the whole race on one set of tyres (no PITSTOP=0 to go back to that)
+if (process.env.PITSTOP !== '0') {
+  const { PitStop } = await import('../src/pitStop.js');
+  race.player.pitStop = new PitStop();
+  race.player.pitStop.setBox(P.pit, TEAMS.length - 1);
+}
 // each safety car's phases (race time, s): deployed, called in, pulled off, green
 const scPeriods = [];
 {
@@ -130,7 +137,11 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
       else if (ev[e._ev].part === 'wheel') tyreDamage.wheels++;
     }
   }
-  const ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
+  let ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
+  if (race.player.pitStop) { // in its box: the crew holds the car until the stop is done (as for the AI cars, Race.stepAI)
+    ctl = race.player.pitStop.update(player, ctl, dt);
+    if (race.player.pitStop.released) { race.player.stops++; race.onPit?.(race.player); }
+  }
   player.step(holding ? { ...ctl, hold: true } : ctl, dt);
   race.stepAI(holding, dt, { resets: !process.env.NORESETS, safetyCar: process.env.SC !== '0' });
   boards?.step(boardCars);
@@ -313,7 +324,7 @@ console.log(`pit stops: ${pits.stops} (boxes ${[...pits.boxes].sort((a, b) => a 
 }
 if (wearLog) { // one WEAR line per race: the car-laps (a lap is race lap time / laps) above 80/85/90%, the worst wear, the wear at each stop
   const lapT = race.time / Math.max(1, laps), rows = [...wearLog.values()];
-  console.log('WEAR ' + JSON.stringify({ track: id, seed: +(process.env.SEED ?? 1), level, laps, maxWear: +Math.max(...rows.map((r) => r.max)).toFixed(2), carLaps80: +(rows.reduce((a, r) => a + r.t80, 0) / lapT).toFixed(2), carLaps85: +(rows.reduce((a, r) => a + r.t85, 0) / lapT).toFixed(2), carLaps90: +(rows.reduce((a, r) => a + r.t90, 0) / lapT).toFixed(2), stops: rows.flatMap((r) => r.stops), noStop: rows.filter((r) => !r.stops.length).length, cars: rows.length, worn: race.entries.map((e, i) => ({ code: e.racer.code, box: !!e.pitStop?.box, player: !!e.isPlayer, style: e.driver?.baseStyle?.name ?? '?', bias: +(e.driver?.tyreBias ?? 0).toFixed(2), stops: rows[i].stops.length, max: +rows[i].max.toFixed(2), t90: +rows[i].t90.toFixed(0), lapsDone: +(e.progress / P.length).toFixed(1), ret: !!e.retired, pitResp: stats.get(e).pitResp ?? 0, ab: { m: e.driver?.missedEntry ?? 0, o: e.driver?.offLine ?? 0, b: e.driver?.blockedEntry ?? 0, x: e.driver?.missedBox ?? 0 } })).filter((c) => c.max > 0.88), sc: !!process.env.SC }));
+  console.log('WEAR ' + JSON.stringify({ track: id, seed: +(process.env.SEED ?? 1), level, laps, maxWear: +Math.max(...rows.map((r) => r.max)).toFixed(2), carLaps80: +(rows.reduce((a, r) => a + r.t80, 0) / lapT).toFixed(2), carLaps85: +(rows.reduce((a, r) => a + r.t85, 0) / lapT).toFixed(2), carLaps90: +(rows.reduce((a, r) => a + r.t90, 0) / lapT).toFixed(2), stops: rows.flatMap((r) => r.stops), noStop: rows.filter((r) => !r.stops.length).length, player: (() => { const i = race.entries.findIndex((e) => e.isPlayer); return { stops: rows[i].stops.length, max: +rows[i].max.toFixed(2), wearAtStop: rows[i].stops.map((s) => s.wear) }; })(), aiStops: rows.reduce((a, r, i) => a + (race.entries[i].isPlayer ? 0 : r.stops.length), 0), cars: rows.length, worn: race.entries.map((e, i) => ({ code: e.racer.code, box: !!e.pitStop?.box, player: !!e.isPlayer, style: e.driver?.baseStyle?.name ?? '?', bias: +(e.driver?.tyreBias ?? 0).toFixed(2), stops: rows[i].stops.length, max: +rows[i].max.toFixed(2), t90: +rows[i].t90.toFixed(0), lapsDone: +(e.progress / P.length).toFixed(1), ret: !!e.retired, pitResp: stats.get(e).pitResp ?? 0, ab: { m: e.driver?.missedEntry ?? 0, o: e.driver?.offLine ?? 0, b: e.driver?.blockedEntry ?? 0, x: e.driver?.missedBox ?? 0 } })).filter((c) => c.max > 0.88), sc: !!process.env.SC }));
 }
 console.log(`simulated ${(race.time).toFixed(0)} s in ${(ms / 1000).toFixed(1)} s (${((ms / frames) * 1000 / race.entries.length).toFixed(0)} µs per car-step)`);
 {
