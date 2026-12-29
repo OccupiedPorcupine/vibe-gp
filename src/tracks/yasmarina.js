@@ -12,7 +12,19 @@ export default {
   name: "Yas Marina",
   country: "United Arab Emirates",
   realLength: 5281, // metres, official lap length
-  width: 14,
+  width: 12,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines and kerbs, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 100 m blocks, rounded to 0.5 m (+-1 m);
+  // 14 m round most of the lap, 12 m (the FIA's reference width) along the Marina and the Hotel;
+  // see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 0, width: 14 }, // start straight to the Hotel: the old 14 m (13.2-15.1 m measured)
+    { at: 4026, width: 14 },
+    { at: 4143, width: 12 }, // the Marina and the Hotel (s 4100-4400): 11.2-11.6 m between the kerbs; 12 m, the FIA reference width
+    { at: 4398, width: 12 },
+    { at: 4477, width: 14 }, // back to 14 m (13.8-14.4 m) to the pit straight
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 24.4699775, lon: 54.605524, projLat: 24.4672 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)

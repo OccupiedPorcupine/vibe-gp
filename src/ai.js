@@ -479,9 +479,10 @@ const PIT_MISS = 15; // m past where the lane should have taken the car (it neve
 // Las Vegas's tight entry bend too fast to hold it with a full field's slipstream and run into the wall (#152)
 const PIT_LANE_GRIP = 0.6;
 const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
-const PIT_QUEUE = 30;
+const PIT_QUEUE = 30; // s a car may wait in the lane behind another before the stuck timer counts it (a wedged car still gets out)
 // a car pinned on a wall (touching, under speed m/s for after s) backs off for back s (#312)
-const PINNED = { speed: 1, after: 0.4, back: 1.2 }; // s a car may wait in the lane behind another before the stuck timer counts it (a wedged car still gets out)
+const PINNED = { speed: 1, after: 0.4, back: 1.2 };
+const WEAR_RATIO_MIN = 0.1, WEAR_RATIO_MAX = 1.6; // the set worn this far before its ratio of real wear to wearDist is read, and the most it scales pit planning by
 const PIT_TURN = { start: 1.25, end: 0.25, min: 16, wide: 23.5 }; // the turn-in across to the box, in box spacings before it (and its least length, m)
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
@@ -604,6 +605,8 @@ export class AIDriver {
     this.race = null; // the Race (set by it): what pit stop plans are made against
     this.pit = null; // pit stop under way: { phase: 'enter' | 'lane', compound, wing, served }
     this.planLap = null; // the lap the last stop-or-not decision was made on
+    this.wearRatio = 1; // real wear over wearDist on this set, read as each lap starts (>= 1: a car hard on its tyres)
+    this.ratioLap = null;
     this.stintFrom = 0; // race progress (m) when the tyres on the car went on
     this.pitSet = false; // the set on the car was fitted at a stop (it started on blankets: see tyreGrip)
     this.tyreBias0 = (this.rand() - 0.5) * 0.14; // this driver's own idea of how far tyres go
@@ -1272,6 +1275,16 @@ export class AIDriver {
    */
   considerPit(s, sinceGreen) {
     const e = this.entry, car = e.physics, race = this.race;
+    if (this.ratioLap !== e.lap) {
+      // as the lap starts the real wear is what wearDist is on average, for a car that works its
+      // tyres as hard as the track's average. One that works them harder (traffic, a wide line,
+      // a lot of braking) is ahead of it: pitPlan scales by how far, so it stops a lap sooner
+      // than the distance alone would say instead of running the set to the end
+      this.ratioLap = e.lap;
+      let real = 0, dist = 0;
+      for (const w of car.wheels) { real = Math.max(real, w.wear); dist = Math.max(dist, w.wearDist); }
+      this.wearRatio = dist > WEAR_RATIO_MIN ? Math.max(1, Math.min(WEAR_RATIO_MAX, real / dist)) : 1;
+    }
     const g = laneGuide(car.track.pit);
     const dOff = lapDelta(g.offLap, s, car.track.length);
     if (dOff > PIT_DECIDE || dOff < PIT_DECIDE - 250 || this.planLap === e.lap) return;
@@ -1305,9 +1318,11 @@ export class AIDriver {
     // wear per metre on this set: as measured once it has done a few km, else a guess
     const clean = car.wearRate() / 1000;
     const run = e.progress - this.stintFrom;
-    const rate = run > 1500 ? Math.max(clean, wear / run) : clean * TYRE.racingScrub;
+    let rate = run > 1500 ? Math.max(clean, wear / run) : clean * TYRE.racingScrub;
     const wing = car.damage.wing[0] + car.damage.wing[1] > 0.6 && left > L;
     const flat = car.damage.leak.some((r) => r > 0) && left > L * 0.4; // a puncture: change the set whatever the wear
+    wear = Math.min(1, wear * this.wearRatio);
+    rate *= this.wearRatio;
     const pitWear = st.pitWear + this.tyreBias, endWear = st.endWear + this.tyreBias;
     const tyres = wear + rate * (dOff + left) > endWear && wear + rate * (dOff + L) > pitWear;
     if (!tyres && !wing && !flat) return null;
