@@ -480,6 +480,7 @@ const PIT_MISS = 15; // m past where the lane should have taken the car (it neve
 const PIT_LANE_GRIP = 0.6;
 const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
 const PIT_QUEUE = 30; // s a car may wait in the lane behind another before the stuck timer counts it (a wedged car still gets out)
+const PIT_TURN = { start: 1.25, end: 0.25, min: 16 }; // the turn-in across to the box, in box spacings before it (and its least length, m)
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
 const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (see Race)
@@ -1431,7 +1432,11 @@ export class AIDriver {
         if (ps.state === 'done') { this.stintFrom = e.progress; this.pitSet = true; }
         else this.missedBox = (this.missedBox ?? 0) + 1;
       }
-      const latAt = (x) => box.lat * (pt.served ? 1 - smooth(box.s + 4, box.s + 40, x) : smooth(box.s - 50, box.s - 12, x));
+      // across to the box late: on the fast lane's line until about a box spacing and a quarter before it, so the car drives
+      // past the cars in the boxes before its own rather than queueing behind them (#305); the window scales with the
+      // circuit's box spacing, and is at least PIT_TURN.min long so a tight lane's turn-in isn't steeper than the lane speed allows
+      const turnIn = Math.max(PIT_TURN.start * pit.garagePitch, PIT_TURN.min), turnOut = Math.max(0, Math.min(PIT_TURN.end * pit.garagePitch, turnIn - PIT_TURN.min));
+      const latAt = (x) => box.lat * (pt.served ? 1 - smooth(box.s + 4, box.s + 40, x) : smooth(box.s - turnIn, box.s - turnOut, x));
       look = 4 + v * 0.3;
       const a = sl + look;
       // but no further across than the lane has room for, both where the car is and where it
