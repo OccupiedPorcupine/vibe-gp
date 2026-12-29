@@ -12,7 +12,19 @@ export default {
   name: "Lusail International Circuit",
   country: "Qatar",
   realLength: 5419, // metres, official lap length
-  width: 14,
+  width: 12,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, checked on the
+  // straightened strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 12 m; see the comment in
+  // scripts/circuits.mjs
+  widths: [
+    { at: 0, width: 14 }, // the pit straight (13.4-14.2 m between the edge lines), and the old 14 m as far as the pit lane's exit (368 m)
+    { at: 570, width: 14 }, // 14 m up to T1 (13.4-14.2 m measured)
+    { at: 651, width: 12 }, // from the exit of T1 round the lap: 10.7-12.5 m between the edge lines (11-12 m on most blocks); 12 m, the FIA reference width, as the floor
+    { at: 4476, width: 12 }, // 12 m up to the pit entry
+    { at: 4526, width: 14 }, // 14 m from the pit entry (4531 m) along the lane and the start straight (13.8 m measured) to the lane's exit: the old 14 m
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 25.4890527, lon: 51.4497355, projLat: 25.49 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)

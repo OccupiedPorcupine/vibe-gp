@@ -1187,6 +1187,24 @@ export const CIRCUITS = {
       driven clockwise under floodlights.`,
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
+    // FIA's licence gives the lap a reference width of 12 m (the list of 2025-12-01). `width` is the default
+    // and the narrowest stretch; minGap keeps the old 14 m default's value (14 + 7.5 m), so the lap's geometry
+    // does not change.
+    width: 12, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 50 m blocks, checked on the
+        straightened strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 12 m; see the comment in
+        scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [25.489053, 51.449736, 14, "the pit straight (13.4-14.2 m between the edge lines), and the old 14 m as far as the pit lane's exit (368 m)"],
+        [25.493388, 51.448103, 14, "14 m up to T1 (13.4-14.2 m measured)"],
+        [25.493110, 51.448822, 12, "from the exit of T1 round the lap: 10.7-12.5 m between the edge lines (11-12 m on most blocks); 12 m, the FIA reference width, as the floor"],
+        [25.485616, 51.454657, 12, "12 m up to the pit entry"],
+        [25.485215, 51.454430, 14, "14 m from the pit entry (4531 m) along the lane and the start straight (13.8 m measured) to the lane's exit: the old 14 m"],
+      ],
+    },
     night: 'raced under floodlights', // floodlit night race
     scenery: { trees: 0.0, desert: true },
   },
