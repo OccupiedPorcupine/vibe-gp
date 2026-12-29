@@ -476,6 +476,13 @@ export const CIRCUITS = {
     start: [47.2202964, 14.7667292], // OSM node 13826152422 'Finish Line' (untagged)
     about: `Red Bull Ring, Spielberg: the short Grand Prix layout on a Styrian hillside, driven
       clockwise. The climb from T1 up to the T3 hairpin is the steepest on the calendar.`,
+    // the tight points of the imported lap, in racing order (T6 and T7 are each a two-apex left, T8 a right sweep)
+    corners: [
+      ['Turn 1', 47.21927, 14.76095], ['Turn 2', 47.22368, 14.75744], ['Turn 3', 47.22618, 14.75410],
+      ['Turn 4', 47.22560, 14.76459], ['Turn 5', 47.22443, 14.76308], ['Turn 6', 47.22432, 14.75899],
+      ['Turn 7', 47.22209, 14.76075], ['Turn 8', 47.22290, 14.76248], ['Turn 9', 47.22314, 14.76955],
+      ['Turn 10', 47.22134, 14.77060],
+    ],
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
     scenery: { trees: 0.3, conifer: 0.75 },
