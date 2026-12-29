@@ -29,6 +29,6 @@ export const PROFILE_GEO = {
   singapore: { mc: 'f60f378f', pace: 'f60f378f', tyre: 'f60f378f' },
   spa: { mc: '4ceaec5a', pace: '4ceaec5a', tyre: '4ceaec5a' },
   suzuka: { mc: 'fda540b7', pace: 'fda540b7', tyre: 'fda540b7' },
-  yasmarina: { mc: 'c9d8fd0d', pace: 'c9d8fd0d', tyre: 'c9d8fd0d' },
+  yasmarina: { mc: '3741db50', pace: '3741db50', tyre: '3741db50' },
   zandvoort: { mc: '2c9a4f5a', pace: '2c9a4f5a', tyre: '2c9a4f5a' },
 };

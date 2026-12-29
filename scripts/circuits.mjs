@@ -1012,6 +1012,10 @@ export const CIRCUITS = {
   mexico: {
     name: 'Autodromo Hermanos Rodriguez', country: 'Mexico', realLength: 4304, dir: 'cw',
     center: [19.4042, -99.0907], relation: 16251935,
+    // No measured widths (#314): the flat 14 m is the FIA's reference width (list of 2025-05-06). The imagery (Esri World Imagery,
+    // scripts/research/aerial-width.mjs) reads 14.4-14.9 m on the pit straight but 7.7-12.8 m round the infield (s 400-2500), where
+    // trucks and service vehicles stand along the asphalt (strip checked by eye at s 1500-1750) and the edge detector takes them for
+    // the road's edge; stands and shadow hide much of the rest. Do not batch it from the imagery as it is.
     // OSM has the timing line only as a node named 'Finish Line' (no raceway tag)
     start: [19.4062874, -99.0949202],
     // the grid's start line (#235): OSM's 'Start Line' node 13826403209, 134 m on, is at the podium
@@ -1337,6 +1341,31 @@ export const CIRCUITS = {
   yasmarina: {
     name: 'Yas Marina', country: 'United Arab Emirates', realLength: 5281, dir: 'ccw',
     center: [24.4672, 54.6031], relation: 11378665, notTunnels: [1255169704],
+    // FIA's licence gives the lap a reference width of 12 m (the list of 2025-05-06). Between the painted edge lines and kerbs the
+    // imagery (Esri World Imagery, current capture, zoom 19, scripts/research/aerial-width.mjs, 100 m blocks) reads 13.2-15.1 m
+    // round most of the lap (the old flat 14 m is kept there), and 11.2-11.6 m along the Marina and under the Hotel (s 4100-4400,
+    // kerbs both sides, the strip checked by eye): 12 m there, the FIA's. (12.0 m at s 600-700; 9.3 m at s 1000-1100 is the pit-exit
+    // tunnel under the road, not read.) `width` is the default and the narrowest stretch; minGap keeps the old 14 m default's value
+    // (14 + 7.5 m), so the lap's geometry does not change.
+    // The learned profiles (aipace.js, aipaceMc.js, tyrework.js) were learned on the 14 m geometry and are backfilled onto this one
+    // on purpose (scripts/profile-geo.mjs backfill, 2026-12-30): the only change is the 12 m stretch at s 4100-4400. Every relearn,
+    // cold or seeded, with or without the knots, moved the pit-entry hairpin hot spot (s 4980-5010) from about 212 to about 520
+    // wall hits in 20 Expert races (22 opponents, 5 laps): whoever relearns Yas next should watch s5000.
+    width: 12, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines and kerbs, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs: 100 m blocks, rounded to 0.5 m (+-1 m);
+        14 m round most of the lap, 12 m (the FIA's reference width) along the Marina and the Hotel;
+        see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [24.469977, 54.605524, 14, "start straight to the Hotel: the old 14 m (13.2-15.1 m measured)"],
+        [24.465066, 54.606149, 14, ""],
+        [24.465700, 54.605510, 12, "the Marina and the Hotel (s 4100-4400): 11.2-11.6 m between the kerbs; 12 m, the FIA reference width"],
+        [24.467238, 54.606493, 12, ""],
+        [24.467885, 54.606285, 14, "back to 14 m (13.8-14.4 m) to the pit straight"],
+      ],
+    },
     // the 2021 T5 hairpin, not the old T5-T7 chicane
     via: [[24.47857, 54.60559]],
     // OSM has no timing-line node: the line on the pit straight, ~250 m before T1 (from memory)
