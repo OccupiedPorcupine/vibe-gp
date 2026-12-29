@@ -54,6 +54,7 @@ const WALL_MARGIN = 2.2; // m between the racing line and a wall face
 const CROWD_BLEND = 0.6, CROWD_ALONG = 6, CROWD_SIDE = 4; // s, m, m: see AIDriver.crowd
 // a car alongside is judged where it will be PREDICT s from now as well as where it is (#287): its sideways speed
 const PREDICT = 0.5;
+const PREDICT_YAW = 0.5; // rad/s: a car yawing faster than this is sliding, not driving its line
 // conceding a corner (#287, #280): squeezed against the edge by a car alongside that is ahead or level, the outside car lifts to this
 // much (m/s) under its speed and tucks in behind; squeezed = the gap it asks for would put us more than 1 m past the road's edge ahead (the road runs out); the outside car lifts only then, and only when the other is clearly ahead (its nose half a car past our front axle)
 const CONCEDE = { slower: 3, edge: -1, level: 2.5 };
@@ -958,7 +959,13 @@ export class AIDriver {
         // where it will be in PREDICT s, by its sideways speed (the road's own lateral axis at the car): a neighbour
         // cutting in to an apex closes the gap faster than we'd move away, so the nearer of now and then counts (#287)
         const i = op.trackIndex < 0 ? 0 : P.wrap(op.trackIndex);
-        const opLatNext = opLat + (op.vel.x * P.leftX(i) + op.vel.z * P.leftZ(i)) * PREDICT;
+        // (not for one that's sliding, spinning or against a wall: its sideways speed isn't where it's going; and never
+        // past the road's edge)
+        const lim = this.line.limits(s + d);
+        const steady = !op.wallTouch && Math.abs(op.yawRate) < PREDICT_YAW && opLat >= lim.right - 1 && opLat <= lim.left + 1;
+        const opLatNext = steady
+          ? Math.max(lim.right, Math.min(lim.left, opLat + (op.vel.x * P.leftX(i) + op.vel.z * P.leftZ(i)) * PREDICT))
+          : opLat;
         const dlNext = opLatNext - car.lateral;
         const near = Math.abs(dlNext) < Math.abs(dl);
         const dlEff = near ? dlNext : dl, opLatEff = near ? opLatNext : opLat;
