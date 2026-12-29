@@ -20,6 +20,7 @@ export const SOURCES = {
   // ±2 m turns the DEM's steps on Kemmel and Blanchimont into steady ~3% climbs.
   // F1: 102.2 m from Malmedy (T7, highest) down to Paul Frère (T15, lowest).
   // Raidillon's gradient is widely quoted as 17%; the DEM resolves only ~14%.
+  // re-fetch before the next relearn (#171): the committed profile was fetched at older positions
   spa: {
     dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 0, tol: 2, range: 102.2,
     features: [{ name: 'Eau Rouge-Raidillon', from: 890, to: 1260, peakGrade: 0.17 }],
