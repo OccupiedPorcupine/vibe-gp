@@ -58,7 +58,7 @@ Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race 
 
 ## Circuits
 
-The menu has a test oval and twenty-four real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
+The menu has a test oval and twenty-five real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
 
 | `track=` id | Circuit | Country | Lap | Notes |
 | --- | --- | --- | --- | --- |
@@ -66,6 +66,7 @@ The menu has a test oval and twenty-four real circuits. Each real circuit is bui
 | `bahrain` | Bahrain International Circuit | Bahrain | 5.4 km | Night race, desert |
 | `jeddah` | Jeddah Corniche Circuit | Saudi Arabia | 6.2 km | Night race |
 | `albertpark` | Albert Park | Australia | 5.3 km | Park roads around the lake |
+| `shanghai` | Shanghai International Circuit | China | 5.4 km | 1.2 km back straight, T14 hairpin |
 | `suzuka` | Suzuka | Japan | 5.8 km | Figure of eight, crossing over itself |
 | `montreal` | Circuit Gilles Villeneuve | Canada | 4.4 km | |
 | `miami` | Miami International Autodrome | United States | 5.4 km | Around Hard Rock Stadium |
