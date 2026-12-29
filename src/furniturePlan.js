@@ -22,6 +22,7 @@
 // braking is all but done: CORNER_SHARE of the drop left, about where a driver turns in.
 import { PIT, WALL_THICKNESS, KERB_WIDTH, cellKey } from './trackPath.js';
 import { PARAMS, ENGINE } from './physics.js';
+import { sectorBounds } from './sectors.js';
 
 const MAJOR_DROP = 80 / 3.6; // m/s: a stop that sheds more than this gets boards (#187: "a speed drop of over ~80 km/h")
 const CORNER_SHARE = 0.08; // the corner starts where all but this share of the stop's speed drop is shed
@@ -62,6 +63,11 @@ export const MEDICAL_EVERY = 3;
 export const PIT_WARN_DISTS = [300, 200, 100];
 // Clearance (m) every item keeps beyond the back face of any barrier and the edge of the pit lane
 export const MARGIN = 0.3;
+// the sector and timing-line markers (#187): boards at the lap metres src/sectors.js times S1, S2 and the line, moved along
+// up to MARKER_SHIFTS' furthest where there's no room
+// the markers are bigger than a braking board (a driver reads them at racing speed) and stand taller on their posts
+export const MARKER = { ks: [2, 1.6, 1.3, 1], bottom: 1.5 };
+export const MARKER_SHIFTS = [0, 6, -6, 12, -12, 20, -20, 30, -30, 45, -45];
 // Where an item may stand, metres beyond the barrier's back face: back on the verge first, then
 // against the wall (street circuits, where a facade or another road is just behind it)
 const SETBACK = [0.8, 2.0, 0.08];
@@ -317,7 +323,7 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
   const boardSpots = [];
   const boardFree = (x, z, r) => !boardSpots.some(([px, pz, pr]) => Math.hypot(px - x, pz - z) < pr + r + 0.5);
   /** A board at lap sample i on `side`, its centre `lat` m from the centreline, turned `toe` towards the track. */
-  const boardItem = (i, side, lat, toe, mount) => {
+  const boardItem = (i, side, lat, toe, mount, k = 1) => {
     const x = P.px[i] + P.leftX(i) * lat, z = P.pz[i] + P.leftZ(i) * lat;
     const inX = -P.leftX(i) * side, inZ = -P.leftZ(i) * side;
     let fx = -P.tx[i] * Math.cos(toe) + inX * Math.sin(toe), fz = -P.tz[i] * Math.cos(toe) + inZ * Math.sin(toe);
@@ -325,25 +331,25 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
     fx /= l; fz /= l;
     // outer: which way along its width (the frame's R, src/furniture.js) is away from the track
     const outer = fz * -inX + -fx * -inZ > 0 ? 1 : -1;
-    return { x, z, fx, fz, hw: BOARD.w / 2, hd: BOARD_HD, mount, outer, ground: { i, lat } };
+    return { x, z, fx, fz, hw: (BOARD.w * k) / 2, hd: BOARD_HD, mount, outer, ground: { i, lat } };
   };
-  const span = (toe) => 2 * ((BOARD.w / 2) * Math.cos(toe) + BOARD_HD * Math.sin(toe)); // how far it reaches across
+  const span = (toe, k = 1) => 2 * (((BOARD.w * k) / 2) * Math.cos(toe) + BOARD_HD * Math.sin(toe)); // how far it reaches across
   const boardFits = (c, walls, keep) => C.footprint(c.x, c.z, c.fx, c.fz, c.hw, c.hd, (x, z) => C.boardGap(x, z, walls)) >= keep &&
     boardFree(c.x, c.z, Math.hypot(c.hw, c.hd));
   /** Where a board at lap sample i on `side` stands: on the run-off if there's room, else on the barrier, else nowhere. */
-  const boardAt = (i, side) => {
+  const boardAt = (i, side, k = 1) => {
     const L = side > 0;
     if ((L ? P.openL : P.openR)[i]) return null; // the barrier opens for the pit lane there
     const wall = L ? P.wallL[i] : P.wallR[i], tyre = L ? P.tyreL[i] : P.tyreR[i];
     const kerb = P.hwI[i] + KERB_WIDTH; // the kerb's outer edge (or where it would be)
     const face = wall - WALL_THICKNESS / 2; // the barrier's track face (the tyres' where there are some)
-    const E = span(TOE);
+    const E = span(TOE, k);
     const room = face - WALL_KEEP - E - kerb; // the most its near edge can stand past the kerb
     if (room >= OFF_MIN) {
       const off = Math.min(OFF_MAX, Math.max(OFF_MIN, room / 3));
       for (const o of [off, off + 1, off - 0.6, off + 2]) {
         if (o < OFF_MIN || o > room) continue;
-        const c = boardItem(i, side, side * (kerb + o + E / 2), TOE, 'runoff');
+        const c = boardItem(i, side, side * (kerb + o + E / 2), TOE, 'runoff', k);
         if (boardFits(c, true, ROAD_KEEP)) return c;
       }
     }
@@ -359,9 +365,9 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
     }
     for (const toe of WALL_TOES) {
       for (const out of [top, top + WALL_THICKNESS / 2]) {
-        const e = span(toe);
+        const e = span(toe, k);
         if (out - e < kerb + 0.05) continue;
-        const c = boardItem(i, side, side * (out - e / 2), toe, 'wall');
+        const c = boardItem(i, side, side * (out - e / 2), toe, 'wall', k);
         if (boardFits(c, false, 0.05)) return c;
       }
     }
@@ -521,5 +527,33 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
     tryAid('extinguisher', EXTINGUISHER.along / 2, EXTINGUISHER.deep / 2, [4, -4, 6, -6, 9]);
     if (k % MEDICAL_EVERY === 1) tryAid('medical', MEDICAL.along / 2, MEDICAL.deep / 2, [8, -8, 12, -12, 16]);
   });
-  return { zones, boards, signs, posts, aids, turns };
+  // sector and timing-line markers: boards like the braking boards (beside the track, on the run-off or on top of the barrier, never
+  // on the road or kerb: boardAt), on the pit wall's side first, facing the cars; after everything else, so nothing placed before
+  // moves. Unlike the braking boards they are not physical (not in `boards`: nothing breaks them).
+  const markers = [];
+  {
+    const [b1, b2] = sectorBounds(P.def?.id, P.length);
+    const first = P.pit ? P.pit.side : 1;
+    for (const [face, at] of [['timing', 0], ['sector1', b1], ['sector2', b2]]) {
+      let it = null;
+      // the biggest that fits within the shifts, down to a braking board's size
+      for (const k of MARKER.ks) {
+        for (const shift of MARKER_SHIFTS) {
+          const i = P.wrap(Math.round((at + shift) / P.ds));
+          if (unusable(i)) continue;
+          for (const side of [first, -first]) {
+            it = boardAt(i, side, k);
+            if (it) { it = { ...it, shift, h: BOARD.h * k, bottom: k > 1 ? MARKER.bottom : undefined }; break; }
+          }
+          if (it) break;
+        }
+        if (it) break;
+      }
+      if (it) {
+        boardSpots.push([it.x, it.z, Math.hypot(it.hw, it.hd)]);
+        markers.push({ kind: 'sign', marker: true, face, at, ...it });
+      }
+    }
+  }
+  return { zones, boards, signs, posts, aids, turns, markers };
 }
