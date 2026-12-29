@@ -29,8 +29,8 @@ const browser = await chromium.launchPersistentContext(join('/tmp', `road-folds-
 });
 let total = 0, fixedTotal = 0, pokedTotal = 0, unflagged = 0;
 // Verge triangles allowed above the asphalt (1-50 cm), per track. Monaco (s 1423) and Spa (7 at s 256-260, by La Source): slivers up to 2 cm.
-// Red Bull Ring (12 at s 3854-3872, up to 5 cm): the grass between the track and the pit lane's first metres, on the 10% drop to the pit entry.
-const POKE_BUDGET = { monaco: 2, spa: 7, redbullring: 12 };
+// Red Bull Ring (8 at s 3838-3856, up to 2 cm): the grass between the track and the pit lane's first metres, on the drop to the pit entry.
+const POKE_BUDGET = { monaco: 2, spa: 7, redbullring: 8 };
 const overBudget = [];
 try {
   const page = browser.pages()[0] ?? (await browser.newPage());
