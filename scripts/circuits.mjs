@@ -1298,6 +1298,7 @@ export const CIRCUITS = {
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
     // the DEM gives a 40.1 m range and an 8.0% steepest grade; the one published figure found (8.1%) agrees, so no shaping
+    ease: [[40.96038, 29.41596, 88, 50], [40.96084, 29.41711, 88, 50], [40.96165, 29.41745, 88, 50], [40.96292, 29.41605, 88, 50]],
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1 },
   },
   yasmarina: {
