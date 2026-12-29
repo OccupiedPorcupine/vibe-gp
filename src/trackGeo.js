@@ -1,4 +1,4 @@
-// A short hash of what a learned profile depends on in a track (its centreline points to 1 cm, its width and width knots), and
+// A short hash of what a learned profile depends on in a track (its centreline points and elevation samples to 1 cm, its width and width knots), and
 // the check that the profiles in aipace.js, aipaceMc.js and tyrework.js were made on the track as it is now. The hashes are in
 // src/tracks/profilegeo.js, written by scripts/ai-learn.mjs and scripts/tyre-work.mjs (scripts/profile-geo.mjs).
 // A track file regenerated (or changed) without relearning its profiles shows up as a mismatch: the profiles then describe a
@@ -9,7 +9,7 @@ import { AI_PACE_MC } from './tracks/aipaceMc.js';
 import { TYRE_WORK } from './tracks/tyrework.js';
 
 export function trackGeoHash(def) {
-  const s = def.points.map(([x, y]) => `${Math.round(x * 100)},${Math.round(y * 100)}`).join(';') + `|${def.width}|${JSON.stringify(def.widths ?? null)}`;
+  const s = def.points.map(([x, y]) => `${Math.round(x * 100)},${Math.round(y * 100)}`).join(';') + `|${def.width}|${JSON.stringify(def.widths ?? null)}|${(def.elevation ?? []).map((h) => Math.round(h * 100)).join(',')}`;
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
   return h.toString(16).padStart(8, '0');

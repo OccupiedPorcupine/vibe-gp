@@ -1313,11 +1313,13 @@ export const CIRCUITS = {
     // (the learner takes the T8 sweeps at the grip limit; with traffic, cars leave the road there, and 10% off the plan halves that).
     elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1 },
   },
-  // The tunnel at s 4410-4438 is where the lap runs under the Yas Viceroy hotel: OSM way 1255169704 is covered=yes on the track itself (the
-  // aerial shows the hotel crossing the road there). The pit lane way (tunnel=yes, s 0-500) is not part of it.
+  // No tunnel at s 4410-4438: OSM way 1255169704 is covered=yes on the track there, and it is the Yas Viceroy hotel's neck crossing the road
+  // (the aerial shows it). The game already draws that crossing as the 'road' bridge at s 4440 in land/yasmarina.js (a 13 m deck, 6 m clear, spanning
+  // barrier to barrier), and the tunnel renderer would add a closed tunnel with a hotel block on top of it, which the real two-building, open-sided
+  // link bridge is not. notTunnels skips the way.
   yasmarina: {
     name: 'Yas Marina', country: 'United Arab Emirates', realLength: 5281, dir: 'ccw',
-    center: [24.4672, 54.6031], relation: 11378665,
+    center: [24.4672, 54.6031], relation: 11378665, notTunnels: [1255169704],
     // the 2021 T5 hairpin, not the old T5-T7 chicane
     via: [[24.47857, 54.60559]],
     // OSM has no timing-line node: the line on the pit straight, ~250 m before T1 (from memory)
