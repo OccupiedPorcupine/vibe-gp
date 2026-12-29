@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "cards": "node scripts/track-cards.mjs",
+    "previews": "node scripts/track-previews.mjs",
     "deploy": "cf deploy"
   },
   "dependencies": {
