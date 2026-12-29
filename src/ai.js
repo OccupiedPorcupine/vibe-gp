@@ -52,6 +52,12 @@ import { SectorBoard, SectorClock, sectorBounds } from './sectors.js';
 const LINE_MARGIN = 1.5; // m between the racing line and the edge of the asphalt (car half width + a bit)
 const WALL_MARGIN = 2.2; // m between the racing line and a wall face
 const CROWD_BLEND = 0.6, CROWD_ALONG = 6, CROWD_SIDE = 4; // s, m, m: see AIDriver.crowd
+// a car alongside is judged where it will be PREDICT s from now as well as where it is (#287): its sideways speed
+const PREDICT = 0.5;
+const PREDICT_YAW = 0.5; // rad/s: a car yawing faster than this is sliding, not driving its line
+// conceding a corner (#287, #280): squeezed against the edge by a car alongside that is ahead or level, the outside car lifts to this
+// much (m/s) under its speed and tucks in behind; squeezed = the gap it asks for would put us more than 1 m past the road's edge ahead (the road runs out); the outside car lifts only then, and only when the other is clearly ahead (its nose half a car past our front axle)
+const CONCEDE = { slower: 3, edge: -1, level: 2.5 };
 const NARROW_REF = 14; // m: racing cars take corners on a road narrower than this (or the track's default width) slower, see narrow
 const RETIRE_TRIES = 6; // no-resets mode: recoveries that fail in a row before a car retires
 const REC_CLOSE = 3; // no-resets mode: m a forward move must close on the road to count as going, when it can only crawl (gravel)
@@ -889,6 +895,7 @@ export class AIDriver {
     this.closeBehind = null; // { d, lat } of a car we're about to hit
     const range = 40 + v * 2.2; // look further up the road the faster we go
     let blocker = null, blockerLat = 0, blockerD = Infinity, blockerLine = 0, blockerExtra = 0, beside = null, besideLat = 0, besideDl = 0, besideExtra = 0;
+    let nextL = null, nextR = null; // the nearest car alongside on each side: { op, lat, dl, extra } (#287)
     // the first seconds after the start the pack is bunched: give everyone more room
     const startGap = sinceGreen < 8 ? 4 : 0;
     const ov = this.state === 'overtake' ? overtakeKnobs(this.baseStyle.name.toLowerCase(), this.race?.level) : null;
@@ -948,16 +955,34 @@ export class AIDriver {
           blockerLine = planned - this.offset;
           blockerExtra = extra;
         }
-      } else if (Math.abs(d) <= 6 + startGap && (Math.abs(dl) < 3.5 + extra || held)) {
+      } else if (Math.abs(d) <= 6 + startGap) {
+        // where it will be in PREDICT s, by its sideways speed (the road's own lateral axis at the car): a neighbour
+        // cutting in to an apex closes the gap faster than we'd move away, so the nearer of now and then counts (#287)
+        const i = op.trackIndex < 0 ? 0 : P.wrap(op.trackIndex);
+        // (not for one that's sliding, spinning or against a wall: its sideways speed isn't where it's going; and never
+        // past the road's edge)
+        const lim = this.line.limits(s + d);
+        const steady = !op.wallTouch && Math.abs(op.yawRate) < PREDICT_YAW && opLat >= lim.right - 1 && opLat <= lim.left + 1;
+        const opLatNext = steady
+          ? Math.max(lim.right, Math.min(lim.left, opLat + (op.vel.x * P.leftX(i) + op.vel.z * P.leftZ(i)) * PREDICT))
+          : opLat;
+        const dlNext = opLatNext - car.lateral;
+        const near = Math.abs(dlNext) < Math.abs(dl);
+        const dlEff = near ? dlNext : dl, opLatEff = near ? opLatNext : opLat;
+        if (!(Math.abs(dlEff) < 3.5 + extra || held)) continue;
         // alongside under a yellow: whoever's ahead stays ahead, however far across the road
         if (held && d > 0.5) follow = Math.min(follow, Math.max(0, op.speed - 1));
-        if (Math.abs(dl) >= 3.5 + extra || (beside && Math.abs(dl) >= Math.abs(besideDl))) continue;
-        beside = op;
-        besideLat = opLat;
-        besideDl = dl;
-        besideExtra = extra;
+        if (Math.abs(dlEff) >= 3.5 + extra) continue;
+        const slot = dlEff > 0 ? nextL : nextR;
+        if (slot && Math.abs(dlEff) >= Math.abs(slot.dl)) continue;
+        const rec = { op, lat: opLatEff, dl: dlEff, extra, d };
+        if (dlEff > 0) nextL = rec; else nextR = rec;
       }
     }
+    // the nearest one is the car alongside the rest of this works with; one on the other side too: we're between two
+    const near = nextL && nextR ? (Math.abs(nextL.dl) <= Math.abs(nextR.dl) ? nextL : nextR) : nextL ?? nextR;
+    if (near) { beside = near.op; besideLat = near.lat; besideDl = near.dl; besideExtra = near.extra; }
+    const sandwich = nextL && nextR ? nextL === near ? nextR : nextL : null;
     let want = 0; // offset from the line we'd like (m)
     // off the start: keep to our own side of the grid for the first seconds, blending onto
     // the line, rather than every car converging on it at once
@@ -1017,6 +1042,21 @@ export class AIDriver {
       // alongside: hold our side, give each other a car's width
       const side = besideDl > 0 ? -1 : 1; // the other car is left of us: lean right
       want = clampLat(besideLat + side * (3.3 + besideExtra)) - lineLat;
+      // the road runs out where we're heading (a corner exit): the gap would put us on the edge or past it. If the other
+      // car is ahead or level, give way: lift, and drop in behind it rather than both holding our side
+      const reach = this.line.limits(s + Math.max(10, v * PREDICT));
+      const target = besideLat + side * (3.3 + besideExtra);
+      if (near.d > CONCEDE.level && (side < 0 ? target < reach.right + CONCEDE.edge : target > reach.left - CONCEDE.edge)) {
+        follow = Math.min(follow, Math.max(0, near.op.speed - CONCEDE.slower));
+      }
+      if (sandwich) {
+        // a car on the other side too: keep a car's width from both, as near the first one's gap as the other lets us;
+        // with no room for both, the middle
+        const lo = (side < 0 ? sandwich : near).lat + 3.3 + (side < 0 ? sandwich : near).extra;
+        const hi = (side < 0 ? near : sandwich).lat - 3.3 - (side < 0 ? near : sandwich).extra;
+        const at = lineLat + want;
+        want = (lo <= hi ? clampLat(Math.max(lo, Math.min(hi, at))) : clampLat((lo + hi) / 2)) - lineLat;
+      }
     }
     // just out of the pit lane: keep to the pit side of the track until up to speed
     if (this.rejoin) {
