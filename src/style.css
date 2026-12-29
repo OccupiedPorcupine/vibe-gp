@@ -644,12 +644,12 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 .tsel-country::before { content: ''; width: 34px; height: 5px; background: #e10600; transform: skewX(-24deg); }
 .tsel-country .night-tag { margin-left: 0; letter-spacing: 0.12em; text-shadow: none; }
 .tsel-name {
-  margin: 4px 0 12px;
+  margin: 0.18em 0 12px; /* (room for the dots of an Ü under the country line) */
   font-size: clamp(30px, min(8vh, 5.6vw), 88px);
   font-weight: 900;
   font-style: italic;
   font-stretch: condensed;
-  line-height: 0.95;
+  line-height: 1;
   letter-spacing: -0.01em;
   text-transform: uppercase;
   text-wrap: balance;
@@ -789,7 +789,7 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 }
 /* a short screen (a phone on its side, a small window): a tighter circuit step */
 @media (max-height: 500px) {
-  #step-track { --strip-b: 8px; --strip-h: clamp(118px, 34vh, 170px); --cw: 128px; --act-w: 250px; --edge: 16px; }
+  #step-track { --strip-b: 8px; --strip-h: clamp(118px, 34vh, 170px); --cw: 128px; --act-w: 280px; --edge: 16px; }
   #step-track .hint, .tsel-arrow { display: none; }
   #step-track .tsel-top .step-label { display: none; }
   #menu.on-track-step > h1 { font-size: 22px; top: max(10px, env(safe-area-inset-top)); }
@@ -797,7 +797,7 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
   .tsel-count b { font-size: 22px; }
   .tsel-country { font-size: 11px; letter-spacing: 0.22em; }
   .tsel-country::before { width: 24px; height: 4px; }
-  .tsel-name { margin: 2px 0 6px; font-size: clamp(24px, 9vh, 40px); }
+  .tsel-name { margin: 0.18em 0 6px; font-size: clamp(22px, 8.5vh, 36px); }
   .tsel-stats > div { padding: 0 14px; }
   .tsel-stats dt { font-size: 9px; }
   .tsel-stats dd { font-size: 18px; }

@@ -1240,8 +1240,8 @@ class TrackCarousel {
       addEventListener('pointermove', move);
       addEventListener('pointerup', up);
     });
-    this.step.querySelector('.tsel-arrow.prev').addEventListener('click', () => this.stepBy(-1));
-    this.step.querySelector('.tsel-arrow.next').addEventListener('click', () => this.stepBy(1));
+    this.step.querySelector('.tsel-arrow.prev').addEventListener('click', (e) => e.detail && this.stepBy(-1));
+    this.step.querySelector('.tsel-arrow.next').addEventListener('click', (e) => e.detail && this.stepBy(1));
     addEventListener('resize', () => !this.step.hidden && this.centre(this.menu.index.track, true));
   }
 
@@ -1377,11 +1377,14 @@ class Menu {
         <div class="track-meta">${def.country || 'Test track'}${c ? ` · ${c.km} km` : ''}</div>
         <div class="track-best">Best <span>${formatTime(loadBest(def.id))}</span></div>`;
       // a tap or click picks it (centring it); a second one on the picked card, or a double-click, races
-      card.addEventListener('click', () => {
-        if (this.carousel.dragged) return; // the end of a drag along the strip, not a click
+      card.addEventListener('click', (e) => {
+        // (Enter or Space on a card that has the keyboard focus: handleKeys answers those)
+        if (e.detail === 0 || this.carousel.dragged) return; // the end of a drag along the strip isn't a click either
         if (this.index.track === i && this.row === 'track') this.go();
         else this.focus('track', i);
       });
+      // Tab onto a card: it becomes the picked one (a mouse click's focus waits for the click)
+      card.addEventListener('focus', () => card.matches(':focus-visible') && this.focus('track', i));
       this.rows.track.appendChild(card);
       return card;
     });
