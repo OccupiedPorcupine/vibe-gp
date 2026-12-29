@@ -977,7 +977,7 @@ async function start() {
       orbit += dt * 0.3;
       camera.position.set(Math.cos(orbit) * 9.5, 3, Math.sin(orbit) * 9.5);
       camera.lookAt(0, -3, 0); // below the car: it sits in the gap above the menu cards
-      renderer.render(scene, camera);
+      if (!menu.coversScene) renderer.render(scene, camera);
       return;
     }
 
@@ -1140,6 +1140,7 @@ async function start() {
       director.fit();
     }
     quality?.update(frame, paused || menu.visible || document.hidden);
+    if (menu.coversScene) return; // the circuit-select screen covers the view: draw nothing behind it
     if (post) post.render();
     else renderer.render(scene, camera);
     // mirrors show up next frame; skip them when the view is too far away to see them.
@@ -1150,6 +1151,184 @@ async function start() {
       sun.shadow.autoUpdate = true;
     }
   });
+}
+
+/** A circuit's outline from its card data (src/tracks/cards.js), with the start line in red. */
+function outlineSvg(c) {
+  return `<svg preserveAspectRatio="xMidYMid meet" viewBox="${c?.viewBox ?? '0 0 1 1'}" aria-hidden="true">
+    <path d="${c?.d ?? ''}" fill="none" stroke="currentColor" stroke-width="${c?.stroke ?? 1}" stroke-linejoin="round"/>
+    ${c ? `<circle cx="${c.start[0]}" cy="${c.start[1]}" r="${c.stroke * 1.1}" fill="#e10600"/>` : ''}
+  </svg>`;
+}
+
+/** A circuit's picture for the circuit-select screen: public/previews/<id>.jpg, made by scripts/track-previews.mjs. */
+const previewUrl = (id) => `${import.meta.env?.BASE_URL ?? '/'}previews/${id}.jpg`;
+
+/** The corner names worth showing (not just "Turn 4" or "T4"). */
+const namedCorners = (def) => (def.corners ?? []).map((c) => c.name).filter((n) => !/^(turn\s*|t)\d+$/i.test(n.trim()));
+
+/**
+ * The circuit step's strip of cards along the bottom of the screen, and the focused circuit's
+ * picture and details above it. The strip scrolls sideways (swipe, trackpad, a mouse drag) and
+ * snaps a card to the middle, which becomes the focused one; a mouse wheel steps a card at a
+ * time. The pictures load lazily: the focused circuit's and its neighbours'.
+ */
+class TrackCarousel {
+  constructor(menu, row) {
+    this.menu = menu;
+    this.row = row;
+    this.step = document.getElementById('step-track');
+    this.layers = [...this.step.querySelectorAll('.tsel-layer')];
+    this.front = 0;
+    this.shownId = null;
+    this.images = new Map(); // id -> { img, ready: Promise<boolean> }
+    this.auto = false; // a scroll this class started is running: don't pick cards from it
+    this.dragging = false;
+    this.dragged = false;
+    const $ = (id) => document.getElementById(id);
+    this.info = { index: $('tsel-index'), country: $('tsel-country'), name: $('tsel-name'), stats: $('tsel-stats'), corners: $('tsel-corners') };
+    $('tsel-total').textContent = String(menu.tracks.length).padStart(2, '0');
+
+    // a sideways swipe or trackpad scroll moves the strip itself; the card that settles in the middle is picked
+    row.addEventListener('scroll', () => {
+      clearTimeout(this.settle);
+      if (this.step.hidden || this.menu.el.hidden) return; // (hiding the strip resets its scroll: not a pick)
+      this.settle = setTimeout(() => {
+        this.auto = false;
+        if (!this.dragging && !this.step.hidden && !this.menu.el.hidden) this.pickNearest();
+      }, 150);
+      if (!this.auto && !this.dragging) this.pickNearest();
+    }, { passive: true });
+    row.addEventListener('touchstart', () => { this.auto = false; }, { passive: true });
+
+    // a mouse wheel (up and down) steps through the cards, wherever the pointer is on this step
+    let acc = 0, last = 0;
+    this.step.addEventListener('wheel', (e) => {
+      if (Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return; // sideways: the strip scrolls natively
+      e.preventDefault();
+      acc += e.deltaY * (e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1);
+      const now = performance.now();
+      if (Math.abs(acc) < 50 || now - last < 80) return; // (a trackpad's flood of small deltas: about a card per flick)
+      this.stepBy(Math.sign(acc));
+      acc = 0;
+      last = now;
+    }, { passive: false });
+
+    // a mouse drag along the strip scrolls it, like a swipe (touch scrolls natively)
+    row.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      const x0 = e.clientX, left0 = row.scrollLeft;
+      const move = (ev) => {
+        if (!this.dragging && Math.abs(ev.clientX - x0) < 6) return;
+        if (!this.dragging) {
+          this.dragging = true;
+          this.auto = false;
+          row.classList.add('dragging'); // (no snapping while it follows the mouse)
+        }
+        row.scrollLeft = left0 - (ev.clientX - x0);
+        this.pickNearest();
+      };
+      const up = () => {
+        removeEventListener('pointermove', move);
+        removeEventListener('pointerup', up);
+        if (!this.dragging) return;
+        this.dragging = false;
+        row.classList.remove('dragging');
+        this.dragged = true; // the click that ends the drag isn't a pick
+        setTimeout(() => { this.dragged = false; }, 0);
+        this.menu.focus('track', this.nearest());
+      };
+      addEventListener('pointermove', move);
+      addEventListener('pointerup', up);
+    });
+    this.step.querySelector('.tsel-arrow.prev').addEventListener('click', (e) => e.detail && this.stepBy(-1));
+    this.step.querySelector('.tsel-arrow.next').addEventListener('click', (e) => e.detail && this.stepBy(1));
+    addEventListener('resize', () => !this.step.hidden && this.centre(this.menu.index.track, true));
+  }
+
+  /** One card along, stopping at the ends. */
+  stepBy(dir) {
+    const n = this.menu.tracks.length;
+    this.menu.focus('track', Math.max(0, Math.min(n - 1, this.menu.index.track + dir)));
+  }
+
+  /** The card nearest the middle of the strip. */
+  nearest() {
+    const mid = this.row.scrollLeft + this.row.clientWidth / 2;
+    let best = 0, bestD = Infinity;
+    this.menu.trackCards.forEach((c, k) => {
+      const d = Math.abs(c.offsetLeft + c.offsetWidth / 2 - mid);
+      if (d < bestD) [best, bestD] = [k, d];
+    });
+    return best;
+  }
+
+  pickNearest() {
+    const k = this.nearest();
+    if (k !== this.menu.index.track) this.menu.focus('track', k, { scroll: false });
+  }
+
+  /** Scroll card i to the middle of the strip. */
+  centre(i, instant = false) {
+    const c = this.menu.trackCards[i];
+    const left = Math.max(0, Math.min(this.row.scrollWidth - this.row.clientWidth, c.offsetLeft + c.offsetWidth / 2 - this.row.clientWidth / 2));
+    if (Math.abs(this.row.scrollLeft - left) < 1) return;
+    this.auto = true;
+    this.row.scrollTo({ left, behavior: instant ? 'instant' : 'smooth' });
+  }
+
+  /** Circuit i's details over the picture, and (once the strip pauses on it) its picture. */
+  show(i) {
+    const def = this.menu.tracks[i], c = CARDS[def.id];
+    const { info } = this;
+    info.index.textContent = String(i + 1).padStart(2, '0');
+    this.step.querySelector('.tsel-arrow.prev').disabled = i === 0;
+    this.step.querySelector('.tsel-arrow.next').disabled = i === this.menu.tracks.length - 1;
+    info.country.innerHTML = `${def.country || 'Test track'}${def.night ? ' <span class="night-tag">Night race</span>' : ''}`;
+    info.name.textContent = def.name;
+    const stat = (label, value, cls = '') => `<div class="${cls}"><dt>${label}</dt><dd>${value}</dd></div>`;
+    info.stats.innerHTML = (c ? stat('Lap', `${c.km}<small> km</small>`) : '')
+      + (c?.elevation ? stat('Elevation change', `${c.elevation}<small> m</small>`) : '')
+      + stat('Best lap', formatTime(loadBest(def.id)), 'best');
+    const corners = namedCorners(def);
+    info.corners.textContent = corners.length ? `${corners.slice(0, 4).join(' · ')}${corners.length > 4 ? ` · +${corners.length - 4} more` : ''}` : '';
+    info.corners.hidden = !corners.length;
+    clearTimeout(this.bgTimer);
+    // (flicking through: wait for the strip to stop on a card before fetching its picture)
+    this.bgTimer = setTimeout(() => this.background(i), this.shownId ? 120 : 0);
+  }
+
+  /** Crossfade to circuit i's picture, or its outline on a dark gradient when it has none. */
+  background(i) {
+    const { id } = this.menu.tracks[i];
+    if (id === this.shownId) return;
+    this.shownId = id;
+    for (const k of [i - 1, i + 1]) if (this.menu.tracks[k]) this.load(this.menu.tracks[k].id); // the neighbours, for the next step
+    this.load(id).then((ok) => {
+      if (this.shownId !== id) return; // moved on meanwhile
+      const next = this.layers[this.front ^ 1];
+      next.classList.toggle('fallback', !ok);
+      next.style.backgroundImage = ok ? `url("${previewUrl(id)}")` : '';
+      next.innerHTML = ok ? '' : outlineSvg(CARDS[id]);
+      next.classList.remove('shown');
+      void next.offsetWidth; // restart its slow zoom
+      next.classList.add('shown');
+      this.layers[this.front].classList.remove('shown');
+      this.front ^= 1;
+    });
+  }
+
+  load(id) {
+    let e = this.images.get(id);
+    if (!e) {
+      const img = new Image();
+      img.decoding = 'async';
+      e = { img, ready: new Promise((res) => { img.onload = () => res(true); img.onerror = () => res(false); }) };
+      img.src = previewUrl(id);
+      this.images.set(id, e);
+    }
+    return e.ready;
+  }
 }
 
 /** Full-screen two-step menu: pick a car (team), Next, then pick a circuit and GO. */
@@ -1188,21 +1367,34 @@ class Menu {
 
     this.trackCards = tracks.map((def, i) => {
       const card = document.createElement('button');
+      card.type = 'button';
       card.className = 'track-card';
       const c = CARDS[def.id]; // src/tracks/cards.js: `pnpm cards` after adding a track
+      card.setAttribute('aria-label', `${def.name}, ${def.country || 'test track'}${c ? `, ${c.km} km` : ''}${def.night ? ', night race' : ''}`);
       card.innerHTML = `
-        <svg preserveAspectRatio="xMidYMid meet" viewBox="${c?.viewBox ?? ''}">
-          <path d="${c?.d ?? ''}" fill="none" stroke="currentColor" stroke-width="${c?.stroke}" stroke-linejoin="round"/>
-          ${c ? `<circle cx="${c.start[0]}" cy="${c.start[1]}" r="${c.stroke * 1.1}" fill="#e10600"/>` : ''}
-        </svg>
+        <span class="track-no">${String(i + 1).padStart(2, '0')}</span>
+        ${outlineSvg(c)}
         <div class="track-name">${def.name}${def.night ? ' <span class="night-tag">Night</span>' : ''}</div>
-        <div class="track-meta">${def.country}${c ? ` · ${c.km} km` : ''}${c?.elevation ? ` · ${c.elevation} m elevation change` : ''}</div>
+        <div class="track-meta">${def.country || 'Test track'}${c ? ` · ${c.km} km` : ''}</div>
         <div class="track-best">Best <span>${formatTime(loadBest(def.id))}</span></div>`;
-      card.addEventListener('click', () => this.focus('track', i));
-      card.addEventListener('dblclick', () => this.go());
+      // a tap or click picks it (centring it); a second one on the picked card, or a double-click, races
+      // whether it was the picked card when pressed: a press on a card at the strip's edge can
+      // scroll it to the middle, and so pick it, before the click arrives
+      let wasPicked = false;
+      card.addEventListener('pointerdown', () => { wasPicked = this.index.track === i && this.row === 'track'; });
+      card.addEventListener('click', (e) => {
+        // (Enter or Space on a card that has the keyboard focus: handleKeys answers those)
+        if (e.detail === 0 || this.carousel.dragged) return; // the end of a drag along the strip isn't a click either
+        if (wasPicked) this.go();
+        else this.focus('track', i);
+        wasPicked = false;
+      });
+      // Tab onto a card: it becomes the picked one (a mouse click's focus waits for the click)
+      card.addEventListener('focus', () => card.matches(':focus-visible') && this.focus('track', i));
       this.rows.track.appendChild(card);
       return card;
     });
+    this.carousel = new TrackCarousel(this, this.rows.track);
 
     this.steps = {
       team: document.getElementById('step-team'),
@@ -1223,7 +1415,8 @@ class Menu {
   setStep(step) {
     document.activeElement?.blur?.(); // so Enter/Space don't also re-click the button that was just pressed
     for (const [name, el] of Object.entries(this.steps)) el.hidden = name !== step;
-    this.focus(step, step === 'team' ? this.selectedTeam : this.index.track);
+    this.el.classList.toggle('on-track-step', step === 'track');
+    this.focus(step, step === 'team' ? this.selectedTeam : this.index.track, { instant: true });
     this.el.scrollTop = 0;
   }
 
@@ -1233,6 +1426,11 @@ class Menu {
 
   get visible() {
     return !this.el.hidden;
+  }
+
+  /** The circuit step hides the 3D view completely (its own pictures fill the screen): nothing to draw. */
+  get coversScene() {
+    return this.visible && !this.steps.track.hidden;
   }
 
   cardsOf(row) {
@@ -1252,13 +1450,19 @@ class Menu {
     document.getElementById('hud').classList.remove('menu-open');
   }
 
-  focus(row, i) {
+  /** Highlight card i of a row ('team' or 'track'); on the circuits, centre it and show its picture. */
+  focus(row, i, { instant = false, scroll = true } = {}) {
     this.row = row;
     const cards = this.cardsOf(row);
     this.index[row] = (i + cards.length) % cards.length;
     cards.forEach((c, k) => c.classList.toggle('focused', k === this.index[row]));
-    cards[this.index[row]].scrollIntoView?.({ block: 'nearest' }); // the circuit list can be longer than the screen
     for (const [name, el] of Object.entries(this.rows)) el.classList.toggle('active', name === row);
+    if (row !== 'track') return;
+    this.trackCards.forEach((c, k) => c.setAttribute('aria-current', k === this.index.track ? 'true' : 'false'));
+    if (this.steps?.track.hidden === false) {
+      if (scroll) this.carousel.centre(this.index.track, instant);
+      this.carousel.show(this.index.track);
+    }
   }
 
   pickTeam(i) {
@@ -1276,6 +1480,7 @@ class Menu {
   refreshBest(id) {
     const i = this.tracks.findIndex((t) => t.id === id);
     if (i >= 0) this.trackCards[i].querySelector('.track-best span').textContent = formatTime(loadBest(id));
+    if (i === this.index.track && !this.steps.track.hidden) this.carousel.show(i);
   }
 
   handleKeys(input) {
@@ -1291,6 +1496,8 @@ class Menu {
       else this.focus('track', this.index.track + step);
     }
     const n = this.cardsOf(this.row).length;
+    if (!onTeams && input.hit('Home')) this.focus('track', 0);
+    if (!onTeams && input.hit('End')) this.focus('track', n - 1);
     for (let k = 0; k < n && k < 9; k++) {
       if (!input.hit(`Digit${k + 1}`)) continue;
       if (onTeams) this.pickTeam(k);
