@@ -479,8 +479,10 @@ const PIT_MISS = 15; // m past where the lane should have taken the car (it neve
 // Las Vegas's tight entry bend too fast to hold it with a full field's slipstream and run into the wall (#152)
 const PIT_LANE_GRIP = 0.6;
 const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
-const PIT_QUEUE = 30;
-const WEAR_RATIO_MIN = 0.1, WEAR_RATIO_MAX = 1.6; // the set worn this far before its ratio of real wear to wearDist is read, and the most it scales pit planning by // s a car may wait in the lane behind another before the stuck timer counts it (a wedged car still gets out)
+const PIT_QUEUE = 30; // s a car may wait in the lane behind another before the stuck timer counts it (a wedged car still gets out)
+// a car pinned on a wall (touching, under speed m/s for after s) backs off for back s (#312)
+const PINNED = { speed: 1, after: 0.4, back: 1.2 };
+const WEAR_RATIO_MIN = 0.1, WEAR_RATIO_MAX = 1.6; // the set worn this far before its ratio of real wear to wearDist is read, and the most it scales pit planning by
 const PIT_TURN = { start: 1.25, end: 0.25, min: 16, wide: 23.5 }; // the turn-in across to the box, in box spacings before it (and its least length, m)
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
@@ -1119,7 +1121,17 @@ export class AIDriver {
     const back = Math.abs(Math.atan2(Math.sin(heading - car.yaw), Math.cos(heading - car.yaw))) > 1.8;
     if (back) this.mistake = null; // spun round: whatever went wrong is over
     if ((v < 2 || back) && !(this.waiting > 0 && this.waiting < SQUEEZE.wait && !back)) this.stuck += dt;
-    else this.stuck = Math.max(0, this.stuck - dt * 2);
+    else if (!car.wallTouch) this.stuck = Math.max(0, this.stuck - dt * 2); // (a wall touch flickering above 2 m/s is not getting going: it kept the pin alive, #312)
+    // pinned against a wall (touching, barely moving): off the throttle and back off it, the
+    // nose swinging away, before it's driving into it again. With the resets on this is the
+    // only recovery before the respawn, which a pin waited out at full throttle (#312)
+    this.pinT = car.wallTouch && Math.abs(car.speed) < PINNED.speed ? (this.pinT ?? 0) + dt : Math.max(0, (this.pinT ?? 0) - dt * 2);
+    if (this.pinT > PINNED.after && !back && !(this.backing > 0)) { this.backing = PINNED.back; this.pinT = 0; }
+    if (this.backing > 0) {
+      this.backing -= dt;
+      if (this.backing <= 0 || (car.speed < -PINNED.speed * 2 && !car.wallTouch)) this.backing = 0;
+      else return { steer: -Math.max(-1, Math.min(1, err * 3.5)), throttle: 0, brake: car.speed > -2.5 ? 1 : 0 };
+    }
     if (this.resets) {
       this.rec = null;
       if (this.stuck > 3.5) {
