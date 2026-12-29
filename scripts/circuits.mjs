@@ -476,11 +476,15 @@ export const CIRCUITS = {
     start: [47.2202964, 14.7667292], // OSM node 13826152422 'Finish Line' (untagged)
     about: `Red Bull Ring, Spielberg: the short Grand Prix layout on a Styrian hillside, driven
       clockwise. The climb from T1 up to the T3 hairpin is the steepest on the calendar.`,
-    // the tight points of the imported lap, in racing order (T6 and T7 are each a two-apex left, T8 a right sweep)
+    // the F1 lap runs straight through the T2 kink and round T1 on the road: OSM's 'Moto GP chicane' (a left-right jink either
+    // side of the straight, crossing it at the junction node 47.22336, 14.75728; one avoid point on each half) and 'MotoGP Long
+    // Lap Penalty' (a loop off T1's exit; the third point) are the motorcycles' ways round
+    avoid: [[47.22310, 14.75714], [47.22371, 14.75744], [47.21928, 14.76036]],
+    // the tight points of the imported lap, in racing order (T2, T6, T7 and T8 are each two apexes close together)
     corners: [
-      ['Turn 1', 47.21927, 14.76095], ['Turn 2', 47.22368, 14.75744], ['Turn 3', 47.22618, 14.75410],
-      ['Turn 4', 47.22560, 14.76459], ['Turn 5', 47.22443, 14.76308], ['Turn 6', 47.22432, 14.75899],
-      ['Turn 7', 47.22209, 14.76075], ['Turn 8', 47.22290, 14.76248], ['Turn 9', 47.22314, 14.76955],
+      ['Turn 1', 47.21927, 14.76096], ['Turn 2', 47.22325, 14.75656], ['Turn 3', 47.22618, 14.75409],
+      ['Turn 4', 47.22559, 14.76460], ['Turn 5', 47.22443, 14.76312], ['Turn 6', 47.22431, 14.75900],
+      ['Turn 7', 47.22210, 14.76078], ['Turn 8', 47.22290, 14.76249], ['Turn 9', 47.22314, 14.76954],
       ['Turn 10', 47.22134, 14.77060],
     ],
     // FIA's licence gives the lap a reference width of 12 m (the list of 2025-12-01). `width` is the default
@@ -513,7 +517,12 @@ export const CIRCUITS = {
     kerb: [RED, WHITE],
     scenery: { trees: 0.3, conifer: 0.75 },
     // F1: 63.5 m; the circuit quotes a 12% maximum incline (the climb from T1 to T3) and 9.3% maximum decline
-    elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, range: 63.5 },
+    elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1, range: 63.5, pinSteep: false,
+      // EU-DEM's 25 m cells and noise make the climb up to T3 peak at 14.4% and the drop to the pit entry at 11.7%: shaped to the circuit's quoted 12% and 9.3%
+      features: [
+        { name: 'T2-T3 climb', from: 1100, to: 1450, peakGrade: 0.12 },
+        { name: 'drop to the pit entry', from: 3650, to: 3960, peakGrade: 0.093 },
+      ] },
   },
   silverstone: {
     name: 'Silverstone', country: 'United Kingdom', realLength: 5891, dir: 'cw',

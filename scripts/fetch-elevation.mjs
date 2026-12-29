@@ -313,10 +313,11 @@ const gauss = (arr, sigmaM) => {
 };
 // The target: the data with the DEMs' 1 m quantisation steps rounded off. How closely the
 // profile must follow it: ±tol, but steep ground (Raidillon) is pinned closer so it keeps
-// its gradient.
+// its gradient (`pinSteep: false` in the config: not).
 const base = gauss(h, 15);
 const tol = base.map((_, i) => {
   const g = Math.abs(at(base, i + 1) - at(base, i - 1)) / (2 * SAMPLE);
+  if (src.pinSteep === false) return src.tol; // noisy steep ground (not Raidillon): the whole ±tol band
   return src.tol + (Math.min(src.tol, 0.6) - src.tol) * Math.min(1, Math.max(0, (g - 0.05) / 0.04));
 });
 const wrap = (i) => ((i % n) + n) % n;
