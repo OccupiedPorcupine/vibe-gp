@@ -479,6 +479,7 @@ const PIT_MISS = 15; // m past where the lane should have taken the car (it neve
 // Las Vegas's tight entry bend too fast to hold it with a full field's slipstream and run into the wall (#152)
 const PIT_LANE_GRIP = 0.6;
 const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
+const PIT_QUEUE = 30; // s a car may wait in the lane behind another before the stuck timer counts it (a wedged car still gets out)
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
 const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (see Race)
@@ -1329,7 +1330,7 @@ export class AIDriver {
     const s = car.trackS, v = Math.max(0, car.speed);
     const lineLat = this.line.latAt(s);
     const ahead = (d, opV) => (d > 8 ? Math.sqrt(opV ** 2 + 2 * 4 * (d - 8)) : Math.max(0, opV - 2));
-    let tgt, vt, look, stopping = false, onLane = false;
+    let tgt, vt, look, stopping = false, onLane = false, queued = false; // queued: held up behind a car in the lane
     if (pt.phase === 'enter') {
       const dOff = lapDelta(g.offLap, s, L);
       // into the lane phase only once the car is on the lane: past the turn-off point but still
@@ -1469,7 +1470,10 @@ export class AIDriver {
         if (d > 0 && d < 45) {
           const at = latAt(q.s), r = op.speed < PIT_CRAWL ? laneReach(pit, q, op, REACH) : null;
           const inPath = r ? r.hi > at - HALF_W - PIT_CLEAR && r.lo < at + HALF_W + PIT_CLEAR : Math.abs(q.lateral - at) < 2 * HALF_W + PIT_CLEAR;
-          if (inPath) vt = Math.min(vt, ahead(d, Math.max(0, op.speed)));
+          if (inPath) {
+            vt = Math.min(vt, ahead(d, Math.max(0, op.speed)));
+            if (d < 25) queued = true;
+          }
         }
         if (pt.served && dB > -8 && d < 0 && d > -45 && op.speed > 4 && Math.abs(q.lateral) < PIT.hw + PIT.apron && Math.abs(me.lateral) > PIT.hw - 1) {
           vt = 0;
@@ -1480,7 +1484,9 @@ export class AIDriver {
     const aim = Math.atan2(tgt.x - car.position.x, tgt.z - car.position.z);
     const err = Math.atan2(Math.sin(aim - car.yaw), Math.cos(aim - car.yaw));
     // stuck (not just stopped where it means to be)
-    if (v < 2 && !stopping && ps.state !== 'done') this.stuck += dt;
+    // (waiting in the queue for the car ahead to be served and gone is not being stuck: respawned, it kept its worn tyres)
+    this.queueT = queued ? (this.queueT ?? 0) + dt : 0;
+    if (v < 2 && !stopping && ps.state !== 'done' && !(queued && this.queueT < PIT_QUEUE)) this.stuck += dt;
     else this.stuck = Math.max(0, this.stuck - dt * 2);
     if (this.resets && this.stuck > 5) {
       this.stuck = 0;

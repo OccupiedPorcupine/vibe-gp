@@ -23,6 +23,7 @@ export const TYRE_WORK = {
   nordschleife: [0.703, 0.877],
   nurburgring: [0.877, 1.165],
   oval: [1.052, 1.069],
+  portimao: [0.905, 1.14],
   redbullring: [0.769, 1],
   shanghai: [0.88, 1.084],
   silverstone: [0.873, 1.097],
