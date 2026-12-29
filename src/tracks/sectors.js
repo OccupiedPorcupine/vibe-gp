@@ -11,7 +11,8 @@
 // the centreline, so a split is good to about +-10 m of the lap. scripts/research/sector-splits.py redoes it.
 //
 // Not here, so timed in thirds (no live-timing data: not raced in 2023-2026): Portimao, Istanbul Park,
-// Nurburgring GP-Strecke, Nordschleife.
+// Nurburgring GP-Strecke, Nordschleife. Madring has no track file yet; its 2026 race (OpenF1 session 11369, 5 laps)
+// gives [0.338, 0.717] for when it lands (check it against the lap then).
 export const SECTORS = {
   albertpark: [0.331, 0.600], // Albert Park, 2025 race (OpenF1 session 9693, 4 laps)
   bahrain: [0.331, 0.737], // Bahrain, 2025 race (OpenF1 session 10014, 5 laps)
@@ -24,7 +25,6 @@ export const SECTORS = {
   jeddah: [0.339, 0.673], // Jeddah, 2025 race (OpenF1 session 10022, 5 laps)
   lasvegas: [0.271, 0.545], // Las Vegas, 2025 race (OpenF1 session 9858, 5 laps)
   lusail: [0.387, 0.681], // Lusail, 2025 race (OpenF1 session 9850, 5 laps)
-  madring: [0.338, 0.717], // Madring (2026 Madrid Grand Prix), 2026 race (OpenF1 session 11369, 5 laps)
   mexico: [0.448, 0.794], // Mexico City, 2025 race (OpenF1 session 9877, 5 laps)
   miami: [0.334, 0.682], // Miami, 2025 race (OpenF1 session 10033, 5 laps)
   monaco: [0.316, 0.739], // Monaco, 2025 race (OpenF1 session 9979, 5 laps)
