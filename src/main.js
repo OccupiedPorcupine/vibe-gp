@@ -1192,9 +1192,10 @@ class TrackCarousel {
     // a sideways swipe or trackpad scroll moves the strip itself; the card that settles in the middle is picked
     row.addEventListener('scroll', () => {
       clearTimeout(this.settle);
+      if (this.step.hidden || this.menu.el.hidden) return; // (hiding the strip resets its scroll: not a pick)
       this.settle = setTimeout(() => {
         this.auto = false;
-        if (!this.dragging) this.pickNearest();
+        if (!this.dragging && !this.step.hidden && !this.menu.el.hidden) this.pickNearest();
       }, 150);
       if (!this.auto && !this.dragging) this.pickNearest();
     }, { passive: true });
@@ -1377,11 +1378,16 @@ class Menu {
         <div class="track-meta">${def.country || 'Test track'}${c ? ` · ${c.km} km` : ''}</div>
         <div class="track-best">Best <span>${formatTime(loadBest(def.id))}</span></div>`;
       // a tap or click picks it (centring it); a second one on the picked card, or a double-click, races
+      // whether it was the picked card when pressed: a press on a card at the strip's edge can
+      // scroll it to the middle, and so pick it, before the click arrives
+      let wasPicked = false;
+      card.addEventListener('pointerdown', () => { wasPicked = this.index.track === i && this.row === 'track'; });
       card.addEventListener('click', (e) => {
         // (Enter or Space on a card that has the keyboard focus: handleKeys answers those)
         if (e.detail === 0 || this.carousel.dragged) return; // the end of a drag along the strip isn't a click either
-        if (this.index.track === i && this.row === 'track') this.go();
+        if (wasPicked) this.go();
         else this.focus('track', i);
+        wasPicked = false;
       });
       // Tab onto a card: it becomes the picked one (a mouse click's focus waits for the click)
       card.addEventListener('focus', () => card.matches(':focus-visible') && this.focus('track', i));
