@@ -1171,7 +1171,16 @@ export const CIRCUITS = {
     center: [25.49, 51.4542],
     // the timing line: OSM node 14134811030 (raceway=start-finish)
     start: [25.4890496, 51.4497373],
-    corners: [['Turn 1', 25.493362, 51.447949], ['Turn 6', 25.494039, 51.453144], ['Turn 16', 25.483991, 51.45369]],
+    // the tight points of the imported lap, in racing order: T1, T6 and T16 where this config always had them; T1 spans two apexes
+    // (s 482 and 548) and T7 and T8 are merged pairs
+    corners: [
+      ['Turn 1', 25.493362, 51.447949], ['Turn 2', 25.49263, 51.45057], ['Turn 3', 25.49443, 51.45077],
+      ['Turn 4', 25.49713, 51.45362], ['Turn 5', 25.49629, 51.45473], ['Turn 6', 25.494039, 51.453144],
+      ['Turn 7', 25.494495, 51.456765], ['Turn 8', 25.493295, 51.45616], ['Turn 9', 25.49199, 51.45556],
+      ['Turn 10', 25.49125, 51.45357], ['Turn 11', 25.49004, 51.45485], ['Turn 12', 25.48995, 51.45901],
+      ['Turn 13', 25.48852, 51.46001], ['Turn 14', 25.48693, 51.45885], ['Turn 15', 25.48731, 51.4558],
+      ['Turn 16', 25.483991, 51.45369],
+    ],
     // no published figure: essentially flat; DEM noise becomes gentle grades
     elevation: { dataset: 'mapzen', label: 'Mapzen terrain tiles', median: 200, tol: 2.5, maxRange: 8 },
     about: `Lusail International Circuit: a flowing desert circuit of medium and fast corners,
