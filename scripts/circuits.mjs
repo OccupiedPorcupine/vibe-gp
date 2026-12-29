@@ -483,6 +483,32 @@ export const CIRCUITS = {
       ['Turn 7', 47.22209, 14.76075], ['Turn 8', 47.22290, 14.76248], ['Turn 9', 47.22314, 14.76955],
       ['Turn 10', 47.22134, 14.77060],
     ],
+    // FIA's licence gives the lap a reference width of 12 m (the list of 2025-12-01). `width` is the default
+    // and the narrowest stretch; minGap keeps the old 14 m default's value (14 + 7.5 m), so the lap's geometry
+    // does not change.
+    width: 12, minGap: 21.5,
+    widths: {
+      about: `the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+        current capture, zoom 19) by scripts/research/aerial-width.mjs --asphalt 215 (the pale asphalt): 50 m
+        blocks, checked on the straightened strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 12 m;
+        see the comment in scripts/circuits.mjs`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [47.220297, 14.766734, 14, "the pit straight, kept at the old 14 m (the pit lane is laid out against it; 11.2-12.5 m between the edge lines)"],
+        [47.220503, 14.759688, 14, "the pit lane's exit is at 596 m: the road keeps 14 m as far as the lane runs beside it"],
+        [47.220868, 14.759302, 12, "T1 and on round the lap: 11.5-12.5 m between the edge lines on most blocks; 12 m, the FIA reference width, as the floor"],
+        [47.225835, 14.761204, 12, "12 m up to the T4 approach"],
+        [47.225790, 14.761730, 13, "the run to T4 (1950-2150 m): 13 m, read 14-15 m by the detection but 12.5-13 m on the strip (a pale paved run-off beside the left kerb)"],
+        [47.225722, 14.763713, 13, "13 m"],
+        [47.225707, 14.764243, 12, "12 m again from T4"],
+        [47.223119, 14.763896, 12, "12 m up to the back straight"],
+        [47.223124, 14.764425, 13, "the long right-hander before the straight (3350-3500 m): 13 m (wide kerb and paved run-off on the left read 14-14.5 m)"],
+        [47.223138, 14.766014, 13, "13 m"],
+        [47.223148, 14.766544, 12, "12 m on to T9"],
+        [47.223082, 14.769687, 12, "12 m to the pit entry"],
+        [47.222726, 14.770071, 14, "14 m from the pit entry (3837 m) along the lane to its exit: the old 14 m"],
+      ],
+    },
     kerbNote: 'red/white kerbs',
     kerb: [RED, WHITE],
     scenery: { trees: 0.3, conifer: 0.75 },

@@ -12,7 +12,27 @@ export default {
   name: "Red Bull Ring",
   country: "Austria",
   realLength: 4318, // metres, official lap length
-  width: 14,
+  width: 12,
+  // road width (m) along the lap from the start line, blended between the knots (TrackPath.hwAt);
+  // the width between the painted edge lines, measured off aerial imagery (Esri World Imagery,
+  // current capture, zoom 19) by scripts/research/aerial-width.mjs --asphalt 215 (the pale asphalt): 50 m
+  // blocks, checked on the straightened strips, rounded to 0.5 m (+-1 m), no stretch below the FIA's 12 m;
+  // see the comment in scripts/circuits.mjs
+  widths: [
+    { at: 0, width: 14 }, // the pit straight, kept at the old 14 m (the pit lane is laid out against it; 11.2-12.5 m between the edge lines)
+    { at: 619, width: 14 }, // the pit lane's exit is at 596 m: the road keeps 14 m as far as the lane runs beside it
+    { at: 667, width: 12 }, // T1 and on round the lap: 11.5-12.5 m between the edge lines on most blocks; 12 m, the FIA reference width, as the floor
+    { at: 1948, width: 12 }, // 12 m up to the T4 approach
+    { at: 1991, width: 13 }, // the run to T4 (1950-2150 m): 13 m, read 14-15 m by the detection but 12.5-13 m on the strip (a pale paved run-off beside the left kerb)
+    { at: 2133, width: 13 }, // 13 m
+    { at: 2179, width: 12 }, // 12 m again from T4
+    { at: 3341, width: 12 }, // 12 m up to the back straight
+    { at: 3378, width: 13 }, // the long right-hander before the straight (3350-3500 m): 13 m (wide kerb and paved run-off on the left read 14-14.5 m)
+    { at: 3504, width: 13 }, // 13 m
+    { at: 3539, width: 12 }, // 12 m on to T9
+    { at: 3779, width: 12 }, // 12 m to the pit entry
+    { at: 3829, width: 14 }, // 14 m from the pit entry (3837 m) along the lane to its exit: the old 14 m
+  ],
   // projection origin of the points (the start line), for scripts/fetch-elevation.mjs
   geo: { lat: 47.2202974, lon: 14.7667344, projLat: 47.2197 },
   elevation, // m above sea level around the lap (real terrain, see the generated file)
