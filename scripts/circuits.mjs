@@ -1262,6 +1262,44 @@ export const CIRCUITS = {
         { name: 'T11 drop', from: 3040, to: 3180, peakGrade: 0.12 },
       ] },
   },
+  istanbul: {
+    name: 'Istanbul Park', country: 'Turkey', realLength: 5338, dir: 'ccw',
+    center: [40.9517, 29.4050],
+    // the timing line: OSM node 1893855303 (raceway=start-finish); OSM has the one lap (way 179048507 'Istanbul Park', 5354 m) and the pit lane
+    about: `Istanbul Park, on the Asian side of the city: a flowing anticlockwise circuit whose
+      long multi-apex Turn 8 is one of the great corners of the calendar.`,
+    // the tight points of the imported lap, in racing order. McLaren's guide (T8 'Crazy Eight', four apexes, flat out; T9 a 90-degree corner onto the longest
+    // straight; T12 the biggest braking zone, T12-T14 a technical sequence) fixes T8-T14 on the curvature peaks: T8 is the four lefts s2278-2672 (one anchor,
+    // the second apex), T9 the left at s3268, T10 the right after it, T11 the right at s3888, T12-T14 the three corners at the pit-lane end. T1-T7 are
+    // the peaks before it, with the close pairs merged (T4 is the two lefts s932/992, T6 the two lefts s1278/1380); the guide gives no directions, and
+    // the flat right kink at s740 (R 395 m) has no turn of its own
+    corners: [
+      ['Turn 1', 40.95273, 29.40912], ['Turn 2', 40.95376, 29.40886], ['Turn 3', 40.95446, 29.40902],
+      ['Turn 4', 40.95571, 29.41442], ['Turn 5', 40.95721, 29.41490], ['Turn 6', 40.95733, 29.41672],
+      ['Turn 7', 40.96039, 29.41154], ['Turn 8', 40.96084, 29.41711], ['Turn 9', 40.96145, 29.40930],
+      ['Turn 10', 40.96071, 29.40968], ['Turn 11', 40.95621, 29.40768], ['Turn 12', 40.95285, 29.39993],
+      ['Turn 13', 40.95245, 29.40097], ['Turn 14', 40.95145, 29.40093],
+    ],
+    // FIA's licence list (2025-12-01) gives the lap a reference width of 12 m. The road reads about 14 m between its edges on the straightened aerial strips
+    // (scripts/research/aerial-width.mjs --block 50 --strips, read by eye: the edge detection and the painted lines are unreliable against the grey run-off) and about 15.5 m on the pit straight
+    width: 14, minGap: 21.5,
+    widths: {
+      about: `the road's edges (kerbs and edge lines) read off the straightened aerial imagery (Esri World Imagery, current
+        capture, zoom 19; scripts/research/aerial-width.mjs --strips, sections at 500, 3250, 5000 and 0 m): about 14 m round the lap
+        and 15.5-16 m on the pit straight; rounded to 0.5 m (+-1 m), above the FIA's 12 m`,
+      // [lat, lon, width (m), note]: a knot where the lap passes closest to each point, in lap order
+      at: [
+        [40.952470, 29.408132, 15.5, "the pit straight, 15.5-16 m between the kerb and the edge line"],
+        [40.952992, 29.409120, 14, "14 m from T1 on round the lap (strips at 500 and 3250 m)"],
+        [40.952241, 29.401015, 14, "14 m up to the run into the pit straight"],
+        [40.951427, 29.401269, 15.5, "15.5 m from the exit of T14 and along the pit straight (strip at 5000 m)"],
+      ],
+    },
+    kerbNote: 'red/white kerbs',
+    kerb: [RED, WHITE],
+    // the DEM gives a 40.1 m range and an 8.0% steepest grade; the one published figure found (8.1%) agrees, so no shaping
+    elevation: { dataset: 'eudem25m', label: 'EU-DEM 25 m', median: 0, tol: 1 },
+  },
   yasmarina: {
     name: 'Yas Marina', country: 'United Arab Emirates', realLength: 5281, dir: 'ccw',
     center: [24.4672, 54.6031], relation: 11378665,

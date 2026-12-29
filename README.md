@@ -58,7 +58,7 @@ Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race 
 
 ## Circuits
 
-The menu has a test oval and twenty-eight real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
+The menu has a test oval and twenty-nine real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
 
 On the circuit-select screen the circuits sit in a strip along the bottom third: scroll it with the mouse wheel, swipe or drag it, or use the arrow keys (Home and End for the ends, 1-9 to jump). The card in the middle is the one picked, and the picture and details above (lap length, elevation change, the named corners, your best lap) follow it. Enter, GO, or a second click on the picked card starts the race; Backspace or Esc goes back to the cars. The pictures are in `public/previews/` (see [Adding a track](#adding-a-track)).
 
@@ -72,6 +72,7 @@ On the circuit-select screen the circuits sit in a strip along the bottom third:
 | `redbullring` | Red Bull Ring | Austria | 4.3 km | 63 m of climb, T1 to the T3 hairpin |
 | `lusail` | Lusail International Circuit | Qatar | 5.4 km | night race, 1.1 km start straight |
 | `portimao` | Algarve International Circuit | Portugal | 4.7 km | 29 m of crests and dips, blind climbs |
+| `istanbul` | Istanbul Park | Turkey | 5.3 km | 40 m of elevation, the four-apex Turn 8 |
 | `suzuka` | Suzuka | Japan | 5.8 km | Figure of eight, crossing over itself |
 | `montreal` | Circuit Gilles Villeneuve | Canada | 4.4 km | |
 | `miami` | Miami International Autodrome | United States | 5.4 km | Around Hard Rock Stadium |

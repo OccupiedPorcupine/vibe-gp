@@ -85,6 +85,7 @@ const REAL_POLE = {
   mexico: { time: 75.586, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Mexico_City_Grand_Prix' },
   shanghai: { time: 90.641, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Chinese_Grand_Prix' },
   redbullring: { time: 63.971, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Austrian_Grand_Prix' },
+  istanbul: { time: 82.868, who: 'Hamilton, 2021 Turkish GP (fastest Q3 lap; Bottas started on pole at 1:22.998 after Hamilton\'s grid penalty)', src: 'https://www.formula1.com/en/latest/article/bottas-claims-pole-for-turkish-gp-as-fastest-driver-hamilton-takes-grid.3CPZb4CsFHQMas7ibSfSF3' },
   portimao: { time: 76.652, who: 'Hamilton, 2020 Portuguese GP (the circuit has hosted two GPs; 2021 pole was 1:18.750)', src: 'https://www.fia.com/news/f1-hamilton-edges-bottas-tenth-second-claim-pole-portugal' },
   lusail: { time: 79.387, who: 'Piastri, 2025', src: 'https://www.formula1.com/en/results/2025/races/1275/qatar/qualifying' },
   miami: { time: 86.204, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Miami_Grand_Prix' },
@@ -164,6 +165,10 @@ const POINTS = {
   shanghai: [
     { name: 'into the T14 hairpin', type: 'max', corner: 'Turn 14' },
     { name: 'Turn 6 hairpin', type: 'min', corner: 'Turn 6' },
+  ],
+  istanbul: [
+    { name: 'into Turn 12', type: 'max', corner: 'Turn 12' },
+    { name: 'Turn 8', type: 'min', corner: 'Turn 8' },
   ],
   portimao: [
     { name: 'into Turn 1', type: 'max', corner: 'Turn 1' },
