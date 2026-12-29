@@ -1012,6 +1012,10 @@ export const CIRCUITS = {
   mexico: {
     name: 'Autodromo Hermanos Rodriguez', country: 'Mexico', realLength: 4304, dir: 'cw',
     center: [19.4042, -99.0907], relation: 16251935,
+    // No measured widths (#314): the flat 14 m is the FIA's reference width (list of 2025-05-06). The imagery (Esri World Imagery,
+    // scripts/research/aerial-width.mjs) reads 14.4-14.9 m on the pit straight but 7.7-12.8 m round the infield (s 400-2500), where
+    // trucks and service vehicles stand along the asphalt (strip checked by eye at s 1500-1750) and the edge detector takes them for
+    // the road's edge; stands and shadow hide much of the rest. Do not batch it from the imagery as it is.
     // OSM has the timing line only as a node named 'Finish Line' (no raceway tag)
     start: [19.4062874, -99.0949202],
     // the grid's start line (#235): OSM's 'Start Line' node 13826403209, 134 m on, is at the podium
