@@ -58,7 +58,7 @@ Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race 
 
 ## Circuits
 
-The menu has a test oval and twenty-four real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
+The menu has a test oval and twenty-five real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
 
 | `track=` id | Circuit | Country | Lap | Notes |
 | --- | --- | --- | --- | --- |
@@ -66,6 +66,7 @@ The menu has a test oval and twenty-four real circuits. Each real circuit is bui
 | `bahrain` | Bahrain International Circuit | Bahrain | 5.4 km | Night race, desert |
 | `jeddah` | Jeddah Corniche Circuit | Saudi Arabia | 6.2 km | Night race |
 | `albertpark` | Albert Park | Australia | 5.3 km | Park roads around the lake |
+| `shanghai` | Shanghai International Circuit | China | 5.4 km | 1.2 km back straight, T14 hairpin |
 | `suzuka` | Suzuka | Japan | 5.8 km | Figure of eight, crossing over itself |
 | `montreal` | Circuit Gilles Villeneuve | Canada | 4.4 km | |
 | `miami` | Miami International Autodrome | United States | 5.4 km | Around Hard Rock Stadium |
@@ -170,7 +171,7 @@ There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `l
 - `src/grandstands.js`: picks grandstand sites (opposite the pits and around the tightest corners, clear of the circuit) and builds stepped, roofed stands with an instanced, animated crowd
 - `src/night.js`: night races (`night` in a track definition): floodlight towers with lamp halos, a floodlit-area mask that leaves the land beyond the circuit dark, and a pool of point lights that follows the camera between the nearest towers
 - `src/ads.js`: the canvas atlas of made-up trackside sponsor boards
-- `src/furniturePlan.js`, `src/furniture.js`, `src/boards.js`: the trackside furniture, placed from the AI's speed plan. Braking-distance boards (300, 200, 100, 50 m) stand on the outside of the approach to each big stop, beside the track on the verge or run-off a few metres past the kerb, or on top of the barrier where the wall is right at the kerb (street circuits). A car that runs into one breaks it: it loses a little speed but takes no damage, the board's face and posts fly off as debris, and it stays down until the race is restarted. Each named corner also has a turn board on its outside at the apex or just past it (the turn number where the name gives one, and the name), placed and broken the same way. Marshal posts and the pit-lane signs stand behind the barriers; each post's LED panel shows yellow when its sector has a yellow out, and SC under the safety car. Everything is one merged mesh per circuit
+- `src/furniturePlan.js`, `src/furniture.js`, `src/boards.js`: the trackside furniture, placed from the AI's speed plan. Braking-distance boards (300, 200, 100, 50 m) stand on the outside of the approach to each big stop, beside the track on the verge or run-off a few metres past the kerb, or on top of the barrier where the wall is right at the kerb (street circuits). A car that runs into one breaks it: it loses a little speed but takes no damage, the board's face and posts fly off as debris, and it stays down until the race is restarted. Each named corner also has a turn board on its outside at the apex or just past it (the turn number where the name gives one, and the name), placed and broken the same way, and so are the pit-entry warning boards (PIT 300, 200 and 100 m before the lane leaves the track, on its side). Marshal posts and the pit-lane signs stand behind the barriers; each post has a fire-extinguisher post a few metres along and every third one a medical point (a white shelter with a green cross); each post's LED panel shows yellow when its sector has a yellow out, and SC under the safety car. Everything is one merged mesh per circuit
 - `src/car.js`: the car model (current-era F1 shape: multi-element wings, downwash sidepods, sculpted floor, working mirrors)
 - `src/freecam.js`: the free camera (V)
 - `src/director.js`: director mode (M): every car's onboard monitor down the left of the view, with the main view and the highlights

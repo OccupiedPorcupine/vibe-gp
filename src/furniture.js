@@ -1,5 +1,5 @@
-// Trackside furniture (#187), drawn: the braking-distance boards, marshal posts and pit-lane
-// signs that src/furniturePlan.js places. Everything is one merged mesh per circuit with one
+// Trackside furniture (#187), drawn: the braking-distance boards, marshal posts, their fire
+// extinguishers and medical points, and pit-lane signs that src/furniturePlan.js places. Everything is one merged mesh per circuit with one
 // material, so the lot costs a single draw call (plus its shadow): the faces come from one
 // canvas atlas, and the plain parts (legs, cabins, backs) from swatches of solid colour in it.
 // The braking boards stand beside the track and break when a car hits one (src/boards.js): each
@@ -14,7 +14,7 @@
 import * as THREE from 'three/webgpu';
 import { texture, uv, attribute, float, vec2, step, max } from 'three/tsl';
 import { nightU } from './night.js';
-import { BOARD, POST, WALL_TOP } from './furniturePlan.js';
+import { BOARD, POST, WALL_TOP, EXTINGUISHER, MEDICAL, PIT_WARN_DISTS } from './furniturePlan.js';
 import { PIT } from './trackPath.js';
 import { YELLOW } from './flags.js';
 
@@ -29,7 +29,7 @@ const CELLS = {
 };
 const DIGIT = { x: 312, y: 684, w: 60, h: 90, pitch: 64 }; // post-number digits 0-9 in a row
 const SWATCH = { x: 12, y: 908, size: 40, pitch: 52 };
-const SOLID = { steel: 0x8a8f96, white: 0xecebe6, orange: 0xe8661a, dark: 0x25272b, back: 0x6e7278 };
+const SOLID = { steel: 0x8a8f96, white: 0xecebe6, orange: 0xe8661a, dark: 0x25272b, back: 0x6e7278, red: 0xc4161c, green: 0x1f8a4c };
 const SOLID_KEYS = Object.keys(SOLID);
 const SIGN_BOTTOM = 1.5; // m: the pit-lane signs' lower edge over the road (seen over the wall: they stand behind it)
 const PANEL = { w: 1.0, h: 0.75, bottom: 2.7 }; // m: the LED flag panel, and its height over the road (seen over the wall and the cabin)
@@ -43,7 +43,12 @@ const hex = (c) => `#${c.toString(16).padStart(6, '0')}`;
 // (and, first, the LED panel showing a yellow flag and the safety car, as cells the size of the blank one)
 const PANEL_ROW = S + 12; // y of the yellow and safety-car panels
 const PANEL_CELLS = { yellow: [12, PANEL_ROW, 276, 200], sc: [300, PANEL_ROW, 276, 200] };
-const TURN_TOP = PANEL_ROW + 200 + 24; // y of the first row of turn boards
+// the pit-entry warning boards ("PIT 300 m" ...) in a row, the fire-extinguisher and medical signs in the next
+const WARN_ROW = PANEL_ROW + 200 + 24;
+for (const [k, d] of PIT_WARN_DISTS.entries()) CELLS[`pitW${d}`] = [12 + k * 324, WARN_ROW, 300, 200];
+CELLS.fire = [12, WARN_ROW + 224, 200, 200];
+CELLS.medical = [236, WARN_ROW + 224, 200, 200];
+const TURN_TOP = WARN_ROW + 448; // y of the first row of turn boards
 const TURN = { w: 270, h: 180, px: 288, py: 198, perRow: 3 };
 const turnCell = (k) => [12 + (k % TURN.perRow) * TURN.px, TURN_TOP + Math.floor(k / TURN.perRow) * TURN.py, TURN.w, TURN.h];
 const atlasHeight = (turns) => TURN_TOP + (turns.length ? Math.ceil(turns.length / TURN.perRow) * TURN.py : 0);
@@ -145,6 +150,42 @@ function furnitureAtlas(turns = []) {
       }
       g.restore();
     }
+  }
+  // pit-entry warning: white PIT and the distance left on blue, framed in white like the entry board
+  for (const d of PIT_WARN_DISTS) {
+    const k = `pitW${d}`, [x, y, w, h] = CELLS[k];
+    cell(CELLS[k], blue, '#ffffff');
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 8;
+    g.strokeRect(x + 6, y + 6, w - 12, h - 12);
+    g.fillStyle = '#ffffff';
+    fitText('PIT', x + w / 2, y + 62, w - 60, 92);
+    fitText(`${d} m`, x + w / 2, y + 148, w - 60, 76);
+  }
+  // fire extinguisher: a white flame-and-bottle pictogram on red; medical: a white cross on green
+  {
+    const [x, y, w, h] = CELLS.fire, cx = x + w / 2, cy = y + h / 2;
+    cell(CELLS.fire, '#c4161c', '#ffffff');
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 8;
+    g.strokeRect(x + 6, y + 6, w - 12, h - 12);
+    g.fillStyle = '#ffffff';
+    g.fillRect(cx - 18, cy - 20, 36, 76); // the bottle
+    g.fillRect(cx - 12, cy - 38, 24, 18);
+    g.beginPath(); // the flame
+    g.moveTo(cx, y + 24); g.quadraticCurveTo(cx + 40, y + 62, cx + 18, cy - 26); g.lineTo(cx - 18, cy - 26);
+    g.quadraticCurveTo(cx - 40, y + 62, cx, y + 24);
+    g.fill();
+  }
+  {
+    const [x, y, w, h] = CELLS.medical, cx = x + w / 2, cy = y + h / 2;
+    cell(CELLS.medical, '#1f8a4c', '#ffffff');
+    g.strokeStyle = '#ffffff';
+    g.lineWidth = 8;
+    g.strokeRect(x + 6, y + 6, w - 12, h - 12);
+    g.fillStyle = '#ffffff';
+    g.fillRect(cx - 18, cy - 62, 36, 124);
+    g.fillRect(cx - 62, cy - 18, 124, 36);
   }
   // the LED flag panel, blank: a grid of dark LEDs (their dim grey is what glows a little at night)
   {
@@ -350,6 +391,27 @@ function addPost(b, it, road, ground, tx, tz) {
   b.quad(pf.at(0, yc, 0.054), [pf.R[0] * PANEL.w / 2, 0, pf.R[2] * PANEL.w / 2], [0, PANEL.h / 2, 0], pf.F, rectUv(CELLS.panel, b.H), 1, b.sectorAt ? b.sectorAt(it.ground.i) : -1);
 }
 
+/**
+ * A fire-extinguisher post (a steel post with a red cabinet and its sign on the face towards the
+ * track) or a medical point (a small white shelter with a green band and the cross above its door,
+ * facing the track). Standing beyond the barrier: scenery, never hit.
+ */
+function addAid(b, it, road, ground) {
+  const f = frame(it.x, road, it.z, it.fx, it.fz), low = ground - road - SINK;
+  if (it.kind === 'extinguisher') {
+    const w = EXTINGUISHER.along - 0.2;
+    b.box(f, 0, (low + 1.7) / 2, -0.04, 0.07, 1.7 - low, 0.07, solidUv('steel', b.H));
+    b.box(f, 0, 1.15, 0, w, 0.7, EXTINGUISHER.deep - 0.15, solidUv('red', b.H));
+    b.quad(f.at(0, 1.15, (EXTINGUISHER.deep - 0.15) / 2 + 0.004), [f.R[0] * 0.2, 0, f.R[2] * 0.2], [0, 0.2, 0], f.F, rectUv(CELLS.fire, b.H));
+    return;
+  }
+  const w = MEDICAL.along - 0.2, d = MEDICAL.deep - 0.2, h = 2.0;
+  b.box(f, 0, (low + h) / 2, 0, w, h - low, d, solidUv('white', b.H));
+  b.box(f, 0, 0.55, 0, w + 0.02, 0.2, d + 0.02, solidUv('green', b.H));
+  b.box(f, 0, h + 0.05, 0, MEDICAL.along, 0.1, MEDICAL.deep, solidUv('dark', b.H));
+  b.quad(f.at(0, 1.35, d / 2 + 0.01), [f.R[0] * 0.28, 0, f.R[2] * 0.28], [0, 0.28, 0], f.F, rectUv(CELLS.medical, b.H));
+}
+
 /** The furniture's one material: the atlas, matt paint, and the panels' faint glow at night. */
 function furnitureMaterial(turns, flagTex, sectors, H) {
   const m = new THREE.MeshStandardNodeMaterial();
@@ -400,6 +462,7 @@ export function buildFurniture(P, plan, group, { groundAt = () => Infinity, shad
     runs.push([at, b.idx.length - at]);
   }
   for (const it of plan.signs) addBoard(b, it, ...heights(it), it.face);
+  for (const it of plan.aids ?? []) addAid(b, it, ...heights(it));
   for (const it of plan.posts) addPost(b, it, ...heights(it), P.tx[it.ground.i], P.tz[it.ground.i]);
   if (!b.idx.length) return null;
   const geo = b.geometry();

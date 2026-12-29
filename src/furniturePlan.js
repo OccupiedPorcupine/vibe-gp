@@ -52,6 +52,14 @@ export const WALL_TOP = 1.1; // m: the barriers' height (src/barriers.js WALL_HE
 // Marshal posts: real circuits have one every 200-400 m, each in sight of the next
 export const POST_EVERY = 320; // m
 export const POST = { along: 1.9, deep: 1.5 }; // the cabin's footprint (roof overhang included)
+// Fire-extinguisher posts and medical points beside the marshal posts: an extinguisher at each post (a few metres
+// along from it), a medical point at every MEDICAL_EVERY'th (the marshals' first aid: a real circuit has them at
+// intervals, not at every post)
+export const EXTINGUISHER = { along: 0.7, deep: 0.5 }; // footprint (m)
+export const MEDICAL = { along: 1.5, deep: 1.2 };
+export const MEDICAL_EVERY = 3;
+// The pit-entry warning boards: this far before the pit lane's entry (m), "PIT" and the distance left
+export const PIT_WARN_DISTS = [300, 200, 100];
 // Clearance (m) every item keeps beyond the back face of any barrier and the edge of the pit lane
 export const MARGIN = 0.3;
 // Where an item may stand, metres beyond the barrier's back face: back on the verge first, then
@@ -256,7 +264,7 @@ export function turnLabel(text) {
 }
 
 /**
- * Everything to place on a circuit: { zones, boards, posts, signs, turns }. Each item: { kind, x, z, fx,
+ * Everything to place on a circuit: { zones, boards, posts, signs, aids, turns }. Each item: { kind, x, z, fx,
  * fz (the way it faces, unit), hw, hd (half sizes across and along that, m), ground: { i, lat }
  * on the lap or { j, lat } on the pit lane (for its height) } plus, for boards and signs, `face`
  * (the atlas cell), and for posts `n` (its number). A braking board also has `mount` ('runoff' or
@@ -408,6 +416,23 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
       break;
     }
   });
+  // pit-entry warning boards: "PIT 300 / 200 / 100 m" before the lane leaves the track, on the lane's side, placed
+  // and breaking like a braking board (after the others, so those stay where they were)
+  if (P.pit) {
+    const entryI = Math.round(P.pit.entryS / P.ds);
+    for (const d of PIT_WARN_DISTS) {
+      let it = null;
+      for (const shift of NUDGE) {
+        const i = P.wrap(entryI - Math.round((d + shift) / P.ds));
+        if (unusable(i)) continue;
+        it = boardAt(i, P.pit.side);
+        if (it) break;
+      }
+      if (!it) continue;
+      boardSpots.push([it.x, it.z, Math.hypot(it.hw, it.hd)]);
+      boards.push({ kind: 'board', face: `pitW${d}`, pitWarn: d, ...it });
+    }
+  }
   boards.forEach((b, k) => { b.id = k; });
 
   // pit-lane signs: the entry board on the track before the lane leaves it, the speed limit
@@ -478,5 +503,23 @@ export function planFurniture(P, line, { postEvery = POST_EVERY, blocked = () =>
       if (it) posts.push(keep({ kind: 'post', n: posts.length + 1, ...it }));
     }
   }
-  return { zones, boards, signs, posts, turns };
+  // first aid beside the posts: an extinguisher post a few metres along from each, a medical point at every
+  // MEDICAL_EVERY'th, on the post's side, beyond the barrier like the post
+  const aids = [];
+  posts.forEach((post, k) => {
+    const i0 = post.ground.i, side = Math.sign(post.ground.lat);
+    const tryAid = (kind, hw, hd, shifts) => {
+      for (const shift of shifts) {
+        const i = P.wrap(i0 + Math.round(shift / P.ds));
+        if (unusable(i)) continue;
+        for (const back of [0.6, 1.6]) {
+          const c = atLap(i, side, back, hw, hd, false);
+          if (fits(c)) { aids.push(keep({ kind, n: post.n, ...c })); return; }
+        }
+      }
+    };
+    tryAid('extinguisher', EXTINGUISHER.along / 2, EXTINGUISHER.deep / 2, [4, -4, 6, -6, 9]);
+    if (k % MEDICAL_EVERY === 1) tryAid('medical', MEDICAL.along / 2, MEDICAL.deep / 2, [8, -8, 12, -12, 16]);
+  });
+  return { zones, boards, signs, posts, aids, turns };
 }
