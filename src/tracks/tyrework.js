@@ -13,7 +13,7 @@ export const TYRE_WORK = {
   imola: [0.834, 1.106],
   interlagos: [0.908, 1.115],
   istanbul: [0.837, 1.045],
-  jeddah: [0.865, 0.995],
+  jeddah: [0.82, 0.989],
   lasvegas: [0.767, 0.988],
   lusail: [0.905, 1.109],
   mexico: [0.866, 1.091],
