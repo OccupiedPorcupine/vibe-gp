@@ -60,6 +60,8 @@ Add these to the address (`http://localhost:5173/?track=monaco&ai=3`). The race 
 
 The menu has a test oval and twenty-seven real circuits. Each real circuit is built from OpenStreetMap's centreline and pit lane, with its real height profile. The list below is what `src/tracks/index.js` registers; add a row when you add a circuit.
 
+On the circuit-select screen the circuits sit in a strip along the bottom third: scroll it with the mouse wheel, swipe or drag it, or use the arrow keys (Home and End for the ends, 1-9 to jump). The card in the middle is the one picked, and the picture and details above (lap length, elevation change, the named corners, your best lap) follow it. Enter, GO, or a second click on the picked card starts the race; Backspace or Esc goes back to the cars. The pictures are in `public/previews/` (see [Adding a track](#adding-a-track)).
+
 | `track=` id | Circuit | Country | Lap | Notes |
 | --- | --- | --- | --- | --- |
 | `oval` | Test Oval | | 1.3 km | Testing ground |
@@ -188,7 +190,7 @@ There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `l
 - `src/damage.js`: collision damage to every part of the car (wings, floor, sidepods, mirrors, suspension, tyres, engine)
 - `src/perf.js`: the `?perf=1` overlay and report (docs/performance.md)
 - `src/camera.js`, `src/race.js`, `src/hud.js`, `src/input.js`: cameras, lap timing, HUD, keyboard input
-- `src/main.js`: the game loop, the menu and the glue between everything else; `src/loading.js` is the loading screen every track load shares
+- `src/main.js`: the game loop, the menu (the circuit-select screen's card strip and pictures are `TrackCarousel`) and the glue between everything else; `src/loading.js` is the loading screen every track load shares
 - `src/ai.js`: the AI drivers, the racing line, the difficulty levels, and the `Race` that runs a whole field (also used headless by the check scripts); `src/lineSolve.js` solves the minimum-curvature racing line; `src/tracks/aipaceMc.js` holds each circuit's learned speed profile (`aipace.js`: the old line's)
 - `src/flags.js`, `src/safetyCar.js`, `src/safetyCarView.js`, `src/gtCar.js`: yellow flags, the safety car's behaviour, and its on-screen body
 - `src/pitStop.js`, `src/pitCrew.js`, `src/pitBoxes.js`, `src/boxMarker.js`: pit stops in the player's own box, the crews, and the garage fronts and box markings
@@ -203,7 +205,7 @@ There are more focused checks in `scripts/` (`restart-check`, `yellow-check`, `l
 
 ### Adding a track
 
-After adding or changing a track, run `pnpm cards` to regenerate its menu card (`src/tracks/cards.js`).
+After adding or changing a track, run `pnpm cards` to regenerate its menu card (`src/tracks/cards.js`), then `pnpm previews <id>` for its picture on the circuit-select screen (`public/previews/<id>.jpg`). The preview script (`scripts/track-previews.mjs`) starts its own dev server, loads the circuit with a full grid in headless Chrome (WebGL, through playwright-core: see `PLAYWRIGHT_FROM` and `CHROME` below), holds the start lights and saves a 1280×720 JPEG, about 50-110 KB, from high over the back of the grid, looking up the start straight at the pits and grandstands. Night circuits come out at night. Its `SPOTS` table overrides the view per circuit (a named corner, or another stretch): `SPOT='{"corner":"Eau Rouge","side":1}' OUT=/tmp/try node scripts/track-previews.mjs spa` tries one out. A circuit without a picture shows its outline instead.
 
 Real circuits: add an entry to `scripts/circuits.mjs`, register the id in `src/tracks/index.js`, then
 
