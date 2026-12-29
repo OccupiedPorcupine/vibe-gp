@@ -85,6 +85,7 @@ const REAL_POLE = {
   mexico: { time: 75.586, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Mexico_City_Grand_Prix' },
   shanghai: { time: 90.641, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Chinese_Grand_Prix' },
   redbullring: { time: 63.971, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Austrian_Grand_Prix' },
+  portimao: { time: 76.652, who: 'Hamilton, 2020 Portuguese GP (the circuit has hosted two GPs; 2021 pole was 1:18.750)', src: 'https://www.fia.com/news/f1-hamilton-edges-bottas-tenth-second-claim-pole-portugal' },
   lusail: { time: 79.387, who: 'Piastri, 2025', src: 'https://www.formula1.com/en/results/2025/races/1275/qatar/qualifying' },
   miami: { time: 86.204, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Miami_Grand_Prix' },
   cota: { time: 92.51, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_United_States_Grand_Prix' },
@@ -163,6 +164,10 @@ const POINTS = {
   shanghai: [
     { name: 'into the T14 hairpin', type: 'max', corner: 'Turn 14' },
     { name: 'Turn 6 hairpin', type: 'min', corner: 'Turn 6' },
+  ],
+  portimao: [
+    { name: 'into Turn 1', type: 'max', corner: 'Turn 1' },
+    { name: 'Turn 5 hairpin', type: 'min', corner: 'Turn 5' },
   ],
   lusail: [
     { name: 'into Turn 1', type: 'max', corner: 'Turn 1' },
