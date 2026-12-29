@@ -197,6 +197,12 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
         console.log('PASS', e.__cls);
       }
       if (live && e.__prevS !== undefined && e.__prevS < 1240 && ph.trackS >= 1240 && ph.trackS - e.__prevS < 50) console.log('AT1240', e.__cls ?? '?', e.racer.code, (ph.speed * 3.6).toFixed(0), (race.line.vAt(ph.trackS) * 3.6).toFixed(0), ph.lateral.toFixed(1), race.line.latAt(ph.trackS).toFixed(1), e.__dep ? 1 : 0, ph.surface);
+      if (process.env.ENTRYLOG) { // the lateral and heading error to the line at s 1080, against whether the car left the asphalt before s 1330
+        const cross = (x) => e.__prevS !== undefined && e.__prevS < x && ph.trackS >= x && ph.trackS - e.__prevS < 50;
+        if (live && cross(1080)) { const hd = ph.track.heading[ph.track.wrap(ph.trackIndex < 0 ? 0 : ph.trackIndex)], dy = Math.atan2(Math.sin(ph.yaw - hd), Math.cos(ph.yaw - hd)); e.__en = { err: ph.lateral - race.line.latAt(ph.trackS), yaw: dy, v: ph.speed * 3.6, cls: e.__cls ?? '?', dep: 0, lap: Math.floor(e.progress / P.length) + 1 }; }
+        if (e.__en && offNow && ph.trackS > 1080 && ph.trackS < 1330 && !e.__wasOff) e.__en.dep = 1;
+        if (live && e.__en && cross(1330)) { const x = e.__en; console.log('ENTRY', x.dep, x.err.toFixed(2), x.yaw.toFixed(3), x.v.toFixed(0), x.cls, x.lap); e.__en = null; }
+      }
       e.__prevS = ph.trackS;
       if (live && offNow && !e.__wasOff && ph.trackS >= d0 && ph.trackS <= d1) console.log('DEP', e.__cls ?? '?', e.racer.code, e.state, 'lap', Math.floor(e.progress / P.length) + 1, 't', race.time.toFixed(1), '\n  ' + h.slice(-16).join('\n  '));
       if (live && offNow && !e.__wasOff && ph.trackS >= d0 && ph.trackS <= d1) e.__dep = 1; else if (e.__prevS < d0) e.__dep = 0;
