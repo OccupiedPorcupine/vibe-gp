@@ -108,7 +108,7 @@ if (process.env.PITLOG) { // each stop called off: where, and who is round the c
     return orig.call(this, why);
   };
 }
-const pits = { stops: 0, laneTime: 0, wall: 0, byBox: new Map(), boxes: new Set(), queue: 0, queued: new Set(), releases: 0, unsafe: 0, contacts: 0, stopsBy: new Map() }; // pit lane totals
+const pits = { stops: 0, laneTime: 0, wall: 0, touch: 0, byBox: new Map(), boxes: new Set(), queue: 0, queued: new Set(), releases: 0, unsafe: 0, contacts: 0, stopsBy: new Map() }; // pit lane totals
 let lastContacts = 0;
 const inLane = new Map(); // entry -> race time it entered the pit lane
 const stints = new Map(race.entries.map((e) => [e, [e.physics.compound.letter]]));
@@ -256,6 +256,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
     }
     if (e.physics.onPitLane) {
       if (!inLane.has(e)) inLane.set(e, { t: race.time, stints: stints.get(e).length });
+      if (e.physics.wallTouch) pits.touch++;
       if (e.physics.wallHit > 0.05) {
         pits.wall++;
         if (process.env.HITS === '2' && !e._wlh && e.__h) { e._wlh = 1; console.log('PITWALL HISTORY', e.racer.code, '\n  ' + e.__h.slice(-(+(process.env.HIST ?? 24))).join('\n  ')); }
@@ -356,7 +357,7 @@ for (const e of race.order) {
       wallTouch: sum('touch'), wallHit: sum('wall'), pinned: sum('pinned'), pinnedTime: +sum('pinnedTime').toFixed(1), respawns: sum('respawn'), offTime: +(sum('off') * dt).toFixed(1),
       touches: CONTACTS.touches, hard: CONTACTS.hard, rear: CONTACTS.rear, rearHard: CONTACTS.rearHard, launches: CONTACTS.launches, punctures: tyreDamage.punctures, wheels: tyreDamage.wheels,
       boards: boards?.broken ?? 0,
-      stops: pits.stops, pitWall: pits.wall, pitQueue: +pits.queue.toFixed(1), pitUnsafe: pits.unsafe, pitContacts: pits.contacts, best: best < Infinity ? +best.toFixed(3) : null, yellows: race.flags.stats.yellows, safetyCars: race.flags.stats.safetyCars,
+      stops: pits.stops, pitWall: pits.wall, pitTouch: pits.touch, pitQueue: +pits.queue.toFixed(1), pitUnsafe: pits.unsafe, pitContacts: pits.contacts, best: best < Infinity ? +best.toFixed(3) : null, yellows: race.flags.stats.yellows, safetyCars: race.flags.stats.safetyCars,
       passes: rm.passes, swaps: rm.swaps, real: rm.real, where: rm.where, failed: rm.failed, byStyle: rm.byStyle, defends: rm.defends, stuckBehind: +rm.stuckBehindPerCarLap.toFixed(2), closePairs: +rm.closePairs.toFixed(1), closeStart: +rm.closeStart.toFixed(1), startTouches: rm.start.touches, startHard: rm.start.hard, stopped: rm.stopped,
     }));
   }

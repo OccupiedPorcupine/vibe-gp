@@ -80,6 +80,7 @@ const METRICS = [
   // the race
   ['pit stops', (r) => r.stops, 0, 'race'],
   ['pit-lane wall frames', (r) => r.pitWall, -1, null, true],
+  ['pit-lane wall touch frames', (r) => r.pitTouch, -1, null, true],
   ['pit-lane car contacts', (r) => r.pitContacts ?? 0, -1, null, true],
   ['unsafe releases', (r) => r.pitUnsafe ?? 0, -1, null, true],
   ['yellows', (r) => r.yellows, 0],
