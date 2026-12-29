@@ -87,7 +87,9 @@ globalThis.__hits = new Map();
 const stats = new Map(race.entries.map((e) => [e, { wall: 0, touch: 0, pinRun: 0, pinned: 0, pinnedTime: 0, off: 0, respawn: 0, lapStart: null, best: Infinity, lastLap: 0, laps: [] }]));
 const origRespawn = AIDriver.prototype.respawn;
 AIDriver.prototype.respawn = function (field) {
-  stats.get(this.entry).respawn++;
+  const st = stats.get(this.entry);
+  st.respawn++;
+  if (this.pit || this.entry.physics.onPitLane) { st.pitResp = (st.pitResp ?? 0) + 1; if (process.env.WEARLOG) console.log('PITRESP', this.entry.racer.code, 'lap', (this.entry.progress / P.length).toFixed(2), 'phase', this.pit?.phase ?? '-', 'box', this.entry.pitStop?.state, 'wear', Math.max(...this.entry.physics.wheels.map((w) => w.wear)).toFixed(2)); }
   return origRespawn.call(this, field);
 };
 if (process.env.PITLOG) { // each stop called off: where, and who is round the car
@@ -103,7 +105,11 @@ const pits = { stops: 0, laneTime: 0, wall: 0, byBox: new Map(), boxes: new Set(
 let lastContacts = 0;
 const inLane = new Map(); // entry -> race time it entered the pit lane
 const stints = new Map(race.entries.map((e) => [e, [e.physics.compound.letter]]));
-race.onPit = (e) => stints.get(e).push(`${e.physics.compound.letter}@${(e.progress / P.length).toFixed(1)}`);
+const wearLog = process.env.WEARLOG ? new Map(race.entries.map((e) => [e, { max: 0, last: 0, stops: [], t80: 0, t85: 0, t90: 0, laps: 0 }])) : null;
+race.onPit = (e) => {
+  stints.get(e).push(`${e.physics.compound.letter}@${(e.progress / P.length).toFixed(1)}`);
+  if (wearLog) wearLog.get(e).stops.push({ lap: +(e.progress / P.length).toFixed(1), wear: +wearLog.get(e).last.toFixed(2), sc: !!race.sc });
+};
 console.log(def.tyreLaps ? `tyre life from the track: ${Object.entries(def.tyreLaps).map(([c, n]) => `${c} ${n}`).join(', ')} laps to the cliff`
   : `tyre wear x${race.wearScale.toFixed(2)} for the race distance`);
 const dt = 1 / 120;
@@ -200,6 +206,15 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
       if (live && offNow && !e.__wasOff && ph.trackS >= d0 && ph.trackS <= d1) console.log('DEP', e.__cls ?? '?', e.racer.code, e.state, 'lap', Math.floor(e.progress / P.length) + 1, 't', race.time.toFixed(1), '\n  ' + h.slice(-16).join('\n  '));
       e.__wasOff = offNow;
     }
+    if (wearLog && live) { // tyre wear: the most any wheel reaches, and the time spent above 80/85/90%
+      const w = Math.max(...e.physics.wheels.map((x) => x.wear)), l = wearLog.get(e);
+      l.max = Math.max(l.max, w);
+      if (!e.physics.onPitLane) l.last = w;
+      if (w > 0.8) l.t80 += dt;
+      if (w > 0.85) l.t85 += dt;
+      if (w > 0.9) l.t90 += dt;
+    }
+    if (process.env.PITTRACE && e.racer.code === process.env.PITTRACE && frames % 60 === 0) { const lp = e.progress / P.length; if (lp > 1.6 && lp < 3.2) console.log('PT', lp.toFixed(2), 's', e.physics.trackS.toFixed(0), 'pit', e.driver?.pit?.phase ?? '-', e.pitStop?.state, 'lane', e.physics.onPitLane, 'v', (e.physics.speed * 3.6).toFixed(0), 'wear', Math.max(...e.physics.wheels.map((w) => w.wear)).toFixed(2), 'lap', e.lap, 'planLap', e.driver?.planLap, 'sc', !!race.sc, 'yellow', !!race.flags?.restricted?.(e.physics.trackS)); }
     // pinned: touching a wall at a crawl, frame after frame
     if (live && e.physics.wallTouch && Math.abs(e.physics.speed) < 2) {
       s.pinRun += dt;
@@ -295,6 +310,10 @@ console.log(`pit stops: ${pits.stops} (boxes ${[...pits.boxes].sort((a, b) => a 
   console.log(`stops called off: missed the lane ${lost('missedEntry')}, blocked at the entry ${lost('blockedEntry')}, missed the box ${lost('missedBox')}, off the line at the entry ${lost('offLine')}`);
   if (two.length) console.log(`teams of two: ${two.length}, both cars stopped: ${both}; waited for the box: ${pits.queued.size} cars, ${pits.queue.toFixed(1)} s in all; releases ${pits.releases}, unsafe ${pits.unsafe}; pit-lane car contacts ${pits.contacts}`);
   else console.log(`pit lane: releases ${pits.releases}, unsafe ${pits.unsafe}, car contacts ${pits.contacts}`);
+}
+if (wearLog) { // one WEAR line per race: the car-laps (a lap is race lap time / laps) above 80/85/90%, the worst wear, the wear at each stop
+  const lapT = race.time / Math.max(1, laps), rows = [...wearLog.values()];
+  console.log('WEAR ' + JSON.stringify({ track: id, seed: +(process.env.SEED ?? 1), level, laps, maxWear: +Math.max(...rows.map((r) => r.max)).toFixed(2), carLaps80: +(rows.reduce((a, r) => a + r.t80, 0) / lapT).toFixed(2), carLaps85: +(rows.reduce((a, r) => a + r.t85, 0) / lapT).toFixed(2), carLaps90: +(rows.reduce((a, r) => a + r.t90, 0) / lapT).toFixed(2), stops: rows.flatMap((r) => r.stops), noStop: rows.filter((r) => !r.stops.length).length, cars: rows.length, worn: race.entries.map((e, i) => ({ code: e.racer.code, box: !!e.pitStop?.box, player: !!e.isPlayer, style: e.driver?.baseStyle?.name ?? '?', bias: +(e.driver?.tyreBias ?? 0).toFixed(2), stops: rows[i].stops.length, max: +rows[i].max.toFixed(2), t90: +rows[i].t90.toFixed(0), lapsDone: +(e.progress / P.length).toFixed(1), ret: !!e.retired, pitResp: stats.get(e).pitResp ?? 0, ab: { m: e.driver?.missedEntry ?? 0, o: e.driver?.offLine ?? 0, b: e.driver?.blockedEntry ?? 0, x: e.driver?.missedBox ?? 0 } })).filter((c) => c.max > 0.88), sc: !!process.env.SC }));
 }
 console.log(`simulated ${(race.time).toFixed(0)} s in ${(ms / 1000).toFixed(1)} s (${((ms / frames) * 1000 / race.entries.length).toFixed(0)} µs per car-step)`);
 {
