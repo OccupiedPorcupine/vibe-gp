@@ -170,10 +170,19 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
     if (live && e.physics.wallHit > 0.05) { s.wall++; if (process.env.HITS === '2' && !e.__dumped && e.__h) { e.__dumped = 1; console.log('HISTORY', e.team.name, '\n  ' + e.__h.join('\n  ')); } if (process.env.HITS && !e.__hit) { e.__hit = 1; const ph = e.physics; console.log('HIT', ph.trackS.toFixed(0), 'v', (ph.speed * 3.6).toFixed(0), 'plan', (race.line.vAt(ph.trackS) * 3.6).toFixed(0), 'lat', ph.lateral.toFixed(1), 'line', race.line.latAt(ph.trackS).toFixed(1), 'surf', ph.surface, 'lap', Math.floor(e.progress / P.length) + 1, 'fuel', (ph.fuel ?? 0).toFixed?.(0), 'wear', Math.round(Math.max(...ph.wheels.map((w) => w.wear)) * 100), 'nearest', race.entries.filter((o) => o !== e).map((o) => Math.hypot(o.physics.position.x - ph.position.x, o.physics.position.z - ph.position.z)).sort((a, b) => a - b)[0].toFixed(1), 'm', e.team.name); }
       if (process.env.HITS) globalThis.__hits.set(Math.floor(e.physics.trackS / 50), (globalThis.__hits.get(Math.floor(e.physics.trackS / 50)) ?? 0) + 1); }
     if (live && e.physics.wallTouch) s.touch++;
+    if (process.env.PINLOG) { // what a car did in the 10 s before it pinned: its lateral, the road's limits, the cars within 8 m on each side (dl>0 = to the left)
+      const h = (e.__ph ??= []);
+      if (frames % 15 === 0) {
+        const ph = e.physics, lim = race.line.limits?.(ph.trackS) ?? {};
+        const nb = race.entries.filter((o) => o !== e && Math.hypot(o.physics.position.x - ph.position.x, o.physics.position.z - ph.position.z) < 25).map((o) => `${o.racer.code}:${(o.physics.lateral - ph.lateral).toFixed(1)}/${(((o.physics.trackS - ph.trackS + P.length * 1.5) % P.length) - P.length / 2).toFixed(1)}`).join(' ');
+        h.push(`t ${race.time.toFixed(1)} s ${ph.trackS.toFixed(0)} v ${(ph.speed * 3.6).toFixed(0)} lat ${ph.lateral.toFixed(1)} lim ${lim.right?.toFixed?.(1)}..${lim.left?.toFixed?.(1)} line ${race.line.latAt(ph.trackS).toFixed(1)} [${nb}]${ph.wallTouch ? ' WALL' : ''} hit ${(ph.wallHit ?? 0).toFixed(2)} ${ph.surface} brk ${(ph.input?.brake ?? ph.brake ?? 0).toFixed?.(1)} thr ${(ph.input?.throttle ?? ph.throttle ?? 0).toFixed?.(1)} yaw ${(((ph.yaw - ph.track.heading[ph.track.wrap(ph.trackIndex < 0 ? 0 : ph.trackIndex)] + 3 * Math.PI) % (2 * Math.PI)) - Math.PI).toFixed(2)} ${e.driver?.mode ?? ''}`);
+        if (h.length > 40) h.shift();
+      }
+    }
     // pinned: touching a wall at a crawl, frame after frame
     if (live && e.physics.wallTouch && Math.abs(e.physics.speed) < 2) {
       s.pinRun += dt;
-      if (s.pinRun > 1 && s.pinRun - dt <= 1) s.pinned++;
+      if (s.pinRun > 1 && s.pinRun - dt <= 1) { s.pinned++; if (process.env.PINLOG) console.log('PIN', e.racer.code, 'lap', Math.floor(e.progress / P.length) + 1, 't', race.time.toFixed(1), '\n  ' + (e.__ph ?? []).slice(-40).join('\n  ')); }
     } else {
       if (s.pinRun > 1) s.pinnedTime += s.pinRun;
       s.pinRun = 0;
