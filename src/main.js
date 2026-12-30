@@ -176,7 +176,7 @@ async function start() {
       // aerial perspective (hazeNode): haze in the colour of the sky behind, thinning with
       // height; ~35% at 1 km, ~57% at 2 km, and all haze before the end of the terrain
       haze: 0.00042 * hazeK(),
-      key: { dir: SUN_DIR, color: 0xfff2dd, intensity: 2.2 * lightK() },
+      key: { dir: SUN_DIR, color: 0xfff2dd, intensity: 2.2 },
       exposure: 1.0,
     },
     night: {
@@ -269,7 +269,7 @@ async function start() {
   // the circuit's sun (src/sun.js): its direction for the sky, haze, environment and the key light,
   // the light a little warmer and dimmer the lower the sun. Night races keep the default sun
   // (their key is the floodlight). The day environment is rebuilt only when the sun moved.
-  let sunKey = '';
+  let sunKey = '', envSkyKey = 0;
   function setSun(def) {
     const s = def ? sunFor(def) : { dir: SUN_DIR, elevation: 54.5 };
     const key = s.dir.map((v) => v.toFixed(4)).join();
@@ -281,6 +281,7 @@ async function start() {
     if (key !== sunKey) {
       sunKey = key;
       ATMOSPHERE.day.env?.dispose?.();
+      envSkyKey = Math.round(weather.sky * 5);
       ATMOSPHERE.day.env = dayEnv();
     }
   }
@@ -331,7 +332,7 @@ async function start() {
     sun.shadow.normalBias = 0.02 * grazing;
     sun.shadow.bias = -0.0005 * grazing;
     if (Math.abs(n - gradeAt) > 0.004) { gradeAt = n; applyGrade(); } // the grade follows the dusk (a twilight race starts on the day look)
-    const key = `${Math.round(n * 8)}:${Math.round(el / 4)}`;
+    const key = `${Math.round(n * 8)}:${Math.round(el / 4)}:${Math.round(weather.sky * 5)}`;
     if (key !== duskEnvKey) {
       duskEnvKey = key;
       scene.environment?.dispose?.();
@@ -350,7 +351,15 @@ async function start() {
     if (!atmoNight) {
       scene.environmentIntensity = 1 - 0.3 * weather.sky;
       if (!duskDef) {
-        sun.intensity = 2.2 * lightK();
+        // the day environment is baked from the sky (its clouds), so it is rebuilt as the sky changes: at most 5 steps from clear to heavy
+        const ek = Math.round(weather.sky * 5);
+        if (ek !== envSkyKey) {
+          envSkyKey = ek;
+          ATMOSPHERE.day.env?.dispose?.();
+          ATMOSPHERE.day.env = dayEnv();
+          scene.environment = ATMOSPHERE.day.env;
+        }
+        sun.intensity = ATMOSPHERE.day.key.intensity * lightK();
         haze.density.value = 0.00042 * hazeK();
       }
     }
