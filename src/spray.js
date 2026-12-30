@@ -59,7 +59,7 @@ export class Spray {
     const puff = smoothstep(1.0, 0.0, r).pow(1.6);
     const life = smoothstep(0.0, 0.12, age).mul(float(1).sub(age).pow(1.4));
     const alpha = puff.mul(life).mul(k.mul(0.4)).mul(smoothstep(1.0, 3.0, dist));
-    mat.colorNode = vec4(vec3(0.74, 0.78, 0.84).mul(mix(float(1), float(0.45), nightU)), alpha);
+    mat.colorNode = vec4(vec3(0.74, 0.78, 0.84).mul(mix(float(1), float(0.22), nightU)), alpha);
 
     this.mesh = new THREE.InstancedMesh(geo, mat, n);
     const id = new THREE.Matrix4();
