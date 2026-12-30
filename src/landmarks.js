@@ -70,6 +70,16 @@
 //       // metres, h above the ground at the outline's centre), plain prisms: windowed on High (style), bare unwindowed prisms on Low. Not
 //       // kept out of the corridor (they stand km away), no shadows, no lamps
 //       { name, kind: 'skyline', style: 'glass', towers: [[h, [[x, y], ...], 0xb9c4cc, 'w123'], ...] },
+//       // a geodesic dome (a ball of radius r, its centre `cy` m above the base, cut off at the base: a 3/4 sphere when cy = r / 2),
+//       // thin struts only (frequency 3) on High, see-through; on Low a plain half-ball solid. No skin, no lamps
+//       { name, kind: 'geodesic', at: [x, y], r: 38, cy: 24, base, color: 0xdfe3e6 },
+//       // a truss bridge: a deck `w` m wide along the polyline `pts` (map metres), `clear` m over the water in the middle of each wet run
+//       // (`edge` m, default 12, at its ends); ramps down to the ground at `grade` over land, on piers every `pier` m; High adds Warren truss walls over the water
+//       // (and 30 m beyond), their top chord rising to `peak` m over the deck mid-span. Far (one shared tile), not kept out of the corridor
+//       // but checked clear of it. Low: deck and piers only
+//       // (inside the generated land's range, 880 m of the lap, the land's own water says where it is wet; beyond it `over: [[from, to], ...]`
+//       // gives the metres along the line that are over water and `level` the water / ground level there)
+//       { name, kind: 'truss', pts: [[x, y], ...], w: 23.1, clear: 36.6, grade: 0.05, pier: 60, peak: 40, color: 0x7d8a8d },
 //       // a tower crane on a footprint's top (`on`), its jib toward map bearing `yaw` (degrees)
 //       { name, kind: 'crane', at, on: 'footprint name', h: 24, jib: 42, yaw: 90 },
 //     ],
@@ -138,7 +148,7 @@ export function planLandmarks(P, def, land = null) {
   const clear = (outline) => densify(outline, 1).every(([x, z]) => !corridor.probe(x, z));
   const out = { parts: [], yachts: [], pontoons: [], dropped: [], corridor };
   for (const it of items) {
-    if (it.kind === 'tower' || it.kind === 'dome') {
+    if (it.kind === 'tower' || it.kind === 'dome' || it.kind === 'geodesic') {
       for (const at of ats(it.at)) {
         const [x, z] = w(at);
         // (its cornice or parapet reaches 0.5 m beyond the walls)
@@ -147,6 +157,11 @@ export function planLandmarks(P, def, land = null) {
         if (clear(outline)) out.parts.push({ it, kind: it.kind, x, z, outline });
         else out.dropped.push({ name: it.name, why: `in the corridor at [${at}]` });
       }
+    } else if (it.kind === 'truss') {
+      const line = it.pts.map(w);
+      const bad = densify(line, 4).filter(([x, z]) => corridor.probe(x, z)).length;
+      if (bad) out.dropped.push({ name: it.name, why: `${bad} points of its line are in the corridor` });
+      else out.parts.push({ it, kind: 'truss', x: line[0][0], z: line[0][1], line, outline: line, far: true });
     } else if (it.kind === 'skyline') {
       for (const [h, pts, col, id] of it.towers) {
         const ring = pts.map(w);
@@ -785,6 +800,145 @@ function buildSpire(B, lamps, p, base, low) {
   new Plain(lamps).box(p.x, top - 2, p.z, 1, 0, 4.5, 4.5, 4.5, [1, 0, 0]); // (big enough for bloom to catch from kilometres off)
 }
 
+/** A thin prism from a to b (world xyz), `t` m square, its four long sides only. */
+function strut(pl, a, b, t, col) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = Math.hypot(dx, dy, dz) || 1, d = [dx / l, dy / l, dz / l];
+  const cross = (m, n) => [m[1] * n[2] - m[2] * n[1], m[2] * n[0] - m[0] * n[2], m[0] * n[1] - m[1] * n[0]];
+  const unit = (m) => { const q = Math.hypot(...m) || 1; return m.map((c) => c / q); };
+  const u = unit(cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), v = unit(cross(d, u)), h = t / 2;
+  const ring = [[1, 1], [-1, 1], [-1, -1], [1, -1]]; // corners round the axis, anticlockwise seen from a looking at b
+  const at = (o, [s1, s2]) => [o[0] + (u[0] * s1 + v[0] * s2) * h, o[1] + (u[1] * s1 + v[1] * s2) * h, o[2] + (u[2] * s1 + v[2] * s2) * h];
+  for (let k = 0; k < 4; k++) {
+    const c = ring[k], e = ring[(k + 1) % 4], n = unit([0, 1, 2].map((q) => u[q] * (c[0] + e[0]) + v[q] * (c[1] + e[1])));
+    pl.quad([at(a, c), at(b, c), at(b, e), at(a, e)], n, col);
+  }
+}
+
+/**
+ * The geodesic dome (the `geodesic` kind): an icosahedron with every face cut into 9 (frequency 3), projected on the sphere: its edges
+ * as thin struts above the base, see-through. Low: a plain half-ball lathe instead.
+ */
+function buildGeodesic(pl, p, base, low) {
+  const it = p.it, r = it.r, cy = it.cy ?? r * 0.63, col = hex(it.color ?? 0xdfe3e6), cyw = base + cy;
+  if (low) {
+    const prof = [];
+    for (let k = 0; k <= 6; k++) { const y = (k / 6) * (cy + r); const rr = Math.sqrt(Math.max(0, r * r - (y - cy) ** 2)); prof.push([Math.max(rr, 1.5), base + y]); }
+    pl.lathe(p.x, p.z, prof, 8, col, [0.5, 0.1]);
+    return;
+  }
+  const g = (1 + Math.sqrt(5)) / 2, V = [[-1, g, 0], [1, g, 0], [-1, -g, 0], [1, -g, 0], [0, -1, g], [0, 1, g], [0, -1, -g], [0, 1, -g], [g, 0, -1], [g, 0, 1], [-g, 0, -1], [-g, 0, 1]];
+  const F = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+  const nrm = (v) => { const l = Math.hypot(...v); return v.map((c) => c / l); };
+  const key = (v) => v.map((c) => Math.round(c * 1e4)).join(',');
+  const verts = new Map(), edges = new Map();
+  const N = 3;
+  for (const [ia, ib, ic] of F) {
+    const A = V[ia], B = V[ib], C = V[ic], idx = (i, j) => {
+      const q = nrm([0, 1, 2].map((c) => A[c] + ((B[c] - A[c]) * i) / N + ((C[c] - A[c]) * j) / N));
+      const k = key(q); if (!verts.has(k)) verts.set(k, q); return k;
+    };
+    for (let i = 0; i <= N; i++) for (let j = 0; i + j <= N; j++) {
+      const a = idx(i, j);
+      for (const [di, dj] of [[1, 0], [0, 1], [-1, 1]]) {
+        if (i + di < 0 || j + dj < 0 || i + di + j + dj > N) continue;
+        const b = idx(i + di, j + dj), ek = a < b ? a + '|' + b : b + '|' + a;
+        if (!edges.has(ek)) edges.set(ek, [a, b]);
+      }
+    }
+  }
+  const world = (q) => [p.x + q[0] * r, cyw + q[1] * r, p.z + q[2] * r];
+  for (const [a, b] of edges.values()) {
+    const A = world(verts.get(a)), B = world(verts.get(b));
+    if (A[1] < base + 0.3 || B[1] < base + 0.3) continue;
+    strut(pl, A, B, 0.5, col);
+  }
+}
+
+/**
+ * The truss bridge (the `truss` kind). The deck's height follows the water: `clear` m over it (its level) where the line is over water, down to
+ * the ground (+3 m) at `grade` over land, never under the ground. Slab 1.4 m thick, piers where it stands over 6 m up, and (High) Warren
+ * truss walls on both sides over the water and 30 m past it.
+ */
+function buildTruss(pl, p, field, land, low, P) {
+  const it = p.it, W = it.w ?? 23.1, clear = it.clear ?? 36.6, grade = it.grade ?? 0.05, col = hex(it.color ?? 0x7d8a8d), STEP = 6, T = 1.4;
+  const dense = [];
+  for (let k = 0; k + 1 < p.line.length; k++) {
+    const a = p.line[k], b = p.line[k + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / STEP));
+    for (let m = 0; m < n; m++) dense.push([a[0] + ((b[0] - a[0]) * m) / n, a[1] + ((b[1] - a[1]) * m) / n]);
+  }
+  dense.push(p.line[p.line.length - 1]);
+  const n = dense.length, g = [], wet = [], target = [];
+  // Over water: inside the generated land's range (RANGE m of the lap) the land's own water says; beyond it `over` (metres along the line
+  // that are over water, from the source named in the item) and `level` (the water / ground level out there).
+  const RANGE = 880;
+  let acc = 0;
+  dense.forEach(([x, z], i) => {
+    if (i) acc += Math.hypot(x - dense[i - 1][0], z - dense[i - 1][1]);
+    const inRange = !it.over || Math.abs(P.query(x, z).lateral) < RANGE;
+    const wt = inRange ? land?.waterAt(x, z) : null;
+    const isWet = inRange ? wt?.w > 0.5 : it.over.some(([a, b]) => acc >= a && acc <= b);
+    const gy = inRange ? field.sample(x, z).y : it.level ?? 0;
+    g.push(isWet ? (wt?.level ?? it.level ?? gy) : gy); wet.push(isWet);
+    target.push(isWet ? g[i] + clear : gy + 1.4);
+  });
+  // the clearance is the navigable span's: the middle of each wet run; its ends are lower (EDGE m over the water)
+  const EDGE = it.edge ?? 12;
+  for (let i = 0; i < n;) {
+    if (!wet[i]) { i++; continue; }
+    let j = i;
+    while (j + 1 < n && wet[j + 1]) j++;
+    for (let k = i; k <= j; k++) target[k] = g[k] + EDGE + (clear - EDGE) * Math.sin((Math.PI * (k - i + 0.5)) / (j - i + 1)) ** 2;
+    i = j + 1;
+  }
+  const h = target.map((_, i) => {
+    let best = -Infinity;
+    for (let j = 0; j < n; j++) best = Math.max(best, target[j] - grade * Math.abs(i - j) * STEP);
+    return Math.max(best, g[i] + 1.4);
+  });
+  const frame = dense.map(([x, z], i) => {
+    const a = dense[Math.max(0, i - 1)], b = dense[Math.min(n - 1, i + 1)], [tx, tz] = dir(a, b);
+    return { x, z, tx, tz, nx: -tz, nz: tx };
+  });
+  const edge = (i, s, y) => [frame[i].x + frame[i].nx * s * (W / 2), y, frame[i].z + frame[i].nz * s * (W / 2)];
+  for (let i = 0; i + 1 < n; i++) {
+    const [a, b] = [frame[i], frame[i + 1]];
+    const nup = [0, 1, 0], nd = [0, -1, 0];
+    pl.quad([edge(i, -1, h[i]), edge(i + 1, -1, h[i + 1]), edge(i + 1, 1, h[i + 1]), edge(i, 1, h[i])], nup, col);
+    pl.quad([edge(i, 1, h[i] - T), edge(i, -1, h[i] - T), edge(i + 1, -1, h[i + 1] - T), edge(i + 1, 1, h[i + 1] - T)], nd, col);
+    pl.quad([edge(i, 1, h[i] - T), edge(i + 1, 1, h[i + 1] - T), edge(i + 1, 1, h[i + 1]), edge(i, 1, h[i])], [a.nx, 0, a.nz], col);
+    pl.quad([edge(i + 1, -1, h[i + 1] - T), edge(i, -1, h[i] - T), edge(i, -1, h[i]), edge(i + 1, -1, h[i + 1])], [-a.nx, 0, -a.nz], col);
+  }
+  // piers: a column every `pier` m where the deck stands high
+  const every = Math.max(2, Math.round((it.pier ?? 60) / STEP));
+  for (let i = every; i < n - 1; i += every) {
+    const bottom = Math.min(g[i], field.sample(frame[i].x, frame[i].z).y) - 3;
+    if (h[i] - T - bottom < 6) continue;
+    pl.box(frame[i].x, bottom, frame[i].z, frame[i].tx, frame[i].tz, 6, h[i] - T - bottom, W * 0.5, col, [0.8, 0]);
+  }
+  if (low) return;
+  // truss walls over the water (and 30 m past it)
+  const near = Math.round(30 / STEP), on = wet.map((_, i) => wet.slice(Math.max(0, i - near), i + near + 1).some(Boolean));
+  const peak = it.peak ?? 40, TS = 1.0;
+  for (let i = 0; i < n;) {
+    if (!on[i]) { i++; continue; }
+    let j = i;
+    while (j + 1 < n && on[j + 1]) j++;
+    const len = j - i;
+    if (len >= 4) {
+      for (let k = i; k + 2 <= j; k += 2) {
+        for (const sd of [-1, 1]) {
+          const u0 = (k - i) / len, u1 = (k + 2 - i) / len, ht = (u) => 7 + (peak - 7) * Math.sin(Math.PI * u) ** 2;
+          const b0 = edge(k, sd, h[k]), b1 = edge(k + 2, sd, h[k + 2]);
+          const t0 = [b0[0], b0[1] + ht(u0), b0[2]], t1 = [b1[0], b1[1] + ht(u1), b1[2]];
+          strut(pl, b0, b1, TS, col); strut(pl, t0, t1, TS, col); strut(pl, b0, t0, TS, col);
+          if ((k - i) / 2 % 2 === 0) strut(pl, b0, t1, TS * 0.8, col); else strut(pl, t0, b1, TS * 0.8, col);
+        }
+      }
+    }
+    i = j + 1;
+  }
+}
+
 /** A dome on a drum, a lantern on top. */
 function buildDome(F, pl, p, base) {
   const it = p.it, col = hex(it.color ?? 0xe9dcc0), capCol = hex(it.capColor ?? 0x5f9b84);
@@ -940,8 +1094,8 @@ export function buildLandmarks(P, field, land, group, def, city) {
   const plan = planLandmarks(P, def, land);
   for (const d of plan.dropped) console.warn(`landmarks ${def.id}: ${d.name} left out (${d.why})`);
   const facade = new Map(), plain = new Map(), lamps = new Builder(), skins = new Builder(), spires = new Builder(), plumes = new Builder(), leds = new Map(); // (leds: LED colour -> builder)
-  const tile = (map, x, z, scale = 1) => {
-    const k = scale > 1 ? 'far' : `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`; // (far towers all in one tile)
+  const tile = (map, x, z, far = false) => {
+    const k = far ? 'far' : `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`; // (far towers all in one tile)
     if (!map.has(k)) map.set(k, new Builder());
     return map.get(k);
   };
@@ -969,11 +1123,13 @@ export function buildLandmarks(P, field, land, group, def, city) {
     }
   }
   for (const p of plan.parts) {
-    const pl = new Plain(tile(plain, p.x ?? 0, p.z ?? 0, p.far ? 12 : 1)); // (far towers, the skyline: big tiles, a handful of draw calls)
+    const pl = new Plain(tile(plain, p.x ?? 0, p.z ?? 0, p.far)); // (far towers, the skyline: one shared tile)
     if (p.kind === 'tower') {
       const base = baseAt(p.it, p.x, p.z);
       buildTower(tile(facade, p.x, p.z), pl, p, Math.min(base, field.sample(p.x, p.z).y) - 1, base, MOBILE);
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
+    else if (p.kind === 'truss') buildTruss(pl, p, field, land, MOBILE, P);
+    else if (p.kind === 'geodesic') buildGeodesic(pl, p, baseAt(p.it, p.x, p.z), MOBILE);
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'loft') buildLoft(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z), Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)), MOBILE);
     else if (p.kind === 'jets') { if (!MOBILE) buildJets(plumes, p, field); }
@@ -993,7 +1149,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
       const base = baseAt(p.it, p.x, p.z);
       const ground = Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y));
       if (p.far && MOBILE) { solidPrism(pl, p.ring, ground - 1, base + p.it.h, hex(p.it.color ?? 0xb9c4cc)); cap(pl, p.ring, base + p.it.h, hex(0x8f8a82), [0.85, 0]); } // Low: a plain prism
-      else buildBlock(tile(facade, p.x, p.z, p.far ? 12 : 1), pl, p, base, ground);
+      else buildBlock(tile(facade, p.x, p.z, p.far), pl, p, base, ground);
       if (p.shell && !MOBILE) {
         const led = p.it.shell.led ?? 0x35c9ff;
         if (!leds.has(led)) leds.set(led, new Builder());
