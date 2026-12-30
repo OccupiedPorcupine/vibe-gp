@@ -48,6 +48,8 @@
 //       // by 1 - (1 - tip) * t^curve (t = 0 at the ground, 1 at `h` above `base`), leaning `lean` m (map metres) by the top as
 //       // t^2, in `rings` stages (High; half as many on Low), windowed walls, flat roof. Kept clear of the corridor at its widest
 //       { name, kind: 'loft', pts: [[x, y], ...], h: 182, tip: 0.15, curve: 1.6, lean: [0, 0], rings: 8, base, color, style: 'glass' },
+//       // (a loft or block with `solid: true` is bare stone, in the plain material and no windows; a loft's `slits: n` cuts
+//       // narrow dark slots in it, on about n edges at two heights, High only)
 //       // a sphere cut off at the ground (`d` across, `h` tall): its whole skin is a screen of LEDs, an abstract colour sweep
 //       // (day: dark; night: lit, kept dim enough not to flood the bloom). 32 x 14 panels on High, 16 x 7 on Low
 //       { name, kind: 'sphere', at: [x, y], d: 157, h: 112, base },
@@ -494,7 +496,8 @@ function buildBlock(F, pl, p, base, groundY) {
   const it = p.it, col = hex(it.color ?? 0xcfd6da), roof = hex(it.roofColor ?? 0x8f8a82);
   const kind = STYLE_KIND[it.style ?? 'glass'] ?? 1, top = base + it.h;
   const y0 = it.kind === 'link' ? p.under : Math.min(base, groundY) - 1.2;
-  facadePrism(F, p.ring, y0, top, col, nameSeed(it.name), it.bay ?? (kind === 1 ? 1.6 : 3.2), kind);
+  if (it.solid) solidPrism(pl, p.ring, y0, top, col);
+  else facadePrism(F, p.ring, y0, top, col, nameSeed(it.name), it.bay ?? (kind === 1 ? 1.6 : 3.2), kind);
   cap(pl, p.ring, top, roof, [0.85, 0]);
   if (it.kind === 'link') for (const r of [p.ring, [...p.ring].reverse()]) cap(pl, r, y0, hex(0xb4afa6), [0.9, 0], true); // (both windings: whichever faces down shows)
 }
@@ -526,11 +529,35 @@ function buildLoft(F, pl, p, base, groundY, low) {
       const e = [C[0] - A[0], 0, C[2] - A[2]], up = [A2[0] - A[0], A2[1] - A[1], A2[2] - A[2]];
       let n = [up[1] * e[2] - up[2] * e[1], up[2] * e[0] - up[0] * e[2], up[0] * e[1] - up[1] * e[0]];
       const l = Math.hypot(...n) || 1; n = n.map((v) => v / l);
-      F.quad([[A, [u0, ys[i] - y0]], [C, [u1, ys[i] - y0]], [C2, [u1, ys[i + 1] - y0]], [A2, [u0, ys[i + 1] - y0]]], n, col, fac);
+      if (it.solid) pl.quad([A, C, C2, A2], n, col, [0.92, 0]);
+      else F.quad([[A, [u0, ys[i] - y0]], [C, [u1, ys[i] - y0]], [C2, [u1, ys[i + 1] - y0]], [A2, [u0, ys[i + 1] - y0]]], n, col, fac);
     }
     u += nb;
   }
   cap(pl, rings[S], top, roof, [0.85, 0]);
+  // a few narrow slits in a solid wall: dark slots set a hair proud of it, on every few edges at two heights
+  if (it.solid && it.slits && !low) {
+    const dark = hex(0x2a2620);
+    for (let k = 0; k < p.ring.length; k += Math.max(1, Math.round(p.ring.length / it.slits))) {
+      const k2 = (k + 1) % p.ring.length;
+      for (const t of [0.35, 0.7]) {
+        const i = Math.round(t * S), tt = i / S, f = 1 - (1 - tip) * Math.pow(tt, curve);
+        const a = rings[i][k], c = rings[i][k2], len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+        if (len < 1.2) continue;
+        const tx = (c[0] - a[0]) / len, tz = (c[1] - a[1]) / len, nx = tz, nz = -tx;
+        pl.box((a[0] + c[0]) / 2 + nx * 0.08, ys[i], (a[1] + c[1]) / 2 + nz * 0.08, tx, tz, 0.3, 1.7, 0.16, dark, [0.95, 0]);
+      }
+    }
+  }
+}
+
+/** The walls of a solid block: plain quads over its outline (no windows). */
+function solidPrism(pl, ring, y0, y1, col) {
+  for (let k = 0; k < ring.length; k++) {
+    const a = ring[k], c = ring[(k + 1) % ring.length], len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (len < 0.05) continue;
+    pl.quad([[a[0], y0, a[1]], [c[0], y0, c[1]], [c[0], y1, c[1]], [a[0], y1, a[1]]], [(c[1] - a[1]) / len, 0, -(c[0] - a[0]) / len], col, [0.92, 0]);
+  }
 }
 
 /**

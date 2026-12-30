@@ -28,13 +28,13 @@ export default {
       guess: 'the taper',
     },
     {
-      name: 'Maiden Tower', kind: 'loft', h: 29.5, tip: 0.88, curve: 1, rings: 3, style: 'masonry', color: 0xcdb892, roofColor: 0x9a8a6e,
+      name: 'Maiden Tower', kind: 'loft', h: 29.5, tip: 0.88, curve: 1, rings: 3, solid: true, slits: 5, color: 0xcdb892, roofColor: 0x9a8a6e,
       pts: [[-1220.7, -675.5], [-1219.9, -673.2], [-1220.2, -669.8], [-1221.9, -666.7], [-1224.7, -664.7], [-1228.1, -663.9], [-1231.5, -664.6], [-1234.3, -666.6], [-1236.1, -669.6], [-1236.5, -673], [-1235.4, -676.4], [-1233.1, -679], [-1230, -680.4], [-1226.5, -680.4], [-1223.3, -679.1]],
       src: 'osm w418164347 (the round body, a building:part, height=29.5) of w299418016 (Qiz Qalasi); WP Maiden Tower (Baku): 29.5 m',
       guess: 'the slight taper (to 88% at the top)',
     },
     {
-      name: 'Maiden Tower buttress', kind: 'block', h: 24, style: 'masonry', color: 0xcdb892, roofColor: 0x9a8a6e,
+      name: 'Maiden Tower buttress', kind: 'block', h: 24, solid: true, color: 0xcdb892, roofColor: 0x9a8a6e,
       pts: [[-1220.7, -675.5], [-1210.5, -679.1], [-1209.9, -676.2], [-1220.2, -669.8], [-1219.9, -673.2]],
       src: 'osm w299418016 (the outline east of the body: the tower\'s projecting buttress)',
       guess: 'its height (24 m: OSM gives only the whole way, 9 levels)',
