@@ -1,5 +1,6 @@
 // Checks of the car collision boxes (src/carShape.js): the box table, the world transform
-// and its cache, and the box-against-box overlap test.
+// and its cache, and the box-against-box overlap test; and of the parts' connection graph
+// (src/carParts.js).
 //
 //   node scripts/carshape-check.mjs
 //
@@ -10,6 +11,8 @@ globalThis.location ??= { search: '' };
 globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
 globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo() {} bezierCurveTo() {} quadraticCurveTo() {} arc() {} ellipse() {} rect() {} closePath() {} };
 const { BOXES, HULL, carBoxes, carHull, boxOverlap, boxCorners } = await import('../src/carShape.js');
+const { JOINTS, PART_IDS, ROOT, childrenOf, descendantsOf, pathToCell } = await import('../src/carParts.js');
+const { readFileSync } = await import('node:fs');
 
 let failed = 0, passed = 0;
 function check(name, ok, detail = '') {
@@ -162,6 +165,52 @@ overlap('one inside the other', box(0, 0, 0, 3, 2), box(0.5, 0, 0, 0.5, 0.5), { 
   // T-bone: B across A's path, A's nose in B's sidepod
   pair('T-bone', make(0, 0, 0), make(0, 3.5, Math.PI / 2), (h) => h.includes('nose>body'));
   pair('on a bridge', make(0, 0, 0, 0), make(0, 0, 1, 8), (h) => h.length === 0);
+}
+
+// --- the parts' connection graph (carParts.js)
+{
+  // the ids car.js builds: part('id' ...), part(`id${k}` ...) for L / R or the corners, and
+  // the uprights it files in car.parts itself
+  const src = readFileSync(new URL('../src/car.js', import.meta.url), 'utf8');
+  const built = new Set();
+  const expand = (t) => (t.includes('${k}') ? ['L', 'R'].map((k) => t.replace('${k}', k))
+    : t.includes('${id}') ? ['FL', 'FR', 'RL', 'RR'].map((c) => t.replace('${id}', c)) : [t]);
+  for (const m of src.matchAll(/this\.part\(\s*(?:'(\w+)'|`([\w${}]+)`|\w+ > 0 \? '(\w+)' : '(\w+)')/g)) {
+    for (const t of m.slice(1).filter(Boolean)) expand(t).forEach((id) => built.add(id));
+  }
+  for (const m of src.matchAll(/this\.parts\[`([\w${}]+)`\] =/g)) expand(m[1]).forEach((id) => built.add(id));
+  for (const c of ['FL', 'FR', 'RL', 'RR']) built.add(`wheel${c}`); // (car.parts[`wheel${id}`] = steer)
+  const ids = new Set(PART_IDS);
+  const missing = [...built].filter((id) => !ids.has(id)), extra = PART_IDS.filter((id) => !built.has(id));
+  check('graph: one entry per part car.js builds', built.size > 40 && !missing.length && !extra.length,
+    `${built.size} built; not in the graph: ${missing.join(' ') || '-'}; not built: ${extra.join(' ') || '-'}`);
+
+  // a tree rooted at the survival cell: every part reaches it, no loops, no unknown targets
+  const bad = PART_IDS.filter((id) => {
+    const p = pathToCell(id);
+    return p.at(-1) !== ROOT || new Set(p).size !== p.length || p.some((q) => !JOINTS[q]);
+  });
+  check('graph: every part leads to the survival cell', PART_IDS[0] === ROOT && JOINTS[ROOT].to === null && !bad.length, bad.join(' '));
+  check('graph: only the survival cell is the root', PART_IDS.filter((id) => JOINTS[id].to === null).join() === ROOT);
+  check('graph: joint strengths are placeholders', PART_IDS.every((id) => 'strength' in JOINTS[id] && JOINTS[id].strength === null));
+  check('graph: descendants of the cell are every other part', descendantsOf(ROOT).length === PART_IDS.length - 1);
+
+  const path = (id, want) => check(`graph: ${id} path`, pathToCell(id)?.join(' ') === want, pathToCell(id)?.join(' '));
+  path('frontFlapL', 'frontFlapL frontWingL frontWing nose survivalCell');
+  path('frontEndplateR', 'frontEndplateR frontWingR frontWing nose survivalCell');
+  path('wheelFL', 'wheelFL uprightFL suspensionFL survivalCell');
+  path('wheelRR', 'wheelRR uprightRR suspensionRR gearbox powerUnit survivalCell');
+  path('radiatorL', 'radiatorL sidepodL survivalCell');
+  path('rearEndplateL', 'rearEndplateL rearWing rearWingMount gearbox powerUnit survivalCell');
+  path('diffuser', 'diffuser floor survivalCell');
+  check('graph: children of the front wing', childrenOf('frontWing').join() === 'frontWingL,frontWingR');
+  check('graph: children of a leaf / unknown id', childrenOf('wheelFL').length === 0 && childrenOf('nope') === undefined && pathToCell('nope') === undefined);
+  const nose = new Set(descendantsOf('nose'));
+  check('graph: the nose takes the whole front wing with it',
+    nose.size === 8 && ['noseCams', 'frontWing', 'frontWingL', 'frontFlapR', 'frontEndplateL'].every((id) => nose.has(id)), [...nose].join(' '));
+  const gb = new Set(descendantsOf('gearbox'));
+  check('graph: the gearbox carries the rear wing and the rear corners',
+    ['rearWing', 'rearFlap', 'rainLight', 'suspensionRL', 'uprightRR', 'wheelRL'].every((id) => gb.has(id)) && !gb.has('wheelFL'));
 }
 
 // --- speed: one full part-against-part test

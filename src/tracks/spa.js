@@ -11,6 +11,7 @@ import elevation from './elevation/spa.js';
 export default {
   id: 'spa',
   name: 'Spa-Francorchamps',
+  grade: 'overcast', // the colour grade (src/grade.js): cooler and softer under the northern European sky
   country: 'Belgium',
   realLength: 7004, // metres, official lap length
   width: 10,
