@@ -66,6 +66,10 @@
 //       // (y above the base, half-size m) lit at night; its square turned to map bearing `yaw`. Diagonal bracing and the
 //       // arches between the legs on High only
 //       { name, kind: 'lattice', at: [x, y], w: 62, top: 3, h: 165, decks: [[57, 9], [115, 5]], yaw: 12, base, color: 0x8a8478 },
+//       // a skyline: far towers (a city's CBD past the generated city's range), `towers: [[h, outline, colour, id], ...]` (outlines in map
+//       // metres, h above the ground at the outline's centre), plain prisms: windowed on High (style), bare unwindowed prisms on Low. Not
+//       // kept out of the corridor (they stand km away), no shadows, no lamps
+//       { name, kind: 'skyline', style: 'glass', towers: [[h, [[x, y], ...], 0xb9c4cc, 'w123'], ...] },
 //       // a tower crane on a footprint's top (`on`), its jib toward map bearing `yaw` (degrees)
 //       { name, kind: 'crane', at, on: 'footprint name', h: 24, jib: 42, yaw: 90 },
 //     ],
@@ -142,6 +146,13 @@ export function planLandmarks(P, def, land = null) {
         const outline = it.r ? circle(x, z, r, 16) : [[x - r, z - r], [x + r, z - r], [x + r, z + r], [x - r, z + r]];
         if (clear(outline)) out.parts.push({ it, kind: it.kind, x, z, outline });
         else out.dropped.push({ name: it.name, why: `in the corridor at [${at}]` });
+      }
+    } else if (it.kind === 'skyline') {
+      for (const [h, pts, col, id] of it.towers) {
+        const ring = pts.map(w);
+        if (polyArea(ring) < 0) ring.reverse();
+        const cx = ring.reduce((a, q) => a + q[0], 0) / ring.length, cz = ring.reduce((a, q) => a + q[1], 0) / ring.length;
+        out.parts.push({ it: { ...it, name: `${it.name} ${id}`, h, color: col, base: null }, kind: 'block', x: cx, z: cz, ring, outline: ring, shell: null, far: true, skyline: it });
       }
     } else if (it.kind === 'block' || it.kind === 'link') {
       let ring = it.pts.map(w);
@@ -980,7 +991,9 @@ export function buildLandmarks(P, field, land, group, def, city) {
     }
     else if (p.kind === 'block') {
       const base = baseAt(p.it, p.x, p.z);
-      buildBlock(tile(facade, p.x, p.z), pl, p, base, Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)));
+      const ground = Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y));
+      if (p.far && MOBILE) { solidPrism(pl, p.ring, ground - 1, base + p.it.h, hex(p.it.color ?? 0xb9c4cc)); cap(pl, p.ring, base + p.it.h, hex(0x8f8a82), [0.85, 0]); } // Low: a plain prism
+      else buildBlock(tile(facade, p.x, p.z), pl, p, base, ground);
       if (p.shell && !MOBILE) {
         const led = p.it.shell.led ?? 0x35c9ff;
         if (!leds.has(led)) leds.set(led, new Builder());
