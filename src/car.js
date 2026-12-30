@@ -178,6 +178,7 @@ function commonMaterials() {
     glass,
   };
   for (const m of Object.values(common)) {
+    if (!m) continue; // (lightGlow: null with ?vol=0)
     SHARED.add(m);
     m.userData.flat = true; // doesn't depend on local position / normal (see mergeStatic)
   }
