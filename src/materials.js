@@ -4,7 +4,7 @@ import {
   color, float, vec2, vec3, uv, mix, step, fract, floor, abs, smoothstep, sin,
   positionWorld, positionWorldDirection, mx_noise_float, mx_fractal_noise_float, length, max,
   positionLocal, normalLocal, texture, attribute, cameraPosition, fwidth, bumpMap,
-  positionGeometry, normalGeometry, uniform, mx_worley_noise_float, time, select, fog, atan, exp,
+  positionGeometry, normalGeometry, uniform, If, Fn, vec4, dFdx, dFdy, mx_worley_noise_float, time, select, fog, atan, exp,
 } from 'three/tsl';
 import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
 import { landSample, landShade, woodSample } from './land.js';
@@ -280,17 +280,30 @@ export function landBlend(base, baseRough, detail = float(1), forest = false) {
     // (#357) a forest floor over the painted canopy near the camera, only on the land raster's wooded cells (the
     // mown run-off and verges are outside them): leaf litter in two browns, moss on the damper patches, bare dark soil
     // in the gaps, pale fallen leaves/needles. Beyond ~70 m it is the canopy colour again (the trees are drawn there).
+    // The noise is inside a branch, so only the wooded pixels on screen pay for it; the texture reads there take
+    // explicit gradients (taken outside the branch) because a plain sample needs uniform control flow in WGSL.
     const p = positionWorld.xz, dist = length(cameraPosition.sub(positionWorld));
-    wood = woodSample.mul(smoothstep(75.0, 16.0, dist)).mul(t);
-    const lit = tnoise(p, 0.3).g, damp = tnoise(p, 0.045).r, soilN = tnoise(p, 0.25).b.mul(0.6).add(tnoise(p, 1.0).a.mul(0.4));
-    let f = mix(color(0x5a4630), color(0x735a3a), lit);
-    f = mix(f, color(0x3e5a22), smoothstep(0.48, 0.64, damp).mul(0.85)); // moss
-    f = mix(f, color(0x30251a), smoothstep(0.4, 0.2, soilN).mul(0.55)); // bare dark soil
-    const leaves = pebbles(p, 0.5, float(1));
-    f = mix(f, color(0x8a7048), leaves.mul(0.6)); // fallen leaves and needles
-    rgb = mix(rgb, f.mul(0.85).mul(t), wood.mul(0.9)); // (rgb is premultiplied by the coverage t)
-    rough = mix(rough, float(0.95), wood);
-    floorH = tnoise(p, 2.2).a.mul(0.5).add(leaves.mul(0.5)).mul(wood);
+    const w = woodSample.mul(smoothstep(75.0, 16.0, dist)).mul(t);
+    const rgbIn = rgb; // (the Fn builds later, after rgb is reassigned below)
+    const floor4 = Fn(() => {
+      const dpx = dFdx(p).toVar(), dpy = dFdy(p).toVar();
+      const gnoise = (s) => texture(NOISE_TEX, p.mul(s)).grad(dpx.mul(s), dpy.mul(s));
+      // (the land and wood samples are read before the branch, for the same reason)
+      const w0 = w.toVar(), t0 = t.toVar(), rgb0 = rgbIn.toVar();
+      const out = vec4(rgb0, 0).toVar(); // rgb, floor bump height
+      If(w0.greaterThan(0.001), () => {
+        const lit = gnoise(0.3).g, damp = gnoise(0.045).r, soilN = gnoise(0.25).b.mul(0.6).add(gnoise(1.0).a.mul(0.4));
+        let f = mix(color(0x5a4630), color(0x735a3a), lit);
+        f = mix(f, color(0x3e5a22), smoothstep(0.48, 0.64, damp).mul(0.85)); // moss
+        f = mix(f, color(0x30251a), smoothstep(0.4, 0.2, soilN).mul(0.55)); // bare dark soil
+        const leaves = pebbles(p, 0.5, float(1));
+        f = mix(f, color(0x8a7048), leaves.mul(0.6)); // fallen leaves and needles
+        out.assign(vec4(mix(rgb0, f.mul(0.85).mul(t0), w0.mul(0.9)), gnoise(2.2).a.mul(0.5).add(leaves.mul(0.5)).mul(w0))); // (rgb is premultiplied by the coverage t)
+      });
+      return out;
+    });
+    const o = floor4();
+    rgb = o.rgb; floorH = o.a; wood = w; rough = mix(rough, float(0.95), w);
   }
   // the texture is premultiplied (no-land texels are transparent black), so its filtered
   // and mipmapped colour is already weighted by coverage: add it, don't mix it in again
