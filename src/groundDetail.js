@@ -3,13 +3,16 @@
 // "stones" or "cracked earth" is written once. Procedural only: no maps, no licences.
 // `p` is world xz; `n` a 0..1 noise (the caller samples its noise texture); `near` 0..1 fades
 // the detail out with distance so it never shimmers.
-import { float, vec2, sin, abs, mix, smoothstep, fract, floor, dot, max, color } from 'three/tsl';
+import { float, vec2, sin, cos, abs, mix, smoothstep, fract, floor, dot, max, color } from 'three/tsl';
 
 /** Wind ripples in sand: crests ~0.45 m apart, wandering with the noise, running one way. Returns 0..1 (1 = crest). */
 export const sandRipples = (p, n, near) => {
-  const dir = vec2(0.82, 0.57);
-  const t = dot(p, dir).mul(14.0).add(n.mul(7.0));
-  return sin(t).mul(0.5).add(0.5).mul(near);
+  // the direction and spacing drift with the noise (~50 m patches) and the crests fade in
+  // and out along their length, so the field never reads as evenly ruled lines
+  const a = n.mul(2.4), dir = vec2(cos(a), sin(a)), perp = vec2(dir.y.negate(), dir.x);
+  const t = dot(p, dir).mul(n.mul(2.5).add(3.2)).add(n.mul(9.0));
+  const breakup = sin(dot(p, perp).mul(0.55).add(n.mul(5.0))).mul(0.3).add(0.7);
+  return sin(t).mul(0.5).mul(breakup).add(0.5).mul(near);
 };
 
 /** Scattered pebbles: a hash per ~0.35 m cell decides if it holds a stone; returns 0..1 (1 = stone centre). */

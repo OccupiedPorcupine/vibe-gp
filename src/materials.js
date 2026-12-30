@@ -117,10 +117,10 @@ export function asphaltMaterial({ street = false } = {}) {
     const h = fract(sin(cell.x.mul(127.1).add(cell.y.mul(311.7))).mul(43758.5453));
     const mc = vec2(h.sub(0.5).mul(8.0), fract(h.mul(91.7)).sub(0.5).mul(8.0));
     const d = length(f.sub(mc));
-    const manhole = smoothstep(0.65, 0.6, d).mul(smoothstep(0.1, 0.5, h)).mul(smoothstep(90.0, 30.0, dist));
-    const ring = smoothstep(0.72, 0.68, d).sub(smoothstep(0.58, 0.54, d));
-    col = mix(col, color(0x5a5650), manhole.mul(0.9)).mul(float(1).sub(ring.mul(0.5)));
-    bumpH = bumpH.sub(manhole.mul(0.8));
+    // dark cast-iron discs, flush with the road, sparse, only on the carriageway (not on kerbs or run-off)
+    const onRoad = smoothstep(0.12, 0.2, across).mul(smoothstep(0.88, 0.8, across));
+    const manhole = smoothstep(0.6, 0.55, d).mul(smoothstep(0.55, 0.8, h)).mul(onRoad).mul(smoothstep(90.0, 30.0, dist));
+    col = mix(col, col.mul(0.55), manhole.mul(0.8));
   }
   m.colorNode = col;
   m.roughnessNode = street ? mix(roughness, float(0.5), 0.0) : roughness;
