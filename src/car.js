@@ -124,7 +124,7 @@ export const DEFAULT_SHAPE = {
   // wing endplate outlines in (z, y)
   // (2026: a lower front endplate, its top falling away towards the front; a rounded rear one)
   frontEndplate: [[2.99, 0.04], [2.36, 0.04], [2.33, 0.12], [2.33, 0.3], [2.36, 0.38], [2.43, 0.405], [2.52, 0.39], [2.7, 0.26], [2.88, 0.15], [2.99, 0.11]],
-  rearEndplate: [[-2.2, 0.85], [-2.21, 1.02], [-2.27, 1.09], [-2.45, 1.12], [-2.66, 1.105], [-2.73, 1.05], [-2.74, 0.8], [-2.62, 0.61], [-2.42, 0.64]],
+  rearEndplate: [[-2.19, 0.8], [-2.19, 1.0], [-2.24, 1.085], [-2.36, 1.125], [-2.6, 1.13], [-2.72, 1.095], [-2.77, 1.0], [-2.76, 0.86], [-2.66, 0.74], [-2.54, 0.66], [-2.4, 0.62], [-2.27, 0.66]],
   // front wing: how much the outboard flaps rise towards the endplates (1 = default)
   frontWingSweep: 1,
   // rear wing element heights and chords

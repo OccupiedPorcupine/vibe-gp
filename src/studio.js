@@ -43,10 +43,11 @@ const VIEWS = {
   rearCorner: { pos: [2.6, 0.75, -3.4], at: [0.6, 0.4, -1.7], fov: 30, label: 'rear corner' },
   podSide: { pos: [3.4, 0.5, 0.2], at: [0.4, 0.42, -0.05], fov: 34, label: 'sidepod and floor edge' },
   cockpit: { pos: [1.4, 1.6, 1.2], at: [0, 0.78, -0.2], fov: 34, label: 'halo and engine cover' },
+  cannon: { pos: [-1.1, 0.95, -3.6], at: [0, 0.45, -2.35], fov: 26, label: 'cooling outlet and gearbox' },
 };
 const GRID = ['three', 'side', 'threeRear', 'front', 'top', 'rear'];
 // close-ups for checking the details (view=detail)
-const DETAIL = ['nose', 'pod', 'tail', 'corner', 'cornerTop', 'rearCorner', 'cornerFront', 'podSide', 'cockpit'];
+const DETAIL = ['nose', 'pod', 'tail', 'corner', 'cornerTop', 'rearCorner', 'cannon', 'podSide', 'cockpit'];
 
 const q = new URLSearchParams(location.search);
 const gt = q.get('team') === 'safetycar';

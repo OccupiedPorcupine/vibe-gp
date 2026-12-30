@@ -191,10 +191,17 @@ export function engineCover(S, D) {
   const body = stations(rows[0][0], rows.at(-1)[0], D.step).map((z) => ring(f(z)));
   const A = S.airbox;
   const open = fitInside(roundedSection(A.w, A.h, D.ring, A.power, A.y).map(([x, y]) => [x, y, body[0][0][2]]), body[0], [0, A.y], 0.012);
-  const { shell, duct } = mouthShell(body, open, 0.14, 0.8, { tailOpen: true });
-  // cooling outlet: the open tail, with a short dark duct inside it
+  // the cannon: the cover's tail closing into a round cooling outlet that stands out
+  // behind it, with a rolled lip and a dark duct inside
   const last = body.at(-1);
-  const outlet = smoothLoft([last, scaleRing(last, 0.78, 0.78, 0, 0, 0.05)], { inward: true, capStart: false });
+  const zt = last[0][2];
+  const [, lw, lh, ly] = f(zt);
+  const cw = Math.min(lw * 0.95, 0.11), chh = Math.min(lh * 0.8, 0.085);
+  const cy = Math.max(ly, EXHAUST.y + EXHAUST.r + chh / 2 + 0.006); // above the exhaust
+  const barrel = (z, k) => ellipse(cw * k, chh * k, D.ring).map(([x, y]) => [x, cy + y, z]);
+  const tail = [barrel(zt - 0.035, 1.02), barrel(zt - 0.075, 1), barrel(zt - 0.085, 0.93)];
+  const { shell, duct } = mouthShell(body, open, 0.14, 0.8, { tail, tailOpen: true });
+  const outlet = smoothLoft([barrel(zt - 0.085, 0.93), barrel(zt - 0.06, 0.86), barrel(zt + 0.08, 0.6)], { inward: true, capStart: false });
   const skin = monocoqueShell(S, CUTS.firewall, CUTS.gearbox, D, { capStart: false, capEnd: false });
   const fin = S.fin ? bevelPlate(S.fin, 0.01, 'x', 0, D.plate) : null;
   return { shell, dark: mergeGeometries([duct, outlet]), skin, fin };
@@ -232,10 +239,17 @@ export function halo(D) {
     [-0.3, 0.6, -0.42], [-0.315, 0.76, -0.27], [-0.3, y, -0.03], [-0.2, y + 0.022, 0.21],
     [0, y + 0.032, 0.32], [0.2, y + 0.022, 0.21], [0.3, y, -0.03], [0.315, 0.76, -0.27], [0.3, 0.6, -0.42],
   ];
-  const n = D.low ? 8 : 14;
-  const hoop = sweep(loop, ellipse(0.058, 0.04, n), { samples: D.low ? 18 : 40 });
+  const n = D.low ? 8 : 16;
+  // the hoop: round at its rear feet, its top faired into a wide, flat teardrop (the aero
+  // fairing teams clip over the titanium) that is widest over the driver's head
+  const fairing = (t) => {
+    const k = Math.sin(Math.PI * Math.min(1, Math.max(0, (t - 0.12) / 0.76)));
+    const w = 0.056 + 0.05 * k, h = 0.042 - 0.012 * k;
+    return ellipse(w, h, n).map(([u, v]) => [u, v + (v < 0 ? 0.25 * v * k : 0)]);
+  };
+  const hoop = sweep(loop, fairing, { samples: D.low ? 18 : 44 });
   // the pillar: narrow seen from the cockpit, deeper along the car, flaring at its foot
-  const pillar = sweep([[0, y + 0.028, 0.3], [0, 0.8, 0.45], [0, 0.66, 0.6]], (t) => ellipse(0.026 + 0.03 * t * t, 0.04, n), { samples: D.low ? 6 : 12 });
+  const pillar = sweep([[0, y + 0.028, 0.3], [0, 0.8, 0.45], [0, 0.66, 0.6]], (t) => ellipse(0.03 + 0.035 * t * t, 0.05, n), { samples: D.low ? 6 : 12 });
   return mergeGeometries([hoop, pillar]);
 }
 
@@ -269,7 +283,20 @@ export function floorCentre(D) {
 export function floorEdge(side, D) {
   const outline = FLOOR.edge.map(([x, z]) => [x * side, z]);
   const parts = [bevelPlate(side > 0 ? outline : outline.reverse(), FLOOR.t, 'y', FLOOR.y, D.plate)];
-  parts.push(bevelPlate([[0.92, 0.07], [-0.62, 0.07], [-0.64, 0.118], [-0.2, 0.112], [0.6, 0.102], [0.92, 0.096]], 0.01, 'x', side * 0.846, D.plate));
+  // the edge wing: a thin scroll along the floor's edge, curling up and outwards, tallest
+  // ahead of the rear wheels
+  const n = D.low ? 6 : 12;
+  const scroll = (t) => {
+    const hgt = 0.03 + 0.03 * Math.sin(Math.PI * Math.min(1, t * 1.15));
+    const pts = [];
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * Math.PI * 0.5;
+      pts.push([0.028 * (1 - Math.cos(a)), hgt * Math.sin(a)]);
+    }
+    const inner = pts.map(([u, v]) => [u - 0.005 * Math.sin((v / hgt) * Math.PI * 0.5), v + 0.005 * (1 - v / hgt)]).reverse();
+    return [...pts, ...inner].map(([u, v]) => [side * u, v]);
+  };
+  parts.push(sweep([[side * 0.832, 0.088, 0.9], [side * 0.838, 0.09, 0.2], [side * 0.835, 0.092, -0.4], [side * 0.8, 0.094, -0.82]], scroll, { samples: D.low ? 8 : 20 }));
   // the 2026 wheel wake control board ahead of the sidepod: a tall, curved vane turning the
   // front wheels' wake in towards the car (its leading edge outboard of its trailing edge)
   const board = bevelPlate([[1.08, 0.088], [0.64, 0.088], [0.61, 0.2], [0.64, 0.31], [0.72, 0.35], [0.88, 0.31], [1.0, 0.22], [1.08, 0.15]], 0.008, 'x', side * 0.66, D.plate);
@@ -288,7 +315,12 @@ export function diffuser(D) {
   const wall = (k) => [[FLOOR.throat + 0.02, FLOOR.y - 0.01], ...zs.slice().reverse().map((z) => [z, roofY(z) * k + (FLOOR.y - 0.01) * (1 - k)]).reverse(), [FLOOR.tail, FLOOR.y - 0.01]];
   const parts = [roof];
   for (const s of [1, -1]) {
-    parts.push(bevelPlate(wall(1.02), 0.012, 'x', s * 0.505, D.plate));
+    const outer = bevelPlate(wall(1.02), 0.012, 'x', s * 0.505, D.plate);
+    const op = outer.attributes.position;
+    const len = FLOOR.throat - FLOOR.tail;
+    for (let i = 0; i < op.count; i++) op.setX(i, op.getX(i) + s * 0.045 * Math.max(0, (FLOOR.throat - op.getZ(i)) / len) ** 2);
+    outer.computeBoundingBox();
+    parts.push(outer);
     parts.push(bevelPlate(wall(0.8), 0.008, 'x', s * 0.25, 1));
     const strip = [[0.5, FLOOR.throat], [0.55, FLOOR.throat], [0.53, -2.3], [0.5, -2.3]].map(([x, z]) => [x * s, z]);
     parts.push(bevelPlate(s > 0 ? strip : strip.reverse(), FLOOR.t, 'y', FLOOR.y, 1));
@@ -368,15 +400,35 @@ export function nosePylons(S, D) {
   return mergeGeometries(parts);
 }
 
-/** Rear wing main plane and flap across its span, the tips drooping into the endplates. */
+/**
+ * Rear wing: the main plane and the two-element flap (the 2026 three-element wing, no beam
+ * wing below), across its span, the tips curving down into the endplates. Each flap starts
+ * just above and ahead of the trailing edge before it, so the slot gaps stay open; in
+ * straight-line mode the flap pair swings up about its leading edge (flapAt: its first
+ * element, for the pivot), opening the gap under it.
+ */
 export function rearElements(S, D) {
   const R = S.rearWing;
   const span = REAR_WING.span;
   const xs = spanStations(-span, span, D.low ? 8 : 18);
-  const droop = (x) => Math.max(0, (Math.abs(x) - 0.36) / 0.14) ** 2 * 0.07;
-  const main = (x) => ({ z: -2.4, y: R.mainY - droop(x), chord: R.mainChord, t: 0.11, camber: 0.06, angle: 0.15 });
-  const flap = (x) => ({ z: -2.6, y: R.flapY - droop(x) * 0.6, chord: R.flapChord, t: 0.09, camber: 0.05, angle: 0.6 });
-  return { main: wingElement(xs, main, D), flap: wingElement(xs, flap, D), flapAt: flap };
+  const droop = (x) => Math.max(0, (Math.abs(x) - 0.33) / 0.17) ** 2;
+  const spec = [
+    { chord: R.mainChord, a: 0.12, th: 0.11, camber: 0.07, drop: 0.075 },
+    { chord: R.flapChord * 0.85, a: 0.46, th: 0.1, camber: 0.07, drop: 0.05 },
+    { chord: R.flapChord * 0.6, a: 0.78, th: 0.1, camber: 0.06, drop: 0.03 },
+  ];
+  const at = (x) => {
+    const els = [];
+    let le = { z: -2.22, y: R.mainY - 0.02 };
+    for (const e of spec) {
+      const ca = Math.cos(e.a), sa = Math.sin(e.a), y = le.y - e.drop * droop(x);
+      els.push({ z: le.z - (e.chord / 2) * ca, y: y + (e.chord / 2) * sa, chord: e.chord, t: e.th, camber: e.camber, angle: e.a });
+      le = { z: le.z - e.chord * ca + 0.02, y: le.y + e.chord * sa + 0.013 };
+    }
+    return els;
+  };
+  const el = (k) => (x) => at(x)[k];
+  return { main: wingElement(xs, el(0), D), flap: mergeGeometries([wingElement(xs, el(1), D), wingElement(xs, el(2), D)]), flapAt: el(1) };
 }
 
 /** The swan-neck pylons from the crash structure, hooking over the rear wing's main plane. */
@@ -386,8 +438,14 @@ export function rearMount(D) {
 }
 
 /** A wing endplate (outline in z, y) at x, with a rounded rim. */
+/** A closed outline (2D points) resampled as a smooth curve through its points: n points. */
+export function smoothOutline(pts, n) {
+  const curve = new THREE.CatmullRomCurve3(pts.map(([a, b]) => new THREE.Vector3(a, b, 0)), true, 'centripetal');
+  return curve.getSpacedPoints(n).slice(0, n).map((p) => [p.x, p.y]);
+}
+
 export function endplate(outline, x, t, D, curl = 0) {
-  const g = bevelPlate(outline, t, 'x', x, D.plate);
+  const g = bevelPlate(smoothOutline(outline, D.low ? 24 : 56), t, 'x', x, D.plate);
   if (!curl) return g;
   // the top edge turned outwards (curl: how far, m, at the top)
   const ys = outline.map((p) => p[1]);
@@ -416,11 +474,15 @@ export function powerUnit(D) {
   ]);
 }
 
+/** The exhaust's tailpipe: centre height and radius (m). */
+const EXHAUST = { y: 0.37, r: 0.04 };
+
 /** The gearbox casing and rear crash structure (the monocoque table's tail) and the exhaust's tailpipe. */
 export function gearbox(S, D) {
   const casing = monocoqueShell(S, CUTS.gearbox, S.monocoque.at(-1)[0], D, { capStart: false });
-  const pipe = tubeGeometry([[0, 0.43, -2.3], [0, 0.43, -2.53]], 0.042, D.low ? 8 : 14);
-  const bore = discFacingZ(0.034, -2.525, D.low ? 8 : 14, [0, 0.43]);
+  const E = EXHAUST;
+  const pipe = tubeGeometry([[0, E.y, -2.3], [0, E.y, -2.53]], E.r, D.low ? 8 : 14);
+  const bore = discFacingZ(E.r - 0.008, -2.525, D.low ? 8 : 14, [0, E.y]);
   return { casing, pipe, bore };
 }
 
