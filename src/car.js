@@ -16,6 +16,7 @@ import {
 } from './materials.js';
 import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry, mix, float } from 'three/tsl';
 import { DAMAGE } from './damage.js';
+import { VOL, airGlow } from './beams.js';
 import { SteeringWheel } from './wheel.js';
 
 /** Layer holding the mirror glass: the main camera must enable it, mirror cameras don't. */
@@ -154,12 +155,18 @@ const SHARED = new Set();
 let common = null;
 function commonMaterials() {
   if (common) return common;
+  const lightGlow = VOL ? airGlow(0.5, 0.55) : null;
+  if (lightGlow) {
+    lightGlow.tint.value.set(0xff2a2a);
+    lightGlow.level.value = 1;
+  }
   const light = new THREE.MeshStandardNodeMaterial();
   light.colorNode = color(0x300000);
   light.emissiveNode = color(0xff2a2a).mul(mix(float(1.6), float(1.7), bloomBoost)); // (with bloom the glow carries it: peak 1.7, over its 1.45 threshold; much higher and ACES turns the red salmon)
   // AI mirrors: never rendered, so plain dark glass instead of a render target each
   const glass = new THREE.MeshStandardNodeMaterial({ color: 0x1a1d22, roughness: 0.15, metalness: 0.6 });
   common = {
+    lightGlow: lightGlow?.material ?? null,
     carbon: carbonMaterial(),
     black: simpleMaterial(0x0b0b0c, 0.5),
     visor: simpleMaterial(0x111111, 0.1, 0.6),
@@ -864,6 +871,12 @@ export class Car {
     this.add(b, this.wingElement(bx, () => ({ z: -2.56, y: 0.41, chord: 0.11, thick: 0.016, angle: 0.5 })), carbon);
     // FIA rain light on the crash structure
     this.add(b, boxGeometry(0.09, 0.045, 0.02), this.common.light, [0, 0.31, -2.51]);
+    // ... and its glow in the air (src/beams.js): a soft sprite, on every car, one shared material
+    if (this.common.lightGlow) {
+      const glow = new THREE.Sprite(this.common.lightGlow);
+      glow.position.set(0, 0.31, -2.56);
+      b.add(glow);
+    }
   }
 
   cockpit(black, carbon, helmetMat, tcamMat) {

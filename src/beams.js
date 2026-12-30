@@ -9,7 +9,7 @@
 //  - Scene geometry, so it also shows in the mirrors and the director feeds. ?vol=0 leaves it out.
 import * as THREE from 'three/webgpu';
 import {
-  uv, float, vec3, vec4, normalView, positionView, normalize, dot, abs, smoothstep, clamp, cameraNear, cameraFar,
+  uv, float, vec3, vec4, uniform, length, modelViewMatrix, normalView, positionView, normalize, dot, abs, smoothstep, clamp, cameraNear, cameraFar,
 } from 'three/tsl';
 import { viewportLinearDepth } from 'three/tsl';
 import { MOBILE } from './quality.js';
@@ -56,4 +56,24 @@ export function buildBeams(heads, group) {
   mesh.renderOrder = 9; // under the halos (10)
   group.add(mesh);
   return mesh;
+}
+
+/**
+ * A soft glow in the air around a small light (a start lamp, the rain light on a car): a camera-facing additive sprite
+ * whose size grows with the distance (so a far light still reads) and with the haze, its colour `tint` (a Color uniform)
+ * and strength `level` (a float uniform) set by whoever owns the light. The peak stays under the bloom's 1.45 threshold.
+ * Returns { material, tint, level }; make sprites with `new THREE.Sprite(material)` (many share one material).
+ */
+export function airGlow(size, peak = 0.5) {
+  const tint = uniform(new THREE.Color(1, 1, 1)), level = uniform(0);
+  const material = new THREE.SpriteNodeMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+  const r = length(uv().sub(0.5)).mul(2.0);
+  const falloff = smoothstep(1.0, 0.0, r).pow(3.0);
+  const dist = length(modelViewMatrix.mul(vec4(0, 0, 0, 1)).xyz);
+  const air = float(1).add(haze.density.div(0.00042).sub(1).mul(0.35));
+  material.scaleNode = float(size).mul(float(1).add(dist.mul(0.012).min(2.0))).mul(air);
+  material.colorNode = vec4(tint.mul(falloff).mul(level).mul(peak).mul(glowU), float(1));
+  material.fog = false;
+  material.userData.noFlood = true;
+  return { material, tint, level };
 }

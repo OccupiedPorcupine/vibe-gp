@@ -2,6 +2,7 @@
 // definition, using the centreline maths in trackPath.js. Everything follows the
 // track's height profile (TrackPath.py); the road is level across its width.
 import * as THREE from 'three/webgpu';
+import { VOL, airGlow } from './beams.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxGeometry, ribbonGeometry, drapedPlane, poseFrame, ribbonQuadHeight } from './geometry.js';
 import { mergeStatic, freezeStatic } from './staticScene.js';
@@ -877,6 +878,7 @@ export class Track {
     beam.castShadow = true;
     g.add(beam);
     this.startLamps = []; // one material per lamp: StartLights (race.js) switches them
+    this.startGlows = []; // the air glow around each lamp (src/beams.js): { tint, level }
     this.startCores = []; // and a small hot core in each: dark except under the bloom pass, which turns it into the lamp's glow (#354)
     for (let i = 0; i < 5; i++) {
       const lamp = new THREE.MeshStandardNodeMaterial({ color: 0x220000, emissive: 0x000000 });
@@ -889,6 +891,13 @@ export class Track {
       const hot = new THREE.Mesh(boxGeometry(0.26, 0.26, 0.04), core);
       hot.position.set(pod.position.x, pod.position.y, -0.62);
       g.add(hot);
+      if (VOL) {
+        const air = airGlow(2.4, 0.5);
+        this.startGlows.push(air);
+        const sp = new THREE.Sprite(air.material);
+        sp.position.set(pod.position.x, pod.position.y, -0.8);
+        g.add(sp);
+      }
     }
     return g;
   }

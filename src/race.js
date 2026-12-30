@@ -103,9 +103,10 @@ const RED = 0xff1a1a, GREEN = 0x00ff30;
 
 /** The start sequence on the gantry lamps (materials from Track); holds the car until green. */
 export class StartLights {
-  reset(lamps, cores = []) {
+  reset(lamps, cores = [], glows = []) {
     this.lamps = lamps;
     this.cores = cores;
+    this.glows = glows;
     this.time = 0;
     this.paint();
   }
@@ -140,6 +141,11 @@ export class StartLights {
       if (core) {
         core.emissive.setHex(lit ? (green ? GREEN : 0xff0000) : 0x000000);
         core.emissiveIntensity = bloomBoost.value ? 4 : 0;
+      }
+      const air = this.glows[i];
+      if (air) {
+        air.tint.value.setHex(green ? GREEN : 0xff0000); // the glow in the air around the lamp (src/beams.js)
+        air.level.value = lit ? 1 : 0;
       }
     });
   }

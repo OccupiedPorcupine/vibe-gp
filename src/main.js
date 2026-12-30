@@ -812,7 +812,7 @@ async function start() {
     rig.initialised = false;
     timer.reset();
     timer.trackId = def.id;
-    startLights.reset(track.startLamps, track.startCores);
+    startLights.reset(track.startLamps, track.startCores, track.startGlows);
     timer.best = loadBest(def.id);
     hud.setTrack(track.path, def);
     syncBox();
@@ -863,7 +863,7 @@ async function start() {
     const best = timer.best;
     timer.reset();
     timer.best = best;
-    startLights.reset(track.startLamps, track.startCores);
+    startLights.reset(track.startLamps, track.startCores, track.startGlows);
     pitStop.reset();
     car.clearDebris();
     // the braking boards back up (their pieces went with the cars' debris)
