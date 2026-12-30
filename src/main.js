@@ -276,7 +276,7 @@ async function start() {
   // floodlights and their beams follow it. The sun's clock is the leader's share of the race
   // distance over a real race's ~1h40 (RACE_HOURS), so the sunset falls at the same stage of the
   // race at any lap count; in practice and the menu it holds at the start.
-  let duskDef = null, duskEnvKey = '';
+  let duskDef = null, duskEnvKey = '', gradeAt = -1;
   const sunsetU = uniform(0);
   const mixc = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), Math.min(1, Math.max(0, t)));
   const duskEnv = () => {
@@ -315,6 +315,7 @@ async function start() {
     const grazing = Math.min(4, Math.max(1, 0.5 / Math.max(Math.sin(el * Math.PI / 180), 0.12)));
     sun.shadow.normalBias = 0.02 * grazing;
     sun.shadow.bias = -0.0005 * grazing;
+    if (Math.abs(n - gradeAt) > 0.004) { gradeAt = n; applyGrade(); } // the grade follows the dusk (a twilight race starts on the day look)
     const key = `${Math.round(n * 8)}:${Math.round(el / 4)}`;
     if (key !== duskEnvKey) {
       duskEnvKey = key;
@@ -503,7 +504,8 @@ async function start() {
   let gradeName = 'day';
   const applyGrade = (def) => {
     if (def) gradeName = new URLSearchParams(location.search).get('gradeset') ?? def.grade ?? (def.night ? 'night' : 'day'); // (?gradeset=desert: try a preset)
-    post?.setGrade(gradeName, settings.get('grade') / 100);
+    if (duskDef && gradeName === 'night') post?.blendGrade('day', 'night', nightU.value, settings.get('grade') / 100);
+    else post?.setGrade(gradeName, settings.get('grade') / 100);
   };
   applyGrade();
   hud.setMapMode(settings.get('map'));
