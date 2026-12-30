@@ -58,10 +58,10 @@ const RHO = 1.225; // air density, kg/m^3
  * What the car decelerates at with the pedal fully on (ABS on, hot tyres and brakes, flat road,
  * 50-320 km/h): a = a0 + a2 v^2 (m/s^2, v in m/s). The AI plans its braking zones with it (profile()
  * in src/ai.js). The constants are the fit printed by `node scripts/brake-check.mjs` ("physics, full
- * pedal: 1.19 g + 0.613e-3 g/(m/s)^2 * v^2"); brake-check fails if they drift more than 3% from what
+ * pedal: 1.19 g + 0.600e-3 g/(m/s)^2 * v^2"); brake-check fails if they drift more than 3% from what
  * the physics does, so re-fit them there after a change to the tyres, brakes or downforce.
  */
-export const BRAKE_FIT = { a0: 1.19 * 9.81, a2: 0.613e-3 * 9.81 };
+export const BRAKE_FIT = { a0: 1.19 * 9.81, a2: 0.6e-3 * 9.81 };
 
 export const PARAMS = {
   mass: 850, // kg: the mass the handling is tuned at: dryMass + FUEL.ref (the car's own: CarPhysics.mass)
@@ -72,7 +72,7 @@ export const PARAMS = {
   cgHeight: 0.29, // m
   rollStiffFront: 0.52, // share of lateral load transfer taken by the front axle
   ClA: 7.5, // downforce coefficient × area, m^2 (≈ 3.8× weight at 300 km/h: more than a real F1 car, for grip)
-  CdA: 1.27, // drag coefficient × area, m^2
+  CdA: 1.1, // drag coefficient × area, m^2 (1.27 until #145: the car topped out at 324 km/h on the straight where a real one does 349–356 at Monza)
   aeroBalance: 0.45, // share of downforce on the front axle
   rearGrip: 1.05, // rear tyres are wider (405 mm vs 305 mm front): more grip, a stable rear
   // the power unit and gearbox: ENGINE below
