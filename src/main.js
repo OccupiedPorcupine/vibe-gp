@@ -258,7 +258,7 @@ async function start() {
   const floods = new FloodlightPool();
   scene.add(floods.group);
   if (RAIN) scene.add(buildRain()); // (?rain=1: the falling drops, src/rain.js)
-  const spray = RAIN ? new Spray() : null; // (and the spray behind cars, src/spray.js)
+  const spray = RAIN && new URLSearchParams(location.search).get('spray') !== '0' ? new Spray() : null; // (and the spray behind cars, src/spray.js)
   if (spray) scene.add(spray.mesh);
 
   // the circuit's sun (src/sun.js): its direction for the sky, haze, environment and the key light,
