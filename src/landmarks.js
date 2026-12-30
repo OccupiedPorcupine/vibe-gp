@@ -70,6 +70,9 @@
 //       // metres, h above the ground at the outline's centre), plain prisms: windowed on High (style), bare unwindowed prisms on Low. Not
 //       // kept out of the corridor (they stand km away), no shadows, no lamps
 //       { name, kind: 'skyline', style: 'glass', towers: [[h, [[x, y], ...], 0xb9c4cc, 'w123'], ...] },
+//       // a geodesic dome (a ball of radius r, its centre `cy` m above the base, cut off at the base: a 3/4 sphere when cy = r / 2),
+//       // thin struts only (frequency 3) on High, see-through; on Low a plain half-ball solid. No skin, no lamps
+//       { name, kind: 'geodesic', at: [x, y], r: 38, cy: 24, base, color: 0xdfe3e6 },
 //       // a tower crane on a footprint's top (`on`), its jib toward map bearing `yaw` (degrees)
 //       { name, kind: 'crane', at, on: 'footprint name', h: 24, jib: 42, yaw: 90 },
 //     ],
@@ -138,7 +141,7 @@ export function planLandmarks(P, def, land = null) {
   const clear = (outline) => densify(outline, 1).every(([x, z]) => !corridor.probe(x, z));
   const out = { parts: [], yachts: [], pontoons: [], dropped: [], corridor };
   for (const it of items) {
-    if (it.kind === 'tower' || it.kind === 'dome') {
+    if (it.kind === 'tower' || it.kind === 'dome' || it.kind === 'geodesic') {
       for (const at of ats(it.at)) {
         const [x, z] = w(at);
         // (its cornice or parapet reaches 0.5 m beyond the walls)
@@ -785,6 +788,60 @@ function buildSpire(B, lamps, p, base, low) {
   new Plain(lamps).box(p.x, top - 2, p.z, 1, 0, 4.5, 4.5, 4.5, [1, 0, 0]); // (big enough for bloom to catch from kilometres off)
 }
 
+/** A thin prism from a to b (world xyz), `t` m square, its four long sides only. */
+function strut(pl, a, b, t, col) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = Math.hypot(dx, dy, dz) || 1, d = [dx / l, dy / l, dz / l];
+  const cross = (m, n) => [m[1] * n[2] - m[2] * n[1], m[2] * n[0] - m[0] * n[2], m[0] * n[1] - m[1] * n[0]];
+  const unit = (m) => { const q = Math.hypot(...m) || 1; return m.map((c) => c / q); };
+  const u = unit(cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), v = unit(cross(d, u)), h = t / 2;
+  const ring = [[1, 1], [-1, 1], [-1, -1], [1, -1]]; // corners round the axis, anticlockwise seen from a looking at b
+  const at = (o, [s1, s2]) => [o[0] + (u[0] * s1 + v[0] * s2) * h, o[1] + (u[1] * s1 + v[1] * s2) * h, o[2] + (u[2] * s1 + v[2] * s2) * h];
+  for (let k = 0; k < 4; k++) {
+    const c = ring[k], e = ring[(k + 1) % 4], n = unit([0, 1, 2].map((q) => u[q] * (c[0] + e[0]) + v[q] * (c[1] + e[1])));
+    pl.quad([at(a, c), at(b, c), at(b, e), at(a, e)], n, col);
+  }
+}
+
+/**
+ * The geodesic dome (the `geodesic` kind): an icosahedron with every face cut into 9 (frequency 3), projected on the sphere: its edges
+ * as thin struts above the base, see-through. Low: a plain half-ball lathe instead.
+ */
+function buildGeodesic(pl, p, base, low) {
+  const it = p.it, r = it.r, cy = it.cy ?? r * 0.63, col = hex(it.color ?? 0xdfe3e6), cyw = base + cy;
+  if (low) {
+    const prof = [];
+    for (let k = 0; k <= 6; k++) { const y = (k / 6) * (cy + r); const rr = Math.sqrt(Math.max(0, r * r - (y - cy) ** 2)); prof.push([Math.max(rr, 1.5), base + y]); }
+    pl.lathe(p.x, p.z, prof, 8, col, [0.5, 0.1]);
+    return;
+  }
+  const g = (1 + Math.sqrt(5)) / 2, V = [[-1, g, 0], [1, g, 0], [-1, -g, 0], [1, -g, 0], [0, -1, g], [0, 1, g], [0, -1, -g], [0, 1, -g], [g, 0, -1], [g, 0, 1], [-g, 0, -1], [-g, 0, 1]];
+  const F = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+  const nrm = (v) => { const l = Math.hypot(...v); return v.map((c) => c / l); };
+  const key = (v) => v.map((c) => Math.round(c * 1e4)).join(',');
+  const verts = new Map(), edges = new Map();
+  const N = 3;
+  for (const [ia, ib, ic] of F) {
+    const A = V[ia], B = V[ib], C = V[ic], idx = (i, j) => {
+      const q = nrm([0, 1, 2].map((c) => A[c] + ((B[c] - A[c]) * i) / N + ((C[c] - A[c]) * j) / N));
+      const k = key(q); if (!verts.has(k)) verts.set(k, q); return k;
+    };
+    for (let i = 0; i <= N; i++) for (let j = 0; i + j <= N; j++) {
+      const a = idx(i, j);
+      for (const [di, dj] of [[1, 0], [0, 1], [-1, 1]]) {
+        if (i + di < 0 || j + dj < 0 || i + di + j + dj > N) continue;
+        const b = idx(i + di, j + dj), ek = a < b ? a + '|' + b : b + '|' + a;
+        if (!edges.has(ek)) edges.set(ek, [a, b]);
+      }
+    }
+  }
+  const world = (q) => [p.x + q[0] * r, cyw + q[1] * r, p.z + q[2] * r];
+  for (const [a, b] of edges.values()) {
+    const A = world(verts.get(a)), B = world(verts.get(b));
+    if (A[1] < base + 0.3 || B[1] < base + 0.3) continue;
+    strut(pl, A, B, 0.5, col);
+  }
+}
+
 /** A dome on a drum, a lantern on top. */
 function buildDome(F, pl, p, base) {
   const it = p.it, col = hex(it.color ?? 0xe9dcc0), capCol = hex(it.capColor ?? 0x5f9b84);
@@ -974,6 +1031,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
       const base = baseAt(p.it, p.x, p.z);
       buildTower(tile(facade, p.x, p.z), pl, p, Math.min(base, field.sample(p.x, p.z).y) - 1, base, MOBILE);
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
+    else if (p.kind === 'geodesic') buildGeodesic(pl, p, baseAt(p.it, p.x, p.z), MOBILE);
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'loft') buildLoft(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z), Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)), MOBILE);
     else if (p.kind === 'jets') { if (!MOBILE) buildJets(plumes, p, field); }

@@ -1,7 +1,18 @@
 // Landmarks of the Circuit Gilles-Villeneuve (src/landmarks.js has the format). Outlines are the OpenStreetMap ways', in the track's map
 // metres; generic geometry (the skyline's towers are plain glass prisms).
 export default {
+  // the generated box this replaces (a 62 m extruded outline at the Biosphère's centre, osm w26288030)
+  hide: [
+    { at: [-682.5, 1559], r: 12 },
+  ],
   items: [
+    // the Biosphère: Buckminster Fuller's geodesic dome (its acrylic skin burned in 1976: the struts alone remain). The way's outline is about
+    // 75 m across; a ball of 38 m radius centred 24 m up is cut at the ground: 62 m tall as the way's height tag says (a 3/4 sphere)
+    {
+      name: 'Biosphère', kind: 'geodesic', at: [-682.5, 1559], r: 38, cy: 24, color: 0xdfe3e6,
+      src: 'osm w26288030 (outline about 75 x 76 m, height=62, roof:shape=dome, architect Buckminster Fuller); Wikipedia "Montreal Biosphere" (a 3/4 sphere; the acrylic skin burned in 1976)',
+      guess: 'the strut frequency (3) and thickness (0.5 m): the real dome is a two-layer frame of hexagons; the ball radius from the outline',
+    },
     // Montreal's downtown, 3.0 to 3.8 km west of the start: every OSM building (and building:part) of 110 m or more with a height tag (or 57+ levels),
     // as plain towers [h, outline, colour, osm id]; far, so no corridor, windows on High only, plain prisms on Low, no shadows
     {
