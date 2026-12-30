@@ -17,7 +17,7 @@
 // nothing for (radiators, power unit, uprights, rain light)
 // keep their code-built meshes. Stage 3 splits the rest.
 import * as THREE from 'three/webgpu';
-import { positionLocal, normalLocal, smoothstep, abs, sign, mix } from 'three/tsl';
+import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2 } from 'three/tsl';
 import { applyDecals } from './decals.js';
 import { withAroundFromNormal, withRaceNumber } from './teams/livery.js';
 import { liveryMaterial, tint, CARBON_FINISH, carbonColor } from './materials.js';
@@ -60,7 +60,15 @@ export function loadCarAsset() {
     const url = assetUrl();
     try {
       const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
-      const gltf = await new GLTFLoader().loadAsync(url);
+      const loader = new GLTFLoader();
+      // decode the textures through <img> rather than fetch() + createImageBitmap: the Pages
+      // build's Content Security Policy lets images (img-src) but not fetch (connect-src) read
+      // the blob: URLs the loader makes of the file's embedded images
+      loader.register((parser) => {
+        parser.textureLoader = new THREE.TextureLoader(parser.options.manager);
+        return { name: 'vgp_imageTextures' };
+      });
+      const gltf = await loader.loadAsync(url);
       asset = prepare(gltf.scene);
     } catch (e) {
       console.warn(`car model ${url} didn't load: the cars keep their code-built bodies`, e);
@@ -227,6 +235,18 @@ function skin(car, { scene, rainTip }) {
  * The car's materials for the file's meshes: its team's livery on the painted ones (by each
  * node's `livery` extra and the source material's name), the file's own on the rest.
  */
+/**
+ * Bare carbon on the file's meshes: their painted parts carry no uvs (nothing textures them),
+ * so the weave is projected in the car frame along the surface's main axis, ~5.5 mm a tow.
+ */
+function carbon() {
+  const p = positionLocal.mul(180);
+  const n = abs(normalLocal);
+  const side = step(max(n.y, n.z), n.x); // facing sideways: the weave in the z-y plane
+  const top = step(n.z, n.y).mul(side.oneMinus()); // facing up or down: z-x
+  return carbonColor(mix(mix(vec2(p.x, p.y), vec2(p.z, p.x), top), vec2(p.z, p.y), side));
+}
+
 function painter(car) {
   const team = car.team, W = team.wings, kit = car.liveryKit;
   const cache = new Map();
@@ -243,7 +263,9 @@ function painter(car) {
     car.textures.push(...textures);
     return liveryMaterial(node, finish);
   };
-  const solid = (hex, partsOf = []) => (hex == null ? decorated(carbonColor(), partsOf, CARBON_FINISH) : decorated(tint(hex), partsOf));
+  const solid = (hex, partsOf = []) => (hex == null ? decorated(carbon(), partsOf, CARBON_FINISH) : decorated(tint(hex), partsOf));
+  // the car's solid paint; its bare carbon (null) with the projected weave
+  const plain = (hex) => (hex == null ? once('carbon', () => liveryMaterial(carbon(), CARBON_FINISH)) : kit.paint(hex));
 
   // The painted shell is one material: which livery part paints a point goes by where it is
   // (soft masks in the car frame), not by which node it's in, so there's no stair-stepped seam
@@ -258,18 +280,18 @@ function painter(car) {
     const floor = smoothstep(0.125, 0.105, p.y).max(smoothstep(-1.58, -1.62, p.z).mul(smoothstep(0.31, 0.29, p.y)));
     let c = mix(nodes.mono, nodes.side, sidepod);
     c = mix(c, nodes.engine, engine);
-    c = mix(c, carbonColor(), floor);
+    c = mix(c, carbon(), floor);
     // the cockpit's inner walls (facing the centre line, inside the opening): bare carbon, as on
     // the real car; the monocoque's paint and decals would show through from the outside
     // and its tub floor below the rim
     const wall = smoothstep(0.05, -0.15, normalLocal.x.mul(sign(p.x))).max(smoothstep(0.64, 0.6, p.y));
     const inside = band(p.z, 0.0, 0.85, 0.03).mul(smoothstep(0.46, 0.5, p.y)).mul(smoothstep(0.34, 0.3, abs(p.x))).mul(wall);
-    c = mix(c, carbonColor(), inside);
+    c = mix(c, carbon(), inside);
     const decals = (team.sponsors ?? []).filter((s) => ['monocoque', 'sidepod', 'engine'].includes(s.part));
     if (decals.length) {
       const { node, textures } = applyDecals(c, decals);
       car.textures.push(...textures);
-      c = mix(node, carbonColor(), inside);
+      c = mix(node, carbon(), inside);
     }
     return liveryMaterial(c, team.finish);
   };
@@ -279,9 +301,9 @@ function painter(car) {
     switch (livery) {
       case 'monocoque': case 'sidepod': case 'engine': case 'floor':
         return once('bodywork', bodywork);
-      case 'halo': return once('halo', () => kit.paint(team.colors.halo));
+      case 'halo': return once('halo', () => plain(team.colors.halo));
       case 'mirror': return car.mirrorPaint;
-      case 'headrest': return once('headrest', () => kit.paint(0x17181a));
+      case 'headrest': return once('headrest', () => plain(0x17181a));
       case 'frontWing':
         return name.includes('front_wing_c')
           ? once('frontFlaps', () => solid(W.frontFlaps, ['frontFlaps']))
@@ -289,7 +311,7 @@ function painter(car) {
       case 'rearWing':
         return name.includes('rear_wing') ? once('rearWing', () => solid(W.rearMain, ['rearMain', 'rearFlap', 'rearEndplate'])) : src;
       default:
-        if (name.includes('wheel_cover')) return once('cover', () => kit.paint(team.colors.wheelCover ?? 0x111111));
+        if (name.includes('wheel_cover')) return once('cover', () => plain(team.colors.wheelCover ?? 0x111111));
         return src;
     }
   };
