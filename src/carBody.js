@@ -106,17 +106,49 @@ function fitInside(open, shell, c, lip) {
  * the front), the dark duct running back from the mouth to depth `depth` (facing inwards,
  * closed at its end) and the mouth's ring at the shell's front z.
  */
-function mouthShell(body, open, depth, shrink, { tail = null, tailOpen = false } = {}) {
+function mouthShell(body, open, depth, shrink, { tail = null, tailOpen = false, deform = null } = {}) {
   const z0 = body[0][0][2];
   const lipIn = open.map(([x, y]) => [x, y, z0 + 0.006]);
   const lipMid = body[0].map((p, i) => [lerp(p[0], open[i][0], 0.45), lerp(p[1], open[i][1], 0.45), z0 + 0.012]);
+  const bend = (rings) => (deform ? rings.map((r) => r.map(deform)) : rings);
   const rings = [lipIn, lipMid, ...body];
   if (tail) rings.push(...tail);
-  const shell = smoothLoft(rings, { capStart: false, capEnd: !tailOpen });
+  const shell = smoothLoft(bend(rings), { capStart: false, capEnd: !tailOpen });
   const back = scaleRing(open.map(([x, y]) => [x, y, z0 - depth]), shrink);
-  const duct = smoothLoft([lipIn, open.map(([x, y]) => [x, y, z0 - 0.03]), back], { inward: true, capStart: false });
+  const duct = smoothLoft(bend([lipIn, open.map(([x, y]) => [x, y, z0 - 0.03]), back]), { inward: true, capStart: false });
   return { shell, duct, mouth: open.map(([x, y]) => [x, y, z0]) };
 }
+
+/**
+ * A 2026 sidepod section (left side +1, right -1) from a sidepod table row [z, width,
+ * height, centre y, centre x, undercut]: the top falls away outboard (the downwash), the
+ * shoulder is the table's superellipse, and below it the flank scoops in, concave, down to
+ * the floor (undercut 0..1: how far in), so the pod sits on the floor. reach 0..1: how far
+ * down to the floor the section goes (none at the inlet, which overhangs the floor).
+ */
+function podRing([z, w, h, y, x, under], n, power, side, reach = 1) {
+  const inner = x - (side * w) / 2;
+  const U = Math.min(0.85, Math.max(0.6, under * 1.35));
+  const drop = lerp(h / 2, y - SIDEPOD_FLOOR, reach); // from the centre down (to the floor)
+  const pts = [];
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const c = Math.cos(a), s = Math.sin(a);
+    let px = Math.sign(c) * Math.pow(Math.abs(c), 2 / power) * (w / 2) + x;
+    let py;
+    if (s >= 0) {
+      py = y + Math.pow(s, 2 / power) * (h / 2);
+      py -= 0.16 * h * s * Math.max(0, (px - inner) * side / w); // the top falling outboard
+    } else {
+      const t = -s;
+      py = y - Math.pow(t, 2 / power) * drop;
+      px = inner + (px - inner) * (1 - U * Math.pow(t, 0.45));
+    }
+    pts.push([px, py, z]);
+  }
+  return pts;
+}
+const SIDEPOD_FLOOR = 0.1;
 
 /**
  * A sidepod shell (side +1 left, -1 right), its inlet duct and the radiator inside it.
@@ -126,18 +158,24 @@ function mouthShell(body, open, depth, shrink, { tail = null, tailOpen = false }
 export function sidepod(S, side, D) {
   const f = tableCurve(S.sidepod);
   const rows = S.sidepod;
-  const ring = (r) => podSection(r[1], r[2], D.ring, S.sidepodPower, r[4] * side, r[3], side, r[5]).map(([x, y]) => [x, y, r[0]]);
-  const body = stations(rows[0][0], rows.at(-1)[0], D.step).map((z) => ring(f(z)));
+  const zf = rows[0][0];
+  const ring = (r) => podRing([r[0], r[1], r[2], r[3], r[4] * side, r[5]], D.ring, S.sidepodPower, side, smooth((zf - r[0]) / 0.42));
+  const body = stations(zf, rows.at(-1)[0], D.step).map((z) => ring(f(z)));
   const I = S.sidepodInlet;
   const c = [I.x * side, I.y];
-  const open = fitInside(podSection(I.w, I.h, D.ring, I.power, c[0], c[1], side, 0).map(([x, y]) => [x, y, body[0][0][2]]), body[0], c, 0.014);
-  const { shell, duct } = mouthShell(body, open, 0.24, 0.86, { tail: domeRings(body.at(-1), -1, 0.05) });
-  // radiator core: filling the duct a little way behind the inlet, leaning back (inside the
-  // sidepod, which undercuts beneath it)
   const z0 = body[0][0][2];
+  const open = fitInside(podSection(I.w, I.h, D.ring, I.power, c[0], c[1], side, 0).map(([x, y]) => [x, y, z0]), body[0], c, 0.014);
+  // the inlet's upper lip overhangs its lower one
+  const lipLow = I.y - I.h / 2;
+  const rake = ([x, y, z]) => {
+    const front = smooth((z - (z0 - 0.3)) / 0.3);
+    return [x, y, z - front * 0.045 * (1 - smooth((y - lipLow) / I.h))];
+  };
+  const { shell, duct } = mouthShell(body, open, 0.24, 0.86, { tail: domeRings(body.at(-1), -1, 0.05), deform: rake });
+  // radiator core: filling the duct a little way behind the inlet, leaning back
   const [, w, h, y, x] = f(z0 - 0.2);
   const rad = roundedBox(I.w * 0.95, I.h * 0.92, 0.05, 0.008, 12);
-  rad.applyMatrix4(new THREE.Matrix4().makeRotationX(-0.3).setPosition(c[0], c[1], z0 - 0.15));
+  rad.applyMatrix4(new THREE.Matrix4().makeRotationX(-0.3).setPosition(c[0], c[1], z0 - 0.17));
   return { shell, duct, radiator: rad, mount: [side * (x - w / 2), y - h * 0.3, z0 - 0.3] };
 }
 
@@ -232,8 +270,13 @@ export function floorEdge(side, D) {
   const outline = FLOOR.edge.map(([x, z]) => [x * side, z]);
   const parts = [bevelPlate(side > 0 ? outline : outline.reverse(), FLOOR.t, 'y', FLOOR.y, D.plate)];
   parts.push(bevelPlate([[0.92, 0.07], [-0.62, 0.07], [-0.64, 0.118], [-0.2, 0.112], [0.6, 0.102], [0.92, 0.096]], 0.01, 'x', side * 0.846, D.plate));
-  // the 2026 floor's front board: a turning vane on the floor's leading edge, ahead of the sidepod
-  parts.push(bevelPlate([[1.12, 0.085], [0.76, 0.085], [0.73, 0.16], [0.78, 0.25], [0.88, 0.27], [1.02, 0.22], [1.12, 0.14]], 0.008, 'x', side * 0.69, D.plate));
+  // the 2026 wheel wake control board ahead of the sidepod: a tall, curved vane turning the
+  // front wheels' wake in towards the car (its leading edge outboard of its trailing edge)
+  const board = bevelPlate([[1.08, 0.088], [0.64, 0.088], [0.61, 0.2], [0.64, 0.31], [0.72, 0.35], [0.88, 0.31], [1.0, 0.22], [1.08, 0.15]], 0.008, 'x', side * 0.66, D.plate);
+  const bp = board.attributes.position;
+  for (let i = 0; i < bp.count; i++) bp.setX(i, bp.getX(i) + side * 0.065 * smooth((bp.getZ(i) - 0.61) / 0.47) ** 1.5);
+  board.computeBoundingBox();
+  parts.push(board);
   return { geo: mergeGeometries(parts), mount: [side * 0.72, FLOOR.y, 0.1] };
 }
 
