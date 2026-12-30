@@ -15,7 +15,7 @@ export const PRESETS = {
   // warm, hazy: lifted shadows, golden highlights, a little less colour
   desert: { temp: 0.35, tint: 0.04, lift: [0.02, 0.015, 0.008], gain: [1.05, 1, 0.9], gamma: 1.04, contrast: 0.98, sat: 0.96, vignette: 0.14, grain: 0.008 },
   // cool shadows, warm sodium highlights, deeper contrast
-  night: { temp: 0, tint: 0, lift: [0, 0.006, 0.03], gain: [1.08, 1.0, 0.9], gamma: 0.96, contrast: 1.1, sat: 1.06, vignette: 0.2, grain: 0.012 },
+  night: { temp: 0, tint: 0, lift: [0, 0.006, 0.03], gain: [1.08, 1.0, 0.9], gamma: 1.05, contrast: 1.04, sat: 1.06, vignette: 0.2, grain: 0.012 },
   // cooler and softer: lower contrast, a little less colour
   overcast: { temp: -0.14, tint: 0, lift: [0, 0.004, 0.012], gain: [0.98, 1, 1.03], gamma: 1.03, contrast: 0.94, sat: 0.92, vignette: 0.1, grain: 0.008 },
   // close to how the TV coverage looks: punchy, a touch of saturation
@@ -62,7 +62,7 @@ export class Grade {
       const d = length(screenUV.sub(0.5)).mul(1.4142);
       c = c.mul(float(1).sub(smoothstep(0.55, 1.05, d).mul(u.vignette)));
       // film grain: a fresh hash per pixel and frame, strongest in the mids
-      const n = fract(sin(dot(screenUV.mul(1000), vec2(12.9898, 78.233)).add(time.mul(37.0))).mul(43758.5453)).sub(0.5);
+      const n = fract(sin(dot(screenUV.mul(1000), vec2(12.9898, 78.233)).add(fract(time.mul(0.1)).mul(370.0))).mul(43758.5453)).sub(0.5);
       c = c.add(n.mul(u.grain).mul(float(1).sub(luma.mul(0.6))));
       return vec4(mix(src, clamp(c, 0, 1), u.amount), image.a);
     })();
