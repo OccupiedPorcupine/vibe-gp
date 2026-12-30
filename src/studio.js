@@ -1,9 +1,15 @@
 // Car studio (studio.html): one team's car on a turntable-style grid of fixed views, for
 // comparing the model against photos of the real car. Dev tool, not part of the game.
 //
-//   studio.html?team=<id>[&view=grid|side|front|rear|top|three|threeRear][&w=1600&h=1000][&webgl=1]
+//   studio.html?team=<id>[&view=grid|detail|side|front|rear|top|three|threeRear|nose|pod|tail|corner|cornerTop|cornerFront|rearCorner|podSide|cockpit|cannon|ducts|rearDucts][&w=1600&h=1000][&webgl=1]
 //   (webgl=1: the WebGL2 backend, as in the game; headless Chrome has no WebGPU adapter)
 //   (team=safetycar: the safety car, src/gtCar.js)
+//   &ai=1: the car as an AI car is built (merged meshes, LOD, shadow stand-in); &lod=0..2 its level
+//   &quality=mobile: the Low profile (src/quality.js)
+//   &aero=1: active aero in straight-line mode (flaps open); &explode=0.4: the parts spread apart;
+//   &damage=1: a damaged car with its broken parts beside it (see damageTest);
+//   &boxes=1: the collision boxes and damage points over it
+//   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
 //
 // Sets window.__studio = { ready, renderer, adapter } once the frame is drawn
 // (scripts/car-shot.mjs waits for it to take screenshots).
@@ -13,6 +19,8 @@ import { TEAMS, teamById } from './teams.js';
 import { skyNode } from './materials.js';
 import { setDecalResolution } from './decals.js';
 import { GTCar } from './gtCar.js';
+import { BOXES } from './carShape.js';
+import { PARTS } from './damage.js';
 
 setDecalResolution(4200); // close-ups for comparing against photos: the logos at full sharpness
 
@@ -25,8 +33,23 @@ const VIEWS = {
   front: { pos: [0, 0.7, 9], at: [0, 0.5, 0], fov: 22, ortho: true, label: 'front' },
   top: { pos: [0, 9, 0.001], at: [0, 0, 0.05], fov: 34, ortho: true, label: 'top' },
   rear: { pos: [0, 0.8, -9], at: [0, 0.5, 0], fov: 22, ortho: true, label: 'rear' },
+  // close-ups (not in the grid)
+  nose: { pos: [1.9, 0.75, 4.3], at: [0.15, 0.2, 2.3], fov: 30, label: 'front wing and nose' },
+  pod: { pos: [2.2, 1.0, 2.2], at: [0.3, 0.45, 0.3], fov: 34, label: 'sidepod inlet and cockpit' },
+  tail: { pos: [-1.9, 1.2, -4.6], at: [0, 0.55, -2.2], fov: 32, label: 'rear wing and diffuser' },
+  corner: { pos: [2.4, 0.6, 2.9], at: [0.75, 0.35, 1.75], fov: 30, label: 'front corner' },
+  cornerTop: { pos: [1.5, 2.6, 2.6], at: [0.55, 0.3, 1.65], fov: 30, label: 'front corner from above' },
+  cornerFront: { pos: [0.9, 0.42, 4.6], at: [0.55, 0.32, 1.7], fov: 22, label: 'front corner from ahead' },
+  rearCorner: { pos: [2.6, 0.75, -3.4], at: [0.6, 0.4, -1.7], fov: 30, label: 'rear corner' },
+  podSide: { pos: [3.4, 0.5, 0.2], at: [0.4, 0.42, -0.05], fov: 34, label: 'sidepod and floor edge' },
+  cockpit: { pos: [1.4, 1.6, 1.2], at: [0, 0.78, -0.2], fov: 34, label: 'halo and engine cover' },
+  ducts: { pos: [0.25, 0.75, 3.4], at: [0.7, 0.3, 1.75], fov: 28, label: 'front brake duct' },
+  rearDucts: { pos: [0.15, 0.95, -3.4], at: [0.72, 0.4, -1.65], fov: 28, label: 'rear brake duct' },
+  cannon: { pos: [-1.1, 0.95, -3.6], at: [0, 0.45, -2.35], fov: 26, label: 'cooling outlet and gearbox' },
 };
 const GRID = ['three', 'side', 'threeRear', 'front', 'top', 'rear'];
+// close-ups for checking the details (view=detail)
+const DETAIL = ['nose', 'pod', 'tail', 'corner', 'cornerTop', 'rearCorner', 'cannon', 'podSide', 'cockpit'];
 
 const q = new URLSearchParams(location.search);
 const gt = q.get('team') === 'safetycar';
@@ -72,11 +95,16 @@ async function main() {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const car = gt ? new GTCar() : new Car(team);
+  const car = gt ? new GTCar() : new Car(team, { ai: q.has('ai') });
   scene.add(car.group);
   car.update(PARKED, 0, gt ? 'orange' : undefined);
+  if (q.has('lod') && car.setLodLevel) car.setLodLevel(+q.get('lod'), true);
+  if (q.has('aero') && car.setActiveAero) car.setActiveAero(+q.get('aero') || 1); // active aero opened
+  if (q.has('explode') && car.parts) explode(car, +q.get('explode') || 0.4);
+  if (q.has('damage') && car.setDamage) damageTest(car, scene);
+  if (q.has('boxes') && !gt) scene.add(collisionBoxes());
 
-  const names = view === 'grid' ? GRID : [view];
+  const names = view === 'grid' ? GRID : view === 'detail' ? DETAIL : [view];
   const cols = names.length > 1 ? 3 : 1, rows = Math.ceil(names.length / cols);
   const cw = Math.floor(W / cols), ch = Math.floor(H / rows);
   const draw = () => {
@@ -84,8 +112,8 @@ async function main() {
       const v = VIEWS[n];
       const row = Math.floor(i / cols);
       const x = (i % cols) * cw;
-      // viewport origin: top-left on WebGPU, bottom-left on WebGL
-      const y = be.isWebGPUBackend ? row * ch : H - (row + 1) * ch;
+      // viewport origin: top-left on both backends (three's WebGL backend flips it itself)
+      const y = row * ch;
       const top = row * ch;
       const aspect = cw / ch;
       let cam;
@@ -118,7 +146,95 @@ async function main() {
   document.querySelectorAll('.lbl').forEach((e) => e.remove());
   draw();
   document.getElementById('info').textContent = `${gt ? 'Safety car Mercedes-AMG GT 63 Pro' : `${team.name} ${team.car}`} — ${adapter}`;
-  window.__studio = { ready: true, adapter, team: gt ? 'safetycar' : team.id };
+  window.__studio = { ready: true, adapter, team: gt ? 'safetycar' : team.id, stats: carStats(car.group) };
+}
+
+/**
+ * The collision boxes (carShape.js BOXES) as wire boxes and the damage points (damage.js
+ * PARTS) as small crosses, in the car body frame (their x forward / y left is the car's z / x).
+ */
+function collisionBoxes() {
+  const pos = [];
+  const seg = (a, b) => pos.push(...a, ...b);
+  for (const d of BOXES) {
+    const c = [[d.y0, d.x0], [d.y1, d.x0], [d.y1, d.x1], [d.y0, d.x1]];
+    for (let i = 0; i < 4; i++) {
+      const [x0, z0] = c[i], [x1, z1] = c[(i + 1) % 4];
+      seg([x0, d.h0, z0], [x1, d.h0, z1]);
+      seg([x0, d.h1, z0], [x1, d.h1, z1]);
+      seg([x0, d.h0, z0], [x0, d.h1, z0]);
+    }
+  }
+  for (const p of PARTS) {
+    for (const [x, y] of p.pts) {
+      seg([y - 0.03, 0.05, x], [y + 0.03, 0.05, x]);
+      seg([y, 0.05, x - 0.03], [y, 0.05, x + 0.03]);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const lines = new THREE.LineSegments(g, new THREE.LineBasicNodeMaterial({ color: 0x33ff66, depthTest: false }));
+  lines.renderOrder = 10;
+  return lines;
+}
+
+/**
+ * A damaged car, to see the damage poses and the debris (dev check): the left front wing half
+ * broken off, the right endplate knocked off, the rear wing bent, the left sidepod crushed,
+ * the right floor edge torn off, the left mirror gone, the right rear suspension bent and the
+ * left rear wheel torn off. The broken parts lie beside the car.
+ */
+function damageTest(car, scene) {
+  const damage = {
+    wing: [0.8, 0.5], rearWing: 0.5, rearWingBroken: false, sidepod: [1, 0], floor: [0, 0.7], mirror: [1, 0],
+    suspension: [0, 0, 0, 0.5], wheelOff: [false, false, true, false], engine: 0, flat: () => 0,
+  };
+  const state = { vel: { x: 0, z: 0 }, yaw: 0, position: { x: 0, z: 0 } };
+  scene.add(car.debris);
+  car.setWing(damage, 'car', state);
+  car.setDamage(damage, state, 0);
+  // lay the pieces down beside the car, spread along it
+  car.pieces.forEach((p, i) => {
+    p.obj.position.set(i % 2 ? -1.6 : 1.6, 0.15, 1.8 - i * 1.1);
+    p.obj.rotation.set(0, 0, 0);
+  });
+}
+
+/** Spread the car's parts out from its middle by `k` m, to show them apart. */
+function explode(car, k) {
+  car.parts.powerUnit.visible = true; // (hidden under the engine cover on the car)
+  const at = new THREE.Vector3(), dir = new THREE.Vector3();
+  for (const p of Object.values(car.parts)) {
+    if (p.userData.parent) continue; // carried by its parent
+    at.copy(p.position);
+    dir.set(at.x, Math.max(0, at.y - 0.3) * 0.6, at.z * 0.35);
+    if (dir.lengthSq() < 1e-4) continue;
+    p.position.addScaledVector(dir.normalize(), k);
+  }
+}
+
+/** Meshes the main camera draws (layer 0 or the mirror layer, visible) and their triangles. */
+function carStats(root) {
+  let meshes = 0, triangles = 0, shadowMeshes = 0, shadowTriangles = 0;
+  const list = [];
+  const visit = (o, shown) => {
+    if (!o.visible) return;
+    if (o.isMesh) {
+      const g = o.geometry;
+      const tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
+      if (o.layers.isEnabled(0) || o.layers.isEnabled(MIRROR_LAYER)) {
+        meshes++;
+        triangles += tris;
+        let p = o;
+        while (p && !p.userData.part) p = p.parent;
+        list.push(`${p?.userData.part ?? 'car'}:${tris}`);
+      }
+      if (o.castShadow) { shadowMeshes++; shadowTriangles += tris; }
+    }
+    for (const c of o.children) visit(c, shown);
+  };
+  visit(root, true);
+  return { meshes, triangles, shadowMeshes, shadowTriangles, list: q.has('list') ? list.join(' ') : undefined };
 }
 
 main().catch((e) => {

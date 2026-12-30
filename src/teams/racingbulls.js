@@ -78,7 +78,6 @@ export default {
       [-2.45, 0.08, 0.14, 0.38],
     ],
     fin: null,
-    rearEndplate: [[-2.22, 0.84], [-2.24, 1.08], [-2.5, 1.12], [-2.72, 1.1], [-2.74, 0.78], [-2.58, 0.6], [-2.4, 0.66]],
   },
   sponsors: [
     // sidepods: the big Visa on the white
