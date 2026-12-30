@@ -8,6 +8,10 @@
 // - every node is a car.parts id (src/carParts.js) or one of the few that ride on one, and the
 //   painted ones say which livery part paints them
 // - the wheel nodes sit on the wheel centres of src/car.js WHEELS (within 1 mm)
+// - the 2026 shape (stage 2): the body without its wheels at most 1.9 m wide (the wheels sit
+//   on the game's track, src/car.js WHEELS), the front wing FRONT_WING_SPAN across its
+//   endplates, and no beam wing (no node of that name, nothing of the rear wing between the
+//   swan neck and the endplates below the main plane)
 // - triangles and file size within budget
 // - the source model isn't in the repo (only the built file may be)
 //
@@ -24,6 +28,10 @@ const { WHEELS } = await import('../src/car.js');
 const root = resolve(import.meta.dirname, '..');
 const file = resolve(root, process.argv[2] ?? 'public/models/car-2026.glb');
 const BUDGET = { bytes: 1.5e6, triangles: 72000 };
+// the 2026 shape: overall width (m, without the wheels), front wing span over the endplates
+// (src/damage.js PARTS: endplates at ±0.94), and the height under which the rear wing has
+// nothing between its swan neck and endplates (the beam wing's place, under the main plane)
+const LIMITS = { width: 1.9, frontWingSpan: 1.88, beamTop: 0.52 };
 const EXTRA_NODES = ['cockpit', 'headrest']; // not parts: they ride on the survival cell
 const ALLOWED_EXT = ['KHR_mesh_quantization', 'KHR_texture_transform', 'KHR_materials_clearcoat', 'EXT_texture_webp'];
 // the parts the file covers in stage 1 (stage 3 adds the rest)
@@ -76,6 +84,51 @@ for (const id of PAINTED) {
   check(`wheel${c} on its hub`, d < 0.001, `off by ${(d * 1000).toFixed(1)} mm`);
 });
 
+// the 2026 shape: vertex positions of a top-level node in the car frame (the file's geometry is
+// quantized: integers under a dequantizing node transform)
+const bin = (() => {
+  const jl = glb.readUInt32LE(12);
+  return glb.subarray(20 + jl + 8, 20 + jl + 8 + glb.readUInt32LE(20 + jl));
+})();
+const COMPONENTS = { 5120: [1, 'getInt8', 127], 5121: [1, 'getUint8', 255], 5122: [2, 'getInt16', 32767], 5123: [2, 'getUint16', 65535], 5126: [4, 'getFloat32', 1] };
+const mul = (a, b) => a.map((_, i) => [0, 1, 2, 3].reduce((s, k) => s + a[(i % 4) + k * 4] * b[k + Math.floor(i / 4) * 4], 0));
+function localMatrix(n) {
+  if (n.matrix) return n.matrix;
+  const [x, y, z, w] = n.rotation ?? [0, 0, 0, 1], [sx, sy, sz] = n.scale ?? [1, 1, 1], [tx, ty, tz] = n.translation ?? [0, 0, 0];
+  return [
+    (1 - 2 * (y * y + z * z)) * sx, 2 * (x * y + z * w) * sx, 2 * (x * z - y * w) * sx, 0,
+    2 * (x * y - z * w) * sy, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z + x * w) * sy, 0,
+    2 * (x * z + y * w) * sz, 2 * (y * z - x * w) * sz, (1 - 2 * (x * x + y * y)) * sz, 0,
+    tx, ty, tz, 1,
+  ];
+}
+function positions(node, parent = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], out = []) {
+  const m = mul(parent, localMatrix(node));
+  for (const p of node.mesh !== undefined ? json.meshes[node.mesh].primitives : []) {
+    const a = json.accessors[p.attributes.POSITION], bv = json.bufferViews[a.bufferView];
+    const [size, get, norm] = COMPONENTS[a.componentType];
+    const stride = bv.byteStride ?? size * 3, off = (bv.byteOffset ?? 0) + (a.byteOffset ?? 0);
+    const view = new DataView(bin.buffer, bin.byteOffset + off, stride * (a.count - 1) + size * 3);
+    for (let i = 0; i < a.count; i++) {
+      const v = [0, 1, 2].map((c) => view[get](i * stride + c * size, true) / (a.normalized ? norm : 1));
+      out.push([0, 1, 2].map((r) => m[r] * v[0] + m[r + 4] * v[1] + m[r + 8] * v[2] + m[r + 12]));
+    }
+  }
+  for (const c of node.children ?? []) positions(json.nodes[c], m, out);
+  return out;
+}
+const halfWidth = (pts) => Math.max(...pts.map((p) => Math.abs(p[0])));
+const body = top.filter((n) => !n.name.startsWith('wheel')).flatMap((n) => positions(n));
+const width = 2 * halfWidth(body);
+check('body at most 1.9 m wide', width <= LIMITS.width + 1e-3, `${width.toFixed(3)} m`);
+const fw = ['frontWingL', 'frontWingR'].map((id) => halfWidth(positions(top.find((n) => n.name === id) ?? {})));
+const fwSpan = fw[0] + fw[1];
+check('front wing span', Math.abs(fwSpan - LIMITS.frontWingSpan) <= 0.01 && Math.abs(fw[0] - fw[1]) < 0.002, `${fwSpan.toFixed(3)} m`);
+check('no beam wing node', !names.some((n) => /beam/i.test(n)));
+const rw = positions(top.find((n) => n.name === 'rearWing') ?? {});
+const beam = rw.filter(([x, y]) => Math.abs(x) > 0.1 && Math.abs(x) < 0.38 && y < LIMITS.beamTop);
+check('no beam wing geometry', rw.length > 0 && beam.length === 0, `${beam.length} rear wing vertices in the beam wing's place`);
+
 // triangles and size
 let tris = 0;
 for (const m of json.meshes) for (const p of m.primitives) tris += (p.indices !== undefined ? json.accessors[p.indices].count : json.accessors[p.attributes.POSITION].count) / 3;
@@ -89,6 +142,7 @@ try {
 } catch { /* not a git checkout */ }
 check('source model not committed', tracked === '', tracked);
 
+console.log(`body ${width.toFixed(3)} m wide without the wheels, front wing span ${fwSpan.toFixed(3)} m`);
 console.log(`${file.replace(root + '/', '')}: ${size} bytes, ${tris} triangles, ${json.meshes.length} meshes, `
   + `${json.meshes.reduce((s, m) => s + m.primitives.length, 0)} primitives, ${json.materials.length} materials, ${json.images?.length ?? 0} images`);
 console.log(`${passed} passed, ${failed} failed`);
