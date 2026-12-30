@@ -1,0 +1,424 @@
+// The 2026 car's bodywork and mechanical parts as geometry, one builder per component
+// (src/car.js assembles them into the part hierarchy). An original design to the 2026
+// technical regulations: 3.4 m wheelbase, a narrower car, a smaller front wing inside
+// Y = 900 mm with active-aero flaps, no beam wing, a flatter floor with a smaller
+// diffuser, narrower 18-inch tyres and the halo.
+//
+// Every builder returns geometry in the car body frame (+Z forward, +Y up, +X left,
+// metres, the origin on the ground under the car's centre), transforms baked in, so the
+// liveries and decals (which paint by local position) read the same on every part and the
+// AI cars can merge a part's meshes into one per material. The body shapes come from the
+// team's `shape` tables (DEFAULT_SHAPE in car.js, overridden per team), resampled as smooth
+// curves, so each team's silhouette carries over.
+import * as THREE from 'three/webgpu';
+import { roundedSection, tubeGeometry } from './geometry.js';
+import {
+  tableCurve, stations, smoothLoft, domeRings, scaleRing, bevelPlate, aerofoil, wingRing, sweep, ellipse,
+  roundedBox, podSection, latheShell, discFacing, arcStrip, tyreGeometry, mergeGeometries,
+} from './carGeometry.js';
+
+/** How finely the car is built: the High profile, or Low (src/quality.js MOBILE). */
+export function bodyDetail(low) {
+  return low
+    ? { low, ring: 20, step: 0.16, span: 6, foil: 12, tube: 6, tyre: 36, tyreRows: 0.5, plate: 1 }
+    : { low, ring: 40, step: 0.065, span: 14, foil: 22, tube: 10, tyre: 64, tyreRows: 0.8, plate: 3 };
+}
+
+/**
+ * Where the long monocoque table is cut into parts (z, m): the nose ahead of the front
+ * bulkhead, the survival cell back to the firewall, the engine bay (its lower skin goes
+ * with the engine cover), and the gearbox casing with the rear crash structure behind.
+ */
+export const CUTS = { nose: 2.0, firewall: -0.5, gearbox: -1.25 };
+
+/** Visual tyre widths: the 2026 tyres are narrower (the physics keeps CAR_DIMS). */
+export const TYRE_WIDTH = { front: 0.28, rear: 0.375 };
+const RIM_FRAC = 0.65; // the 18-inch rim's bead radius as a share of the tyre's
+
+/**
+ * The front wing. span: the half-span to the endplate's inner face; with the 12 mm
+ * endplate its outer face is at Y = 897 mm, inside the 2026 limit of 900 (C3.10). Each half
+ * hinges off the neutral centre section at `hinge`; the pivot is where it would bend in a hit.
+ */
+export const FRONT_WING = { span: 0.885, hinge: 0.3, pivotY: 0.1, pivotZ: 2.62, centreY: 0.13, plate: 0.012 };
+export const REAR_WING = { span: 0.5, pivot: [0, 0.95, -2.45], plate: 0.014 };
+
+const lerp = (a, b, t) => a + (b - a) * t;
+const smooth = (k) => {
+  const t = Math.min(1, Math.max(0, k));
+  return t * t * (3 - 2 * t);
+};
+
+// ---------------------------------------------------------------- body shells
+
+/** A monocoque-table section as a ring (z, width, height, centre y). */
+function monoRing(S, [z, w, h, y], n) {
+  return roundedSection(w, h, n, S.monocoquePower, y, S.monocoqueFlat).map(([x, yy]) => [x, yy, z]);
+}
+
+/** The monocoque table between z0 (front) and z1, as a smooth shell. tip: round off the front. */
+export function monocoqueShell(S, z0, z1, D, { tip = false, capStart = true, capEnd = true } = {}) {
+  const f = tableCurve(S.monocoque);
+  let rings = stations(z0, z1, D.step).map((z) => monoRing(S, f(z), D.ring));
+  if (tip) rings = [...domeRings(rings[0], 1, 0.035).reverse(), ...rings];
+  return smoothLoft(rings, { capStart, capEnd });
+}
+
+/** The monocoque section (z, width, height, centre y) at z. */
+export function monoAt(S, z) {
+  return tableCurve(S.monocoque)(z);
+}
+
+/**
+ * The ring of an opening (sidepod inlet, airbox) kept at least `lip` inside the shell's
+ * front ring, point by point along the rays from the opening's centre.
+ */
+function fitInside(open, shell, c, lip) {
+  return open.map((p, i) => {
+    const s = shell[i];
+    const dp = Math.hypot(p[0] - c[0], p[1] - c[1]), ds = Math.hypot(s[0] - c[0], s[1] - c[1]);
+    const k = dp > ds - lip ? Math.max(0.3 * ds, ds - lip) / dp : 1;
+    return [c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k, p[2]];
+  });
+}
+
+/**
+ * A shell with an open mouth at its front: a rounded lip rolls from the opening forward and
+ * out onto the shell's first ring. Returns { shell, duct, mouth }: the outer skin (open at
+ * the front), the dark duct running back from the mouth to depth `depth` (facing inwards,
+ * closed at its end) and the mouth's ring at the shell's front z.
+ */
+function mouthShell(body, open, depth, shrink, { tail = null, tailOpen = false } = {}) {
+  const z0 = body[0][0][2];
+  const lipIn = open.map(([x, y]) => [x, y, z0 + 0.006]);
+  const lipMid = body[0].map((p, i) => [lerp(p[0], open[i][0], 0.45), lerp(p[1], open[i][1], 0.45), z0 + 0.012]);
+  const rings = [lipIn, lipMid, ...body];
+  if (tail) rings.push(...tail);
+  const shell = smoothLoft(rings, { capStart: false, capEnd: !tailOpen });
+  const back = scaleRing(open.map(([x, y]) => [x, y, z0 - depth]), shrink);
+  const duct = smoothLoft([lipIn, open.map(([x, y]) => [x, y, z0 - 0.03]), back], { inward: true, capStart: false });
+  return { shell, duct, mouth: open.map(([x, y]) => [x, y, z0]) };
+}
+
+/**
+ * A sidepod shell (side +1 left, -1 right), its inlet duct and the radiator inside it.
+ * The inlet's lip rolls into the sidepod's front; through it the radiator core can be
+ * seen, set back and leaning rearwards as it is on the real car.
+ */
+export function sidepod(S, side, D) {
+  const f = tableCurve(S.sidepod);
+  const rows = S.sidepod;
+  const ring = (r) => podSection(r[1], r[2], D.ring, S.sidepodPower, r[4] * side, r[3], side, r[5]).map(([x, y]) => [x, y, r[0]]);
+  const body = stations(rows[0][0], rows.at(-1)[0], D.step).map((z) => ring(f(z)));
+  const I = S.sidepodInlet;
+  const c = [I.x * side, I.y];
+  const open = fitInside(podSection(I.w, I.h, D.ring, I.power, c[0], c[1], side, 0).map(([x, y]) => [x, y, body[0][0][2]]), body[0], c, 0.014);
+  const { shell, duct } = mouthShell(body, open, 0.24, 0.86, { tail: domeRings(body.at(-1), -1, 0.05) });
+  // radiator core: as wide and tall as the sidepod just behind the inlet, leaning back
+  const z0 = body[0][0][2];
+  const [, w, h, y, x] = f(z0 - 0.2);
+  const rad = roundedBox(w * 0.78, h * 0.86, 0.06, 0.008, 12);
+  rad.applyMatrix4(new THREE.Matrix4().makeRotationX(-0.42).setPosition(x * side - side * w * 0.04, y + 0.01, z0 - 0.2));
+  return { shell, duct, radiator: rad, mount: [side * (x - w / 2), y - h * 0.3, z0 - 0.3] };
+}
+
+/**
+ * The engine cover: airbox above the driver's head flowing into the spine, with the
+ * airbox mouth and a cooling outlet at its tail. Also the engine bay's lower skin (the
+ * monocoque table from the firewall back to the gearbox), which comes off with it.
+ */
+export function engineCover(S, D) {
+  const f = tableCurve(S.engineCover);
+  const rows = S.engineCover;
+  const ring = (r) => roundedSection(r[1], r[2], D.ring, S.engineCoverPower, r[3]).map(([x, y]) => [x, y, r[0]]);
+  const body = stations(rows[0][0], rows.at(-1)[0], D.step).map((z) => ring(f(z)));
+  const A = S.airbox;
+  const open = fitInside(roundedSection(A.w, A.h, D.ring, A.power, A.y).map(([x, y]) => [x, y, body[0][0][2]]), body[0], [0, A.y], 0.012);
+  const { shell, duct } = mouthShell(body, open, 0.14, 0.8, { tailOpen: true });
+  // cooling outlet: the open tail, with a short dark duct inside it
+  const last = body.at(-1);
+  const outlet = smoothLoft([last, scaleRing(last, 0.78, 0.78, 0, 0, 0.05)], { inward: true, capStart: false });
+  const skin = monocoqueShell(S, CUTS.firewall, CUTS.gearbox, D, { capStart: false, capEnd: false });
+  const fin = S.fin ? bevelPlate(S.fin, 0.01, 'x', 0, D.plate) : null;
+  return { shell, dark: mergeGeometries([duct, outlet]), skin, fin };
+}
+
+// ---------------------------------------------------------------- cockpit, halo
+
+/** Cockpit opening (an ellipse in x, z, cut through the chassis top) and its tub's floor. */
+export const COCKPIT = { a: 0.2, b: 0.42, z: 0.1, rim: 0.7, floor: 0.42 };
+
+/** The cockpit tub (walls and floor), its carbon rim and the padded headrest round the driver's helmet. */
+export function cockpit(D) {
+  const C = COCKPIT;
+  const n = D.low ? 24 : 40;
+  const opening = Array.from({ length: n }, (_, i) => {
+    const a = (i / n) * Math.PI * 2;
+    return [Math.cos(a) * C.a, C.z + Math.sin(a) * C.b];
+  });
+  const walls = smoothLoft([C.rim + 0.01, C.floor].map((y) => opening.map(([x, z]) => [x, y, z])), { inward: true, capStart: false, capEnd: true });
+  const rimPts = opening.map(([x, z]) => [x * 1.04, C.rim, (z - C.z) * 1.02 + C.z]);
+  const rim = tubeGeometry([...rimPts, rimPts[0]], 0.016, D.low ? 4 : 6);
+  // headrest: a padded U from beside the driver's shoulders round behind the helmet
+  const headrest = sweep(
+    [[0.165, 0.69, 0.06], [0.17, 0.72, -0.12], [0.1, 0.735, -0.235], [0, 0.74, -0.255], [-0.1, 0.735, -0.235], [-0.17, 0.72, -0.12], [-0.165, 0.69, 0.06]],
+    roundedSection(0.06, 0.075, D.low ? 8 : 12, 2.6),
+    { samples: D.low ? 10 : 20 },
+  );
+  return { walls, rim, headrest };
+}
+
+/** The halo: a faired titanium hoop round the cockpit and its slim centre pillar. */
+export function halo(D) {
+  const y = 0.88;
+  const loop = [
+    [-0.3, 0.6, -0.42], [-0.315, 0.76, -0.27], [-0.3, y, -0.03], [-0.2, y + 0.022, 0.21],
+    [0, y + 0.032, 0.32], [0.2, y + 0.022, 0.21], [0.3, y, -0.03], [0.315, 0.76, -0.27], [0.3, 0.6, -0.42],
+  ];
+  const n = D.low ? 8 : 14;
+  const hoop = sweep(loop, ellipse(0.058, 0.04, n), { samples: D.low ? 18 : 40 });
+  // the pillar: narrow seen from the cockpit, deeper along the car, flaring at its foot
+  const pillar = sweep([[0, y + 0.028, 0.3], [0, 0.8, 0.45], [0, 0.66, 0.6]], (t) => ellipse(0.026 + 0.03 * t * t, 0.04, n), { samples: D.low ? 6 : 12 });
+  return mergeGeometries([hoop, pillar]);
+}
+
+// ---------------------------------------------------------------- floor
+
+/** Floor half-outlines in plan (x, z), left side; mirrored for the right. */
+const FLOOR = {
+  y: 0.075, t: 0.02,
+  // the centre plate, from the leading edge (its bib under the nose) to the diffuser throat
+  centre: [[0.25, 1.28], [0.55, 1.1], [0.68, 0.9], [0.72, 0.5], [0.72, -0.6], [0.68, -0.95], [0.56, -1.2], [0.5, -1.32]],
+  // the edge (outboard of the centre plate) that tears off in a hit
+  edge: [[0.55, 1.1], [0.8, 0.95], [0.85, 0.5], [0.85, -0.6], [0.78, -0.95], [0.62, -1.2], [0.55, -1.32], [0.5, -1.32], [0.56, -1.2], [0.68, -0.95], [0.72, -0.6], [0.72, 0.5], [0.68, 0.9]],
+  throat: -1.32, tail: -2.42, // the diffuser, from the throat to its exit
+};
+
+/** The floor's centre plate, the plank under it and the fences under its leading edge. */
+export function floorCentre(D) {
+  const half = FLOOR.centre;
+  const outline = [...half, ...half.map(([x, z]) => [-x, z]).reverse()];
+  const parts = [bevelPlate(outline, FLOOR.t, 'y', FLOOR.y, D.plate)];
+  // the plank (skid block) along the middle underneath
+  parts.push(bevelPlate([[0.15, 1.2], [-0.15, 1.2], [-0.15, -1.0], [0.15, -1.0]], 0.01, 'y', 0.06, 1));
+  // fences: 2026 floors are flatter, with smaller tunnels: two fences a side
+  for (const s of [1, -1]) {
+    for (const x of [0.38, 0.52]) parts.push(bevelPlate([[1.2, 0.072], [0.5, 0.072], [0.55, 0.03], [1.08, 0.036]], 0.008, 'x', s * x, 1));
+  }
+  return mergeGeometries(parts);
+}
+
+/** A floor edge (side +1 left, -1 right): its outer plate, the edge wing curling up along it and the board on its leading edge. */
+export function floorEdge(side, D) {
+  const outline = FLOOR.edge.map(([x, z]) => [x * side, z]);
+  const parts = [bevelPlate(side > 0 ? outline : outline.reverse(), FLOOR.t, 'y', FLOOR.y, D.plate)];
+  parts.push(bevelPlate([[0.92, 0.07], [-0.62, 0.07], [-0.64, 0.118], [-0.2, 0.112], [0.6, 0.102], [0.92, 0.096]], 0.01, 'x', side * 0.846, D.plate));
+  // the 2026 floor's front board: a turning vane on the floor's leading edge, ahead of the sidepod
+  parts.push(bevelPlate([[1.1, 0.085], [0.74, 0.085], [0.72, 0.22], [0.8, 0.29], [0.98, 0.28], [1.1, 0.17]], 0.01, 'x', side * 0.69, D.plate));
+  return { geo: mergeGeometries(parts), mount: [side * 0.72, FLOOR.y, 0.1] };
+}
+
+/** The diffuser: its roof ramping up from the throat to the exit, side walls, strakes and the floor strip outboard of it. */
+export function diffuser(D) {
+  const roofY = (z) => FLOOR.y - 0.005 + 0.21 * Math.pow(Math.min(1, Math.max(0, (FLOOR.throat - z) / (FLOOR.throat - FLOOR.tail))), 1.5);
+  const zs = stations(FLOOR.throat, FLOOR.tail, D.low ? 0.2 : 0.08);
+  const roof = smoothLoft(zs.map((z) => roundedSection(1.0, 0.012, 16, 10, roofY(z)).map(([x, y]) => [x, y, z])));
+  const wall = (k) => [[FLOOR.throat + 0.02, FLOOR.y - 0.01], ...zs.slice().reverse().map((z) => [z, roofY(z) * k + (FLOOR.y - 0.01) * (1 - k)]).reverse(), [FLOOR.tail, FLOOR.y - 0.01]];
+  const parts = [roof];
+  for (const s of [1, -1]) {
+    parts.push(bevelPlate(wall(1.02), 0.012, 'x', s * 0.505, D.plate));
+    parts.push(bevelPlate(wall(0.8), 0.008, 'x', s * 0.25, 1));
+    const strip = [[0.5, FLOOR.throat], [0.55, FLOOR.throat], [0.53, -2.3], [0.5, -2.3]].map(([x, z]) => [x * s, z]);
+    parts.push(bevelPlate(s > 0 ? strip : strip.reverse(), FLOOR.t, 'y', FLOOR.y, 1));
+  }
+  parts.push(bevelPlate(wall(0.7), 0.008, 'x', 0, 1));
+  return mergeGeometries(parts);
+}
+
+// ---------------------------------------------------------------- wings
+
+/**
+ * The front wing's elements as functions of span position x: { z, y, chord, t, camber,
+ * angle }. 0 main plane, 1 first flap (fixed), 2 and 3 the active-aero flaps. Inboard they
+ * run low and flat under the nose (the neutral section); outboard they rise towards the
+ * endplates (sweep: the team's frontWingSweep).
+ */
+export function frontElements(sweepK = 1) {
+  const F = FRONT_WING;
+  const t = (x) => smooth((Math.abs(x) - 0.22) / 0.62) * sweepK;
+  const plan = (x) => 0.035 * (Math.abs(x) / F.span) ** 2; // the main plane's leading edge sweeps back to the tips
+  return [
+    (x) => ({ z: 2.8 - plan(x), y: 0.078 + t(x) * 0.018, chord: 0.3, t: 0.085, camber: 0.05, angle: 0.04 + t(x) * 0.07 }),
+    (x) => ({ z: 2.595 - t(x) * 0.012, y: 0.122 + t(x) * 0.045, chord: 0.17, t: 0.09, camber: 0.05, angle: 0.2 + t(x) * 0.15 }),
+    (x) => ({ z: 2.465 - t(x) * 0.016, y: 0.158 + t(x) * 0.074, chord: 0.14, t: 0.09, camber: 0.05, angle: 0.32 + t(x) * 0.2 }),
+    (x) => ({ z: 2.365 - t(x) * 0.024, y: 0.192 + t(x) * 0.104, chord: 0.11, t: 0.09, camber: 0.04, angle: 0.44 + t(x) * 0.25 }),
+  ];
+}
+
+/** One wing element across the span stations xs: elem(x) -> { z, y, chord, t, camber, angle }. */
+export function wingElement(xs, elem, D) {
+  const e0 = elem(xs[0]);
+  const foil = aerofoil(1, e0.t, e0.camber, D.foil);
+  return smoothLoft(xs.map((x) => {
+    const e = elem(x);
+    return wingRing(foil, x, e.z, e.y, e.angle, e.chord);
+  }));
+}
+
+/** Span stations from a to b, n intervals. */
+export const spanStations = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
+
+/**
+ * The pivot of an active-aero flap pack: on the leading edge of its first element at span
+ * position x (the flaps open about it, trailing edges dropping, in straight-line mode).
+ */
+export function flapPivot(elem, x) {
+  const e = elem(x);
+  return [x, e.y - (e.chord / 2) * Math.sin(e.angle), e.z + (e.chord / 2) * Math.cos(e.angle)];
+}
+
+/** Small fairings joining the nose's underside to the front wing's main plane. */
+export function nosePylons(S, D) {
+  const f = tableCurve(S.monocoque);
+  const parts = [];
+  for (const x of [-0.05, 0.05]) {
+    const top = (z) => { const [, , h, y] = f(z); return y - h / 2 + 0.01; };
+    parts.push(bevelPlate([[2.88, 0.085], [2.66, 0.1], [2.66, top(2.66)], [2.88, top(2.88)]], 0.01, 'x', x, D.plate));
+  }
+  return mergeGeometries(parts);
+}
+
+/** Rear wing main plane and flap across its span, the tips drooping into the endplates. */
+export function rearElements(S, D) {
+  const R = S.rearWing;
+  const span = REAR_WING.span;
+  const xs = spanStations(-span, span, D.low ? 8 : 18);
+  const droop = (x) => Math.max(0, (Math.abs(x) - 0.36) / 0.14) ** 2 * 0.07;
+  const main = (x) => ({ z: -2.4, y: R.mainY - droop(x), chord: R.mainChord, t: 0.11, camber: 0.06, angle: 0.15 });
+  const flap = (x) => ({ z: -2.6, y: R.flapY - droop(x) * 0.6, chord: R.flapChord, t: 0.09, camber: 0.05, angle: 0.6 });
+  return { main: wingElement(xs, main, D), flap: wingElement(xs, flap, D), flapAt: flap };
+}
+
+/** The swan-neck pylons from the crash structure, hooking over the rear wing's main plane. */
+export function rearMount(D) {
+  const neck = [[-2.32, 0.34], [-2.44, 0.34], [-2.52, 0.62], [-2.5, 0.99], [-2.36, 0.99], [-2.4, 0.95], [-2.44, 0.62]];
+  return mergeGeometries([-0.06, 0.06].map((x) => bevelPlate(neck, 0.016, 'x', x, D.plate)));
+}
+
+/** A wing endplate (outline in z, y) at x, with a rounded rim. */
+export const endplate = (outline, x, t, D) => bevelPlate(outline, t, 'x', x, D.plate);
+
+// ---------------------------------------------------------------- mechanical
+
+/** The power unit (V6, turbo, energy store), hidden under the engine cover and the engine bay's skin. */
+export function powerUnit(D) {
+  const n = D.low ? 8 : 12;
+  const box = (w, h, d, x, y, z, rz = 0) => roundedBox(w, h, d, 0.02, n).applyMatrix4(new THREE.Matrix4().makeRotationZ(rz).setPosition(x, y, z));
+  return mergeGeometries([
+    box(0.3, 0.14, 0.56, 0, 0.27, -0.86), // crankcase
+    box(0.13, 0.2, 0.52, 0.1, 0.42, -0.86, -0.5), // cylinder banks
+    box(0.13, 0.2, 0.52, -0.1, 0.42, -0.86, 0.5),
+    box(0.16, 0.16, 0.18, 0, 0.42, -1.2), // turbo and compressor
+    box(0.2, 0.1, 0.34, 0, 0.6, -0.8), // plenum
+  ]);
+}
+
+/** The gearbox casing and rear crash structure (the monocoque table's tail) and the exhaust's tailpipe. */
+export function gearbox(S, D) {
+  const casing = monocoqueShell(S, CUTS.gearbox, S.monocoque.at(-1)[0], D, { capStart: false });
+  const pipe = tubeGeometry([[0, 0.43, -2.3], [0, 0.43, -2.53]], 0.042, D.low ? 8 : 14);
+  const bore = discFacingZ(0.034, -2.525, D.low ? 8 : 14, [0, 0.43]);
+  return { casing, pipe, bore };
+}
+
+/** A flat disc facing -z at z, centred on (x, y). */
+function discFacingZ(r, z, seg, [cx, cy]) {
+  const g = discFacing(r, 0, -1, seg);
+  return g.applyMatrix4(new THREE.Matrix4().makeRotationY(-Math.PI / 2).setPosition(cx, cy, z));
+}
+
+/** The FIA rain light on the crash structure. */
+export function rainLight(S) {
+  const [z, , , y] = S.monocoque.at(-1);
+  return roundedBox(0.09, 0.045, 0.018, 0.006, 8).translate(0, y, z - 0.008);
+}
+
+/** LED strips on the trailing edges of the rear wing endplates (rain lights since 2024). */
+export function endplateLight(S, x) {
+  const pts = S.rearEndplate;
+  const zMin = Math.min(...pts.map((p) => p[0]));
+  const back = pts.filter((p) => p[0] < zMin + 0.05);
+  const y0 = Math.min(...back.map((p) => p[1])), y1 = Math.max(...back.map((p) => p[1]));
+  return roundedBox(0.006, (y1 - y0) * 0.5, 0.012, 0.002, 8).translate(x, (y0 + y1) / 2, zMin + 0.004);
+}
+
+/** T-cam on the airbox and a camera pod on each side of the nose. */
+export function cameras(S, D) {
+  const tcam = roundedBox(0.11, 0.032, 0.075, 0.01, D.low ? 8 : 12).translate(0, 1.07, -0.33);
+  const [, w, h, y] = monoAt(S, 2.3);
+  const pods = mergeGeometries([1, -1].map((s) => roundedBox(0.03, 0.028, 0.085, 0.01, 8).translate(s * (w / 2 + 0.008), y + h * 0.18, 2.3)));
+  return { tcam, pods };
+}
+
+// ---------------------------------------------------------------- wheels and suspension
+
+/** A wheel's tyre (and a coarse one for the far level of detail), in the wheel's own frame (axle along x). */
+export function tyre(r, w, D) {
+  return { near: tyreGeometry(r, w, RIM_FRAC, D.tyre, D.tyreRows), far: tyreGeometry(r, w, RIM_FRAC, 20, 0.3) };
+}
+
+/**
+ * A wheel's spinning parts (wheel frame, sx: the side its outer face is on): the rim's
+ * barrel and nut, the aero cover on its outer face, and the brake disc. And the parts that
+ * steer but don't spin: the brake duct drum on its inner face, and the upright.
+ */
+export function wheelParts(r, w, sx, D) {
+  const hw = w / 2, rr = r * RIM_FRAC, seg = D.low ? 20 : 40;
+  const barrel = latheShell([[-hw * 0.96, rr], [-hw * 0.9, rr * 0.97], [hw * 0.9, rr * 0.97], [hw * 0.96, rr]], seg);
+  const lipPts = [[hw * 0.96, rr], [hw * 0.985, rr * 1.02], [hw * 0.96, rr * 1.04]].map(([x, rad]) => [x * sx, rad]);
+  const lip = latheShell(sx > 0 ? lipPts : lipPts.reverse(), seg);
+  const nut = discFacing(rr * 0.12, sx * hw * 0.95, sx, 12);
+  const cover = discFacing(rr * 0.99, sx * hw * 0.93, sx, seg);
+  // brake disc: a thick annulus inside the drum (thicker carbon discs on the front)
+  const t = 0.032, x0 = -sx * hw * 0.5;
+  const disc = latheShell([[x0 - t / 2, r * 0.3], [x0 - t / 2, r * 0.44], [x0 + t / 2, r * 0.44], [x0 + t / 2, r * 0.3], [x0 - t / 2, r * 0.3]], D.low ? 16 : 28);
+  // brake duct drum: covers the inner face, round the disc and caliper
+  const xi = -sx * hw * 0.96, xo = -sx * hw * 0.25;
+  const drum = mergeGeometries([
+    latheShell(sx > 0 ? [[xi, rr * 0.92], [xo, rr * 0.92]] : [[xo, rr * 0.92], [xi, rr * 0.92]], seg),
+    discFacing(rr * 0.92, xi, -sx, seg),
+  ]);
+  const upright = roundedBox(0.05, 0.26, 0.09, 0.012, 8).translate(-sx * hw * 0.62, 0.01, -0.01);
+  return { rim: mergeGeometries([barrel, lip, nut]), cover, disc, drum, upright };
+}
+
+/** The wheel-wake deflector arcing over the front of a front tyre (it steers with the wheel). */
+export const deflector = (r, w) => arcStrip(r + 0.035, w * 0.8, 0.008, 0.45, 1.35);
+
+/**
+ * One corner's suspension on the sprung body (car frame): carbon-faired wishbones, the push
+ * rod (front) or pull rod (rear) and the track rod (front) or toe link (rear). c: { x, z, r,
+ * w, front }. Returns the geometry and the inner mounting point (the corner's pivot).
+ */
+export function suspension(c, D) {
+  const sx = Math.sign(c.x);
+  const hub = c.x - sx * c.w * 0.4;
+  const n = D.low ? 6 : 10;
+  const leg = (a, b, w = 0.044, h = 0.013) => sweep([a, b], ellipse(w, h, n), { samples: 1 });
+  const parts = [];
+  const z = c.z, r = c.r;
+  if (c.front) {
+    const up = [hub, r + 0.11, z - 0.01], lo = [hub, r - 0.12, z + 0.01];
+    parts.push(leg([sx * 0.14, 0.52, z + 0.23], up), leg([sx * 0.16, 0.5, z - 0.17], up));
+    parts.push(leg([sx * 0.14, 0.25, z + 0.25], lo), leg([sx * 0.16, 0.24, z - 0.2], lo));
+    parts.push(leg([hub - sx * 0.03, r - 0.1, z], [sx * 0.11, 0.6, z + 0.03], 0.03, 0.016)); // push rod
+    parts.push(leg([sx * 0.14, 0.48, z + 0.13], [hub, r + 0.08, z + 0.12], 0.032, 0.012)); // track rod
+  } else {
+    const up = [hub, r + 0.12, z], lo = [hub, r - 0.1, z + 0.02];
+    parts.push(leg([sx * 0.2, 0.47, z + 0.24], up), leg([sx * 0.17, 0.46, z - 0.12], up));
+    parts.push(leg([sx * 0.2, 0.25, z + 0.26], lo), leg([sx * 0.16, 0.24, z - 0.16], lo));
+    parts.push(leg([hub - sx * 0.02, r + 0.1, z], [sx * 0.15, 0.18, z + 0.14], 0.03, 0.016)); // pull rod
+    parts.push(leg([sx * 0.18, 0.3, z - 0.18], [hub, r - 0.04, z - 0.15], 0.032, 0.012)); // toe link
+  }
+  return { geo: mergeGeometries(parts), mount: [sx * 0.16, 0.38, z] };
+}

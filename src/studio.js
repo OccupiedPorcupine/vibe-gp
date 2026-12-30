@@ -6,6 +6,8 @@
 //   (team=safetycar: the safety car, src/gtCar.js)
 //   &ai=1: the car as an AI car is built (merged meshes, LOD, shadow stand-in); &lod=0..2 its level
 //   &quality=mobile: the Low profile (src/quality.js)
+//   &aero=1: active aero in straight-line mode (flaps open); &explode=0.4: the parts spread apart;
+//   &damage=1: a damaged car with its broken parts beside it (see damageTest)
 //   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
 //
 // Sets window.__studio = { ready, renderer, adapter } once the frame is drawn
@@ -79,6 +81,9 @@ async function main() {
   scene.add(car.group);
   car.update(PARKED, 0, gt ? 'orange' : undefined);
   if (q.has('lod') && car.setLodLevel) car.setLodLevel(+q.get('lod'), true);
+  if (q.has('aero') && car.setActiveAero) car.setActiveAero(+q.get('aero') || 1); // active aero opened
+  if (q.has('explode') && car.parts) explode(car, +q.get('explode') || 0.4);
+  if (q.has('damage') && car.setDamage) damageTest(car, scene);
 
   const names = view === 'grid' ? GRID : [view];
   const cols = names.length > 1 ? 3 : 1, rows = Math.ceil(names.length / cols);
@@ -123,6 +128,41 @@ async function main() {
   draw();
   document.getElementById('info').textContent = `${gt ? 'Safety car Mercedes-AMG GT 63 Pro' : `${team.name} ${team.car}`} — ${adapter}`;
   window.__studio = { ready: true, adapter, team: gt ? 'safetycar' : team.id, stats: carStats(car.group) };
+}
+
+/**
+ * A damaged car, to see the damage poses and the debris (dev check): the left front wing half
+ * broken off, the right endplate knocked off, the rear wing bent, the left sidepod crushed,
+ * the right floor edge torn off, the left mirror gone, the right rear suspension bent and the
+ * left rear wheel torn off. The broken parts lie beside the car.
+ */
+function damageTest(car, scene) {
+  const damage = {
+    wing: [0.8, 0.5], rearWing: 0.5, rearWingBroken: false, sidepod: [1, 0], floor: [0, 0.7], mirror: [1, 0],
+    suspension: [0, 0, 0, 0.5], wheelOff: [false, false, true, false], engine: 0, flat: () => 0,
+  };
+  const state = { vel: { x: 0, z: 0 }, yaw: 0, position: { x: 0, z: 0 } };
+  scene.add(car.debris);
+  car.setWing(damage, 'car', state);
+  car.setDamage(damage, state, 0);
+  // lay the pieces down beside the car, spread along it
+  car.pieces.forEach((p, i) => {
+    p.obj.position.set(i % 2 ? -1.6 : 1.6, 0.15, 1.8 - i * 1.1);
+    p.obj.rotation.set(0, 0, 0);
+  });
+}
+
+/** Spread the car's parts out from its middle by `k` m, to show them apart. */
+function explode(car, k) {
+  car.parts.powerUnit.visible = true; // (hidden under the engine cover on the car)
+  const at = new THREE.Vector3(), dir = new THREE.Vector3();
+  for (const p of Object.values(car.parts)) {
+    if (p.userData.parent) continue; // carried by its parent
+    at.copy(p.position);
+    dir.set(at.x, Math.max(0, at.y - 0.3) * 0.6, at.z * 0.35);
+    if (dir.lengthSq() < 1e-4) continue;
+    p.position.addScaledVector(dir.normalize(), k);
+  }
 }
 
 /** Meshes the main camera draws (layer 0 or the mirror layer, visible) and their triangles. */
