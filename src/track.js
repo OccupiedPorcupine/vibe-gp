@@ -2,6 +2,7 @@
 // definition, using the centreline maths in trackPath.js. Everything follows the
 // track's height profile (TrackPath.py); the road is level across its width.
 import * as THREE from 'three/webgpu';
+import { VOL, airGlow } from './beams.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxGeometry, ribbonGeometry, drapedPlane, poseFrame, ribbonQuadHeight } from './geometry.js';
 import { mergeStatic, freezeStatic } from './staticScene.js';
@@ -136,7 +137,7 @@ export class Track {
     const sc = this.def.scenery ?? {};
     const grass = sc.paved
       ? pavedMaterial({ paint: sc.paint })
-      : grassMaterial(sc.desert ? 'desert' : sc.dunes ? 'dunes' : sc.cityGround ?? sc.city ? 'city' : 'grass');
+      : grassMaterial(sc.ground ?? (sc.desert ? 'desert' : sc.dunes ? 'dunes' : sc.cityGround ?? sc.city ? 'city' : 'grass'));
     this.field = new TerrainField(P);
     yield [0.18, 'Mapping the land around it'];
     // real land cover (src/land.js): the terrain dips under its water, so before the mesh
@@ -172,7 +173,7 @@ export class Track {
     const edgeL = (i) => Math.min(P.hwI[i], P.wallL[i]), edgeR = (i) => -Math.min(P.hwI[i], P.wallR[i]);
     this.roadEdges = [edgeR, edgeL]; // for roadHeight()
     const road = this.strip(edgeR, edgeL, ROAD_TOP, (lat, i) => (lat + P.hwI[i]) / (P.hwI[i] * 2));
-    g.add(this.mesh(road, layered(asphaltMaterial(), 1)));
+    g.add(this.mesh(road, layered(asphaltMaterial({ street: !!sc.city }), 1)));
 
     // kerbs on each side of every corner run (none where the pit wall or pit lane takes their place)
     const kerbMat = layered(kerbMaterial(1 / 4, this.def.kerb?.colors), 2); // one stripe pair every 4 m
@@ -877,12 +878,26 @@ export class Track {
     beam.castShadow = true;
     g.add(beam);
     this.startLamps = []; // one material per lamp: StartLights (race.js) switches them
+    this.startGlows = []; // the air glow around each lamp (src/beams.js): { tint, level }
+    this.startCores = []; // and a small hot core in each: dark except under the bloom pass, which turns it into the lamp's glow (#354)
     for (let i = 0; i < 5; i++) {
       const lamp = new THREE.MeshStandardNodeMaterial({ color: 0x220000, emissive: 0x000000 });
       this.startLamps.push(lamp);
       const pod = new THREE.Mesh(boxGeometry(0.7, 0.7, 0.2), lamp);
       pod.position.set(-2.4 + i * 1.2, postH - 0.3, -0.5); // facing cars approaching from -Z
       g.add(pod);
+      const core = new THREE.MeshStandardNodeMaterial({ color: 0x000000, emissive: 0x000000 });
+      this.startCores.push(core);
+      const hot = new THREE.Mesh(boxGeometry(0.26, 0.26, 0.04), core);
+      hot.position.set(pod.position.x, pod.position.y, -0.62);
+      g.add(hot);
+      if (VOL) {
+        const air = airGlow(2.4, 0.5);
+        this.startGlows.push(air);
+        const sp = new THREE.Sprite(air.material);
+        sp.position.set(pod.position.x, pod.position.y, -0.8);
+        g.add(sp);
+      }
     }
     return g;
   }

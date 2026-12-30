@@ -15,6 +15,7 @@
 //    strip or a red tail light is bright but saturated, and three's luminance high pass
 //    passes over it. It runs on the anti-aliased image, so the glow doesn't shimmer with
 //    the jitter.
+//  - Grading (src/grade.js): after the tone mapping, a look per circuit (?grade=0 leaves it out).
 //  - Only the main view goes through it. The mirrors, the incident monitor and the director
 //    feeds render their own targets with plain renderer.render calls, as before.
 // ?post=0 turns it off on High; ?aa=smaa or ?aa=msaa swaps the anti-aliasing and ?bloom=0
@@ -25,7 +26,8 @@ import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { GRAPHICS, MOBILE } from './quality.js';
-import { starSize } from './materials.js';
+import { Grade } from './grade.js';
+import { starSize, bloomBoost } from './materials.js';
 
 const params = new URLSearchParams(location.search);
 
@@ -48,6 +50,8 @@ export function createPost(renderer, scene, camera) {
 class Post {
   constructor(renderer, scene, camera) {
     this.renderer = renderer;
+    this.scene = scene;
+    this.camera = camera;
     const aa = ['smaa', 'msaa'].includes(params.get('aa')) ? params.get('aa') : 'traa';
     this.aa = aa;
     // MSAA only for ?aa=msaa (the renderer's own 4x); TRAA must have it off
@@ -69,11 +73,19 @@ class Post {
       this.bloom.highPassFn = brightestChannelHighPass;
       this.bloom.smoothWidth.value = 0.25;
       image = image.add(this.bloom);
+      bloomBoost.value = 1;
     }
-    if (aa === 'smaa') {
-      // SMAA finds edges in the displayed image: tone map first
+    // the grade needs the tone-mapped picture, so the output transform moves into the chain (renderOutput) and the grade follows it;
+    // SMAA also finds edges in the displayed image
+    const graded = params.get('grade') !== '0';
+    if (graded || aa === 'smaa') {
       this.pipeline.outputColorTransform = false;
-      image = smaa(renderOutput(image));
+      image = renderOutput(image);
+      if (graded) {
+        this.grade = new Grade();
+        image = this.grade.node(image);
+      }
+      if (aa === 'smaa') image = smaa(image);
     }
     this.pipeline.outputNode = image;
   }
@@ -83,13 +95,39 @@ class Post {
     if (this.bloom) this.bloom.strength.value = BLOOM.strength * Math.max(0, Number.isFinite(k) ? k : 1);
   }
 
+  /** Set the colour grade (src/grade.js): a preset name and its strength (0..1; 0 = off). */
+  setGrade(name, strength = 1) {
+    this.grade?.set(name, strength);
+  }
+
   /** Draw the main view (in place of renderer.render(scene, camera)). */
   render() {
-    this.pipeline.render();
+    if (this.dead) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+    try {
+      this.pipeline.render();
+    } catch (e) {
+      // a backend that can't run the chain (some WebGL2 devices): draw straight, as on Auto, and let the lights drop back
+      this.fail(e);
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  fail(e) {
+    console.warn('post-processing failed, drawing without it:', e);
+    this.dead = true;
+    bloomBoost.value = 0;
   }
 
   /** Build the scene pass's shaders ahead of the first frame (behind the loading screen). */
   async compile() {
-    await this.scenePass.compileAsync(this.renderer);
+    if (this.dead) return;
+    try {
+      await this.scenePass.compileAsync(this.renderer);
+    } catch (e) {
+      this.fail(e);
+    }
   }
 }

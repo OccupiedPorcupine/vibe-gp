@@ -8,7 +8,8 @@ import {
 } from 'three/tsl';
 import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
 import { landSample, landShade } from './land.js';
-import { ANISOTROPY } from './quality.js';
+import { ANISOTROPY, MOBILE } from './quality.js';
+import { sandRipples, pebbles, cracks } from './groundDetail.js';
 
 /**
  * A colour (or number) as a uniform rather than a constant. A constant is written into the
@@ -83,10 +84,11 @@ export function squareWave(x) {
 }
 
 /** Tarmac: fine grain noise + a darker rubbered-in racing line. */
-export function asphaltMaterial() {
+export function asphaltMaterial({ street = false } = {}) {
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld.xz;
   const grain = fineGrain(p);
+  const dist = length(cameraPosition.sub(positionWorld));
   const patches = mx_fractal_noise_float(p.mul(0.08), 3).mul(0.5).add(0.5);
   const base = mix(color(0x2a2b2e), color(0x3b3c40), grain.mul(0.6).add(patches.mul(0.4)));
   // uv.y spans inner (0) -> outer (1) edge of the track; racing line sits near the middle
@@ -97,9 +99,33 @@ export function asphaltMaterial() {
   // the pixel, so far down the road a line thinner than a pixel fades instead of breaking up
   const aa = max(fwidth(across), 1e-5);
   const edge = across.sub(0.965).div(aa).add(0.5).clamp(0, 1).add(float(0.035).sub(across).div(aa).add(0.5).clamp(0, 1)).clamp(0, 1);
-  m.colorNode = mix(lined, color(0xe8e8e8), edge);
-  m.roughnessNode = mix(float(0.9), float(0.75), line).sub(grain.mul(0.08));
+  let col = mix(lined, color(0xe8e8e8), edge);
+  const roughness = mix(float(0.9), float(0.75), line).sub(grain.mul(0.08));
+  // aggregate: a fine stony bump, near the camera only
+  const aggNear = smoothstep(40.0, 6.0, dist).mul(MOBILE ? 0 : 1);
+  let bumpH = grain.mul(aggNear);
+  if (street) {
+    // public-road asphalt: resurfaced patches (a different shade, sharp edges), transverse
+    // cut seams, and manhole covers on a loose grid
+    const nz = mx_fractal_noise_float(p.mul(0.07), 2).mul(0.5).add(0.5);
+    const patch = smoothstep(0.5, 0.52, nz);
+    col = mix(col, col.mul(mix(float(0.7), float(1.4), step(0.5, mx_noise_float(floor(p.mul(0.07)).mul(3.1)).mul(0.5).add(0.5)))), patch.mul(float(1).sub(edge)));
+    const along = uv().x.add(mx_noise_float(floor(uv().x.div(24.0)).mul(1.7)).mul(9.0));
+    const seam = smoothstep(1.0, 0.25, abs(fract(along.div(24.0)).sub(0.5).abs().sub(0.5)).mul(24.0)).mul(smoothstep(60.0, 15.0, dist));
+    col = col.mul(float(1).sub(seam.mul(0.65).mul(float(1).sub(edge))));
+    const cell = floor(p.div(14.0)), f = fract(p.div(14.0)).sub(0.5).mul(14.0);
+    const h = fract(sin(cell.x.mul(127.1).add(cell.y.mul(311.7))).mul(43758.5453));
+    const mc = vec2(h.sub(0.5).mul(8.0), fract(h.mul(91.7)).sub(0.5).mul(8.0));
+    const d = length(f.sub(mc));
+    // dark cast-iron discs, flush with the road, sparse, only on the carriageway (not on kerbs or run-off)
+    const onRoad = smoothstep(0.12, 0.2, across).mul(smoothstep(0.88, 0.8, across));
+    const manhole = smoothstep(0.6, 0.55, d).mul(smoothstep(0.55, 0.8, h)).mul(onRoad).mul(smoothstep(90.0, 30.0, dist));
+    col = mix(col, col.mul(0.55), manhole.mul(0.8));
+  }
+  m.colorNode = col;
+  m.roughnessNode = street ? mix(roughness, float(0.5), 0.0) : roughness;
   m.metalnessNode = float(0.0);
+  m.normalNode = bumpMap(bumpH, 0.25);
   return m;
 }
 
@@ -183,6 +209,24 @@ export function grassMaterial(ground = 'grass') {
     meadow = mix(meadow, color(0xa8875a), smoothstep(0.6, 0.85, mid).mul(0.5));
     meadow = mix(meadow, color(0xe2c89a), smoothstep(0.4, 0.15, mid).mul(0.4));
     lawn = mix(color(0xb8946a), color(0xc4a274), macro.mul(0.6).add(mid.mul(0.4)));
+    // wind ripples (crests a little paler) and dark pebbles scattered over the flats
+    if (!MOBILE) {
+      const peb = pebbles(p, 0.28, smoothstep(60.0, 10.0, dist)).mul(smoothstep(0.35, 0.65, macro));
+      meadow = mix(meadow, color(0x6f5a43), peb.mul(0.7));
+    }
+  } else if (ground === 'dry') {
+    // dry Mediterranean ground: straw and khaki grass, bare tan soil, a few green patches
+    meadow = mix(color(0x9b8c4f), color(0xb8a566), macro);
+    meadow = mix(meadow, color(0xa9835a), smoothstep(0.58, 0.8, mid).mul(0.55)); // bare soil
+    meadow = mix(meadow, color(0x6c7a3c), smoothstep(0.36, 0.14, mid).mul(0.5)); // a green hollow
+    lawn = mix(color(0x978f48), color(0xaa9e58), macro.mul(0.6).add(mid.mul(0.4)));
+  } else if (ground === 'tropical') {
+    // lush wet grass with the red laterite earth showing through where it is bare
+    meadow = mix(color(0x2f6a22), color(0x438a2c), macro);
+    meadow = mix(meadow, color(0x9a4a2c), smoothstep(0.52, 0.72, mid).mul(0.9)); // red earth
+    meadow = mix(meadow, color(0x24521a), smoothstep(0.4, 0.15, mid).mul(0.5));
+    lawn = mix(color(0x3a8228), color(0x4a9631), macro.mul(0.6).add(mid.mul(0.4)));
+    lawn = mix(lawn, color(0x9a4a2c), smoothstep(0.66, 0.82, mid).mul(0.6));
   } else {
     // meadow: olive to fresh green, with darker lush hollows and dry patches
     meadow = mix(color(0x4a6a2a), color(0x617f34), macro);
@@ -206,13 +250,19 @@ export function grassMaterial(ground = 'grass') {
   const patchy = tnoise(p, 0.25 / 32).a.mul(0.5); // ~4 m wear and growth patches
   const tuft = clump.sub(0.5).add(patchy).mul(mix(float(0.24), float(0.14), mown)).mul(near);
   c = c.mul(tuft.add(1.0));
-  const land = landBlend(c, mix(float(0.97), float(0.9), mown));
+  // desert: the ripples also shade the sand the land raster paints over the ground
+  const detail = ground === 'desert' && !MOBILE ? sandRipples(p, mid, smoothstep(130.0, 15.0, dist)).sub(0.5).mul(0.3).add(1.0) : float(1);
+  const land = landBlend(c, mix(float(0.97), float(0.9), mown), detail);
   m.colorNode = land.color;
   m.roughnessNode = land.rough;
   m.metalnessNode = float(0.0);
   // blade-scale bumpiness breaks up the flat, plastic sheen in low sun
   const blades = tnoise(p, 6.0 / 16).b.mul(0.6).add(tnoise(p, 19.0 / 32).a.mul(0.4));
-  m.normalNode = bumpMap(blades.mul(near), 0.35);
+  let bumpH = blades.mul(near);
+  if (MOBILE) { /* Low: blade bump only */ }
+  else if (ground === 'desert') bumpH = sandRipples(p, mid, smoothstep(70.0, 12.0, dist)).mul(1.6).add(blades.mul(near).mul(0.2));
+  else if (ground === 'dry') bumpH = bumpH.add(cracks(p, mid, smoothstep(40.0, 8.0, dist)).mul(-0.5).mul(smoothstep(0.55, 0.8, mid)));
+  m.normalNode = bumpMap(bumpH, ground === 'desert' ? 0.5 : 0.35);
   return m;
 }
 
@@ -221,14 +271,14 @@ export function grassMaterial(ground = 'grass') {
  * a ground colour. The land's look is baked into a texture per track, so this is one
  * lookup plus a little grain. Returns { color, rough } nodes.
  */
-export function landBlend(base, baseRough) {
+export function landBlend(base, baseRough, detail = float(1)) {
   const grain = tnoise(positionWorld.xz, 1.3 / 16).b.sub(0.5).mul(0.16).add(1.0);
   const t = landSample.a;
   // the texture is premultiplied (no-land texels are transparent black), so its filtered
   // and mipmapped colour is already weighted by coverage: add it, don't mix it in again
   // (which darkened every edge between land and plain ground)
   // (and in the shade of the trees, stands and buildings baked into the land: land.js bakeShade)
-  return { color: base.mul(t.oneMinus()).add(landSample.rgb.mul(grain)).mul(landShade), rough: mix(baseRough, float(0.9), t) };
+  return { color: base.mul(t.oneMinus()).add(landSample.rgb.mul(grain)).mul(landShade).mul(detail), rough: mix(baseRough, float(0.9), t) };
 }
 
 /**
@@ -384,12 +434,18 @@ export function wheelCoverMaterial(baseHex, ringHex) {
   return m;
 }
 
-export function carbonMaterial() {
-  const m = new THREE.MeshStandardNodeMaterial();
-  // tiny procedural weave
+/** Bare carbon's colour: a tiny procedural weave (as a node, to layer decals over). */
+export function carbonColor() {
   const w = uv().mul(140.0);
   const weave = step(0.5, fract(w.x.add(floor(w.y).mul(0.5))));
-  m.colorNode = mix(color(0x0d0d0f), color(0x1c1c20), weave);
+  return mix(color(0x0d0d0f), color(0x1c1c20), weave);
+}
+/** Bare carbon's finish, for liveryMaterial. */
+export const CARBON_FINISH = { roughness: 0.42, metalness: 0.1, clearcoat: 0.3 };
+
+export function carbonMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial();
+  m.colorNode = carbonColor();
   m.roughnessNode = float(0.42);
   m.metalnessNode = float(0.1);
   return m;
@@ -619,6 +675,8 @@ export function hazeNode(sunDir, nightU) {
  * of them and fades out.
  */
 export const starSize = uniform(1);
+/** 1 while the bloom pass is drawing the main view (src/post.js), else 0: lights held down to beat the tone mapping run brighter when bloom carries the glow (#354). */
+export const bloomBoost = uniform(0);
 
 /**
  * Night sky for the floodlit races: near-black zenith, a warm glow of light pollution

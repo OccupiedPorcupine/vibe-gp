@@ -26,7 +26,7 @@ const CELL = LAND_CELL; // m per raster cell
 const PAD = 900; // raster covers the circuit's bounds plus this much (m)
 // the far raster: woods and scrub only, out to FAR_PAD from the circuit's bounds on coarser cells.
 // It colours the ground past the near raster (blended in over BAND m at its edge).
-const FAR_CELL = 16, FAR_PAD = 2600, BAND = 80;
+const FAR_CELL = 16, FAR_PAD = 2600, BAND = 80, FAR_SEAM = 120; // FAR_SEAM: how far a river or lake carries on past the near raster's edge (m)
 /** The sun (main.js lights the day with it): the baked shadows fall away from it. */
 export const SUN_DIR = [0.45, 0.8, 0.35];
 // baked shadows: how lit (0-255) the ground is in a tree's shadow, in a building's, and at a tree's foot
@@ -494,20 +494,26 @@ class FarMap {
     this.nx = Math.ceil((b.maxX - b.minX + 2 * FAR_PAD) / FAR_CELL);
     this.nz = Math.ceil((b.maxZ - b.minZ + 2 * FAR_PAD) / FAR_CELL);
     this.cls = new Uint8Array(this.nx * this.nz).fill(NONE);
-    // the sea (or a lake) running off the edge of the near raster carries on: a far cell
-    // beyond that edge takes the water of the edge cell it lines up with (as the near raster's
-    // clamped texels did). Past this raster's own edge it is the clamped texel again.
+    // the sea running off the edge of the near raster carries on: a far cell beyond that edge takes the water of the edge cell it lines up
+    // with (as the near raster's clamped texels did). A river or lake does so only for SEAM m past the edge (it runs on in a ribbon, not
+    // as a block out to FAR_PAD: its real course is the water areas painted below, #345)
+    const nearX1 = near.x0 + near.nx * CELL, nearZ1 = near.z0 + near.nz * CELL;
     for (let j = 0; j < this.nz; j++) {
       const z = this.z0 + (j + 0.5) * FAR_CELL;
       for (let i = 0; i < this.nx; i++) {
         const x = this.x0 + (i + 0.5) * FAR_CELL;
         const ni = Math.min(near.nx - 1, Math.max(0, Math.floor((x - near.x0) / CELL))), nj = Math.min(near.nz - 1, Math.max(0, Math.floor((z - near.z0) / CELL)));
-        if (near.cls[nj * near.nx + ni] === KIND.water) this.cls[j * this.nx + i] = KIND.water;
+        const k = nj * near.nx + ni;
+        if (near.cls[k] !== KIND.water) continue;
+        const out = Math.hypot(Math.max(0, near.x0 - x, x - nearX1), Math.max(0, near.z0 - z, z - nearZ1));
+        if (near.sea?.[k] || out <= FAR_SEAM) this.cls[j * this.nx + i] = KIND.water;
       }
     }
     const woods = [...areas, ...hand.map((a) => ({ kind: a.kind, pts: a.pts }))].filter((a) => a.kind === 'forest' || a.kind === 'scrub');
     // scrub first, so a wood over it wins
     for (const kind of ['scrub', 'forest']) for (const a of woods) if (a.kind === kind) fillRings(this, FAR_CELL, a.pts, KIND[kind], this.cls);
+    // the real water out there (the near file's rivers and lakes that reach past its raster, whole, and the far file's own), over the woods
+    for (const a of areas) if (a.kind === 'water') fillRings(this, FAR_CELL, a.pts, KIND.water, this.cls);
     this.texture = this.bake(overrides);
   }
 

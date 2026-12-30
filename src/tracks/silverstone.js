@@ -12,6 +12,7 @@ import elevation from './elevation/silverstone.js';
 export default {
   id: 'silverstone',
   name: "Silverstone",
+  grade: 'overcast', // the colour grade (src/grade.js): cooler and softer under the northern European sky
   country: "United Kingdom",
   realLength: 5891, // metres, official lap length
   width: 12.5,
