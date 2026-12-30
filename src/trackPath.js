@@ -57,6 +57,7 @@ export const SAUSAGE = { gap: 0.15, width: 0.45, height: 0.11 };
 export const GRID_SLOTS = 22;
 
 export const PIT = {
+  maxGrade: 0.14, // steepest the lane surface may climb or fall; it eases to this where the track jumps (#351)
   hw: 3.5, // half width of the pit lane's fast lane (m)
   apron: 5, // working lane in front of the garages (m)
   speedLimit: 80 / 3.6, // m/s
@@ -1328,6 +1329,17 @@ export class PitPath {
     // physics puts a car in the lane (heightAt(s, lateral))
     this.py = new Float64Array(N);
     for (let j = 0; j < N; j++) this.py[j] = main.heightAt(this.mainS[j], this.mainLat[j]);
+    // Where the lane sweeps past the inside of a tight bend its nearest point on the track jumps
+    // tens of metres of lap in a metre of lane, and the height with it (#351: Istanbul 2.9 m at
+    // once). Ease it: the heights nearest the raw ones that never climb more than PIT.maxGrade, the
+    // mean of the lowest and highest such curves (the two ends stay where the track puts them).
+    {
+      const G = PIT.maxGrade * this.ds, raw = Float64Array.from(this.py);
+      const up = Float64Array.from(raw), lo = Float64Array.from(raw);
+      for (let j = 1; j < N; j++) { up[j] = Math.min(up[j], up[j - 1] + G); lo[j] = Math.max(lo[j], lo[j - 1] - G); }
+      for (let j = N - 2; j >= 0; j--) { up[j] = Math.min(up[j], up[j + 1] + G); lo[j] = Math.max(lo[j], lo[j + 1] - G); }
+      for (let j = 0; j < N; j++) this.py[j] = (up[j] + lo[j]) / 2;
+    }
     this.grade = new Float64Array(N);
     for (let j = 0; j < N; j++) this.grade[j] = (this.py[Math.min(N - 1, j + 1)] - this.py[Math.max(0, j - 1)]) / (this.ds * (j > 0 && j < N - 1 ? 2 : 1));
     this.side = sideSum >= 0 ? 1 : -1; // +1: the lane is on the driver's left of the track

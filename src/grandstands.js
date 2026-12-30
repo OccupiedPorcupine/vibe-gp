@@ -323,7 +323,7 @@ function standGeometry(L, rows) {
   }
   return {
     concrete: mergeGeometries(concrete), seats: mergeGeometries(seats), ads: mergeGeometries(ads),
-    roof: mergeGeometries(roof), columns: mergeGeometries(columns), depth, yRow,
+    roof: mergeGeometries(roof), columns: mergeGeometries(columns), depth, yRow, roofTop: roofFront,
   };
 }
 
@@ -337,7 +337,7 @@ function ribbonBoxAt(w, hgt, d, x, y, z) {
 
 /**
  * Adds grandstands and their crowd to `group`. Returns footprints
- * [{ ox, oz, ax, az, dx, dz, L, depth }] (origin at front centre, a = along, d = away
+ * [{ ox, oz, ax, az, dx, dz, L, depth, top }] (origin at front centre, a = along, d = away
  * from the track) so cameras can keep out of them.
  */
 export function buildGrandstands(P, group, land = null) {
@@ -395,7 +395,7 @@ export function buildGrandstands(P, group, land = null) {
       stand.add(m);
     }
     group.add(stand);
-    footprints.push({ ox: f.ox, oz: f.oz, ax: f.ax, az: f.az, dx: f.dx, dz: f.dz, L, depth: geo.depth });
+    footprints.push({ ox: f.ox, oz: f.oz, ax: f.ax, az: f.az, dx: f.dx, dz: f.dz, L, depth: geo.depth, top: geo.roofTop }); // (top: the roof's highest point above the stand's floor)
 
     // crowd: fuller in the main stand; each stand leans towards one colour (team fans)
     const fill = site.main ? 0.92 : 0.8;
