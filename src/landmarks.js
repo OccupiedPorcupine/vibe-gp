@@ -44,6 +44,10 @@
 //       // clockwise from north): a rim of two steel rings, spokes, `cabins` cabins hanging upright, an A-frame to the ground, and
 //       // (night) LEDs along the rim. Kept clear of the corridor like a tower (its plane's strip, legs included)
 //       { name, kind: 'wheel', at: [x, y], r: 21, hub: 24, bearing: 143, cabins: 20, base, color: 0xdfe3e6, led: 0xffe2a0 },
+//       // a loft: a tapered tower over any outline (`pts`, map metres): the outline shrinks towards its centre as it rises,
+//       // by 1 - (1 - tip) * t^curve (t = 0 at the ground, 1 at `h` above `base`), leaning `lean` m (map metres) by the top as
+//       // t^2, in `rings` stages (High; half as many on Low), windowed walls, flat roof. Kept clear of the corridor at its widest
+//       { name, kind: 'loft', pts: [[x, y], ...], h: 182, tip: 0.15, curve: 1.6, lean: [0, 0], rings: 8, base, color, style: 'glass' },
 //       // a sphere cut off at the ground (`d` across, `h` tall): its whole skin is a screen of LEDs, an abstract colour sweep
 //       // (day: dark; night: lit, kept dim enough not to flood the bloom). 32 x 14 panels on High, 16 x 7 on Low
 //       { name, kind: 'sphere', at: [x, y], d: 157, h: 112, base },
@@ -167,6 +171,12 @@ export function planLandmarks(P, def, land = null) {
       const outline = [[x - ux * L - uz * D, z - uz * L + ux * D], [x + ux * L - uz * D, z + uz * L + ux * D], [x + ux * L + uz * D, z + uz * L - ux * D], [x - ux * L + uz * D, z - uz * L - ux * D]];
       if (clear(outline)) out.parts.push({ it, kind: 'wheel', x, z, ux, uz, outline });
       else out.dropped.push({ name: it.name, why: 'its rim or legs reach into the corridor' });
+    } else if (it.kind === 'loft') {
+      const ring = it.pts.map(w);
+      if (polyArea(ring) < 0) ring.reverse();
+      const cx = ring.reduce((a, q) => a + q[0], 0) / ring.length, cz = ring.reduce((a, q) => a + q[1], 0) / ring.length;
+      if (clear(ring)) out.parts.push({ it, kind: 'loft', x: cx, z: cz, ring, outline: ring });
+      else out.dropped.push({ name: it.name, why: 'its foot reaches into the corridor' });
     } else if (it.kind === 'sphere' || it.kind === 'lattice') {
       const [x, z] = w(it.at);
       let outline, ux = 0, uz = 0;
@@ -487,6 +497,40 @@ function buildBlock(F, pl, p, base, groundY) {
   facadePrism(F, p.ring, y0, top, col, nameSeed(it.name), it.bay ?? (kind === 1 ? 1.6 : 3.2), kind);
   cap(pl, p.ring, top, roof, [0.85, 0]);
   if (it.kind === 'link') for (const r of [p.ring, [...p.ring].reverse()]) cap(pl, r, y0, hex(0xb4afa6), [0.9, 0], true); // (both windings: whichever faces down shows)
+}
+
+/**
+ * A loft (the `loft` kind): its outline shrinking towards its centroid as it rises (and leaning), in `rings` stages (half as
+ * many on Low), windowed walls on sloped quads (one bay count per edge, from the foot, so the windows stay in line), a flat roof.
+ */
+function buildLoft(F, pl, p, base, groundY, low) {
+  const it = p.it, col = hex(it.color ?? 0xcfd6da), roof = hex(it.roofColor ?? 0x8f8a82);
+  const kind = STYLE_KIND[it.style ?? 'glass'] ?? 1, bay = it.bay ?? (kind === 1 ? 1.6 : 3.2);
+  const y0 = Math.min(base, groundY) - 1.2, top = base + it.h, S = Math.max(2, low ? Math.round((it.rings ?? 8) / 2) : it.rings ?? 8);
+  const tip = it.tip ?? 0.2, curve = it.curve ?? 1.5, [lx, ly] = it.lean ?? [0, 0], seed = nameSeed(it.name);
+  const rings = [], ys = [];
+  for (let i = 0; i <= S; i++) {
+    const t = i / S, f = 1 - (1 - tip) * Math.pow(t, curve), sx = lx * t * t, sz = -ly * t * t;
+    rings.push(p.ring.map(([x, z]) => [p.x + (x - p.x) * f + sx, p.z + (z - p.z) * f + sz]));
+    ys.push(y0 + (top - y0) * t);
+  }
+  const fac = [kind, seed, top - y0];
+  let u = 0;
+  for (let k = 0; k < p.ring.length; k++) {
+    const k2 = (k + 1) % p.ring.length, a = p.ring[k], c = p.ring[k2], len = Math.hypot(c[0] - a[0], c[1] - a[1]);
+    if (len < 0.05) continue;
+    const nb = len < 1.6 ? 0 : Math.max(1, Math.round(len / bay)), u0 = nb ? u : u + 0.5, u1 = nb ? u + nb : u + 0.5;
+    for (let i = 0; i < S; i++) {
+      const A = [rings[i][k][0], ys[i], rings[i][k][1]], C = [rings[i][k2][0], ys[i], rings[i][k2][1]];
+      const A2 = [rings[i + 1][k][0], ys[i + 1], rings[i + 1][k][1]], C2 = [rings[i + 1][k2][0], ys[i + 1], rings[i + 1][k2][1]];
+      const e = [C[0] - A[0], 0, C[2] - A[2]], up = [A2[0] - A[0], A2[1] - A[1], A2[2] - A[2]];
+      let n = [up[1] * e[2] - up[2] * e[1], up[2] * e[0] - up[0] * e[2], up[0] * e[1] - up[1] * e[0]];
+      const l = Math.hypot(...n) || 1; n = n.map((v) => v / l);
+      F.quad([[A, [u0, ys[i] - y0]], [C, [u1, ys[i] - y0]], [C2, [u1, ys[i + 1] - y0]], [A2, [u0, ys[i + 1] - y0]]], n, col, fac);
+    }
+    u += nb;
+  }
+  cap(pl, rings[S], top, roof, [0.85, 0]);
 }
 
 /**
@@ -824,6 +868,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
       buildTower(tile(facade, p.x, p.z), pl, p, Math.min(base, field.sample(p.x, p.z).y) - 1, base, MOBILE);
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
+    else if (p.kind === 'loft') buildLoft(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z), Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)), MOBILE);
     else if (p.kind === 'sphere') buildSphere(skins, p, baseAt(p.it, p.x, p.z), MOBILE);
     else if (p.kind === 'lattice') {
       const led = p.it.led ?? 0xffe2a0;
