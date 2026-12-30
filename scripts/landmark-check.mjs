@@ -20,12 +20,12 @@ globalThis.document ??= {
 };
 const THREE = await import('three/webgpu');
 const { TRACKS } = await import('../src/tracks/index.js');
-const { TrackPath } = await import('../src/trackPath.js');
+const { TrackPath, KERB_WIDTH } = await import('../src/trackPath.js');
 const { TerrainField } = await import('../src/terrain.js');
 const { LandMap } = await import('../src/land.js');
 const { buildGrandstands } = await import('../src/grandstands.js');
 const { planBuildings, Corridor, densify } = await import('../src/cityscape.js');
-const { planLandmarks, LINK_CLEAR } = await import('../src/landmarks.js');
+const { planLandmarks, LINK_CLEAR, canopyUnder } = await import('../src/landmarks.js');
 
 const ids = process.argv.slice(2);
 const defs = TRACKS.filter((t) => t.loadLandmarks && (!ids.length || ids.includes(t.id)));
@@ -152,6 +152,36 @@ for (let def of defs) {
       if (mine.length !== it.towers.length) fail(it.name, `${it.towers.length - mine.length} of ${it.towers.length} towers not placed`);
       else if (near) fail(it.name, `${near} towers reach the corridor`);
       else rows.push([it.name, 'ok', `${mine.length} towers, ${Math.max(...it.towers.map((t) => t[0]))} m the tallest, none near the corridor`]);
+      continue;
+    }
+    if (it.kind === 'canopy') {
+      // each kept strip piece and post, judged one by one (a canopy's outline is not one ring: the pieces are what is built)
+      const mine = plan.parts.filter((p) => p.it === it), drop = plan.dropped.filter((d) => d.name === it.name);
+      for (const d of drop) fail(it.name, `left out: ${d.why}`);
+      if (!mine.length) { if (!drop.length) fail(it.name, 'not placed'); continue; }
+      // posts: judged as any footprint (never in the corridor). Pieces: over the road surface (+ kerbs) or the pit lane never; over the rest of the
+      // corridor (the run-off) only with the underside at least LINK_CLEAR above it, as a link; the lowest underside over the corridor is reported
+      const js = mine.flatMap((p) => p.posts.map(([x, z]) => judge([[x - 0.4, z - 0.4], [x + 0.4, z - 0.4], [x + 0.4, z + 0.4], [x - 0.4, z + 0.4]])));
+      const bad = js.reduce((s2, x) => s2 + x.bad, 0), margin = js.length ? Math.min(...js.map((x) => x.margin)) : 0;
+      let onRoad = 0, onPit = 0, low = 0, nOver = 0, least = Infinity;
+      for (const p of mine) {
+        for (const q of p.pieces) {
+          const smp = [...q, ...densify(q, 1.5)];
+          for (const [x, z] of smp) {
+            if (corrs[0].probe(x, z, (i) => P.hwI[i] + KERB_WIDTH, false)) onRoad++;
+            if (corrs[0].probe(x, z, () => 0, true)) onPit++;
+            if (corrs[0].probe(x, z)) {
+              nOver++;
+              const under = canopyUnder(it, p.u([x, z]));
+              least = Math.min(least, under);
+              if (under < LINK_CLEAR) low++;
+            }
+          }
+        }
+      }
+      if (bad) fail(it.name, `${bad} points of its posts in the corridor`);
+      else if (onRoad || onPit || low) fail(it.name, `${onRoad} points over the road surface or kerbs, ${onPit} over the pit lane, ${low} over the corridor under ${LINK_CLEAR} m`);
+      else rows.push([it.name, 'ok', `${mine.reduce((s2, p) => s2 + p.pieces.length, 0)} pieces, ${mine.reduce((s2, p) => s2 + p.posts.length, 0)} posts clear by ${margin ? `${margin}+` : '<2'} m; ${nOver} sample points over the corridor, lowest underside ${nOver ? least.toFixed(1) : '-'} m (needs ${LINK_CLEAR})`]);
       continue;
     }
     const parts = plan.parts.filter((p) => p.it === it), dropped = plan.dropped.filter((d) => d.name === it.name);
