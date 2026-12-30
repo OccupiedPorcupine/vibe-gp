@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import {
   color, float, vec2, vec3, uv, mix, step, fract, abs, smoothstep, fwidth, floor, hash, length,
-  positionWorld, positionLocal, instanceIndex, mx_noise_float, cameraPosition, bumpMap, max,
+  positionWorld, positionLocal, positionGeometry, instanceIndex, mx_noise_float, cameraPosition, bumpMap, max,
 } from 'three/tsl';
 import { ribbonGeometry, boxGeometry } from './geometry.js';
 import { squareWave, tnoise } from './materials.js';
@@ -269,7 +269,7 @@ function postMaterial() {
   const y = positionLocal.y;
   const sp = tnoise(vec2(positionLocal.x.add(positionLocal.z), y), 0.5).b; // spangle: ~3 cm patches
   const spangle = smoothstep(0.35, 0.65, sp);
-  const foot = smoothstep(1.5, 0.75, y); // local y runs from ~0.75 at the foot
+  const foot = smoothstep(1.5, 0.75, positionGeometry.y); // the post's own height (0.75 at its foot); positionLocal.y is world y here, the instance matrix is already applied
   const rustAmt = foot.mul(smoothstep(0.2, 0.9, age)).mul(near.mul(0.7).add(0.3));
   const streak = smoothstep(0.5, 0.7, tnoise(vec2(positionLocal.x.add(positionLocal.z).mul(9.0), y.mul(0.15)), 1.0).g).mul(age).mul(0.35);
   let c = mix(mix(color(0x9ea3a7), color(0x7b8084), spangle), color(0x5c5f62), age.mul(0.5));
