@@ -154,6 +154,17 @@ for (let def of defs) {
       else rows.push([it.name, 'ok', `${mine.length} towers, ${Math.max(...it.towers.map((t) => t[0]))} m the tallest, none near the corridor`]);
       continue;
     }
+    if (it.kind === 'canopy') {
+      // each kept strip piece and post, judged one by one (a canopy's outline is not one ring: the pieces are what is built)
+      const mine = plan.parts.filter((p) => p.it === it), drop = plan.dropped.filter((d) => d.name === it.name);
+      for (const d of drop) fail(it.name, `left out: ${d.why}`);
+      if (!mine.length) { if (!drop.length) fail(it.name, 'not placed'); continue; }
+      const js = mine.flatMap((p) => [...p.pieces.map((q) => judge(q)), ...p.posts.map(([x, z]) => judge([[x - 0.4, z - 0.4], [x + 0.4, z - 0.4], [x + 0.4, z + 0.4], [x - 0.4, z + 0.4]]))]);
+      const bad = js.reduce((s2, x) => s2 + x.bad, 0), margin = Math.min(...js.map((x) => x.margin));
+      if (bad) fail(it.name, `${bad} points of its pieces or posts in the corridor`);
+      else rows.push([it.name, 'ok', `${mine.reduce((s2, p) => s2 + p.pieces.length, 0)} pieces, ${mine.reduce((s2, p) => s2 + p.posts.length, 0)} posts, clear by ${margin ? `${margin}+` : '<2'} m`]);
+      continue;
+    }
     const parts = plan.parts.filter((p) => p.it === it), dropped = plan.dropped.filter((d) => d.name === it.name);
     for (const d of dropped) fail(it.name, `left out: ${d.why}`);
     if (!parts.length && !dropped.length) {
