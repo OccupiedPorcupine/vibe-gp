@@ -41,7 +41,7 @@ export default {
   elevation, // m above sea level around the lap (real terrain, see the generated file)
   // red/white kerbs
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
-  scenery: {trees: 0.22, conifer: 0.5},
+  scenery: {trees: 0.22, conifer: 0.5, ground: 'dry'},
   corners: [
     { name: "Elf (T1)", at: 19 },
     { name: "Renault (T3)", at: 41 },

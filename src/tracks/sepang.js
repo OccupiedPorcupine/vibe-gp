@@ -38,7 +38,7 @@ export default {
   elevation, // m above sea level around the lap (real terrain, see the generated file)
   // red/white kerbs
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
-  scenery: {trees: 0.3, conifer: 0, palms: true},
+  scenery: {trees: 0.3, conifer: 0, palms: true, ground: 'tropical'},
   corners: [
     { name: "Pangkor Laut Chicane", at: 25 },
     { name: "Turn 3", at: 48 },
