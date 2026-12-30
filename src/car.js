@@ -109,12 +109,12 @@ export const DEFAULT_SHAPE = {
   engineCover: [
     [-0.16, 0.2, 0.18, 0.95],
     [-0.28, 0.27, 0.3, 0.9],
-    [-0.6, 0.3, 0.42, 0.82],
-    [-1.0, 0.26, 0.44, 0.72],
-    [-1.4, 0.2, 0.38, 0.62],
-    [-1.8, 0.14, 0.3, 0.52],
-    [-2.2, 0.1, 0.22, 0.44],
-    [-2.45, 0.08, 0.14, 0.38],
+    [-0.6, 0.3, 0.4, 0.81],
+    [-1.0, 0.26, 0.42, 0.7],
+    [-1.4, 0.2, 0.36, 0.6],
+    [-1.8, 0.14, 0.28, 0.51],
+    [-2.2, 0.1, 0.2, 0.43],
+    [-2.45, 0.08, 0.13, 0.38],
   ],
   engineCoverPower: 2.6,
   // airbox mouth above the driver's head: centre y, size, z of its face
@@ -122,8 +122,9 @@ export const DEFAULT_SHAPE = {
   // shark fin plate outline in (z, y); null for no fin
   fin: [[-0.85, 0.93], [-1.6, 0.96], [-2.25, 0.93], [-2.33, 0.85], [-2.2, 0.5], [-1.8, 0.62], [-1.4, 0.76], [-1.0, 0.88]],
   // wing endplate outlines in (z, y)
-  frontEndplate: [[2.98, 0.04], [2.3, 0.04], [2.28, 0.26], [2.34, 0.36], [2.5, 0.35], [2.74, 0.2], [2.98, 0.12]],
-  rearEndplate: [[-2.2, 0.86], [-2.22, 1.07], [-2.45, 1.12], [-2.72, 1.08], [-2.74, 0.8], [-2.6, 0.6], [-2.4, 0.64]],
+  // (2026: a lower front endplate, its top falling away towards the front; a rounded rear one)
+  frontEndplate: [[2.98, 0.035], [2.31, 0.035], [2.28, 0.13], [2.29, 0.28], [2.35, 0.345], [2.47, 0.34], [2.66, 0.23], [2.86, 0.13], [2.98, 0.1]],
+  rearEndplate: [[-2.2, 0.85], [-2.21, 1.02], [-2.27, 1.09], [-2.45, 1.12], [-2.66, 1.105], [-2.73, 1.05], [-2.74, 0.8], [-2.62, 0.61], [-2.42, 0.64]],
   // front wing: how much the outboard flaps rise towards the endplates (1 = default)
   frontWingSweep: 1,
   // rear wing element heights and chords
@@ -300,8 +301,8 @@ export class Car {
     this.oldWing = null;
     this.oldWingStop = -1;
 
+    this.mergeStatic();
     if (ai) {
-      this.mergeStatic();
       this.buildLod();
       this.buildShadowProxy(); // after the LOD, which would put it on layer 0
     }
@@ -417,11 +418,11 @@ export class Car {
   }
 
   /**
-   * Fewer draw calls for AI cars: the meshes fixed to the body (everything but the parts
-   * that move, bend or break off) are merged into one mesh per material. A car is ~95
-   * meshes; with ten AI cars that's ~1000 draws in each of the main, shadow and mirror
-   * passes. A mesh's transform is baked into its geometry only when its material doesn't
-   * depend on local position or normal (livery patterns and decals do).
+   * Fewer draw calls: within each part (see part()), its meshes are merged into one per
+   * material, so a part stays one group that damage can move, but costs a draw call or two.
+   * Every part's meshes are built in the car frame, so nothing needs its transform baked
+   * in. Meshes the car's code holds on to (the helmet, the mirror glass, the tyres) stay as
+   * they are.
    */
   mergeStatic() {
     // anything the damage / pit crew code holds on to stays a mesh of its own
@@ -826,8 +827,10 @@ export class Car {
   }
 
   /**
-   * Throw a copy of `part` (a piece of the car that just broke off) onto the track, as a
-   * solid piece of debris (debris.js moves it and lets the cars hit it).
+   * Throw a copy of `part` (a piece of the car that just broke off: any entry of car.parts,
+   * or a group inside one) onto the track, as a solid piece of debris (debris.js moves it and
+   * lets the cars hit it). The copy is the part as it is on the car: its own meshes (merged
+   * per material), bent as it was, with the parts it carries.
    */
   spawnDebris(part, state, sx) {
     this.group.updateMatrixWorld(true);

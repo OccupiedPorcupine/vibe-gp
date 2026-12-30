@@ -214,7 +214,7 @@ export function floorEdge(side, D) {
   const parts = [bevelPlate(side > 0 ? outline : outline.reverse(), FLOOR.t, 'y', FLOOR.y, D.plate)];
   parts.push(bevelPlate([[0.92, 0.07], [-0.62, 0.07], [-0.64, 0.118], [-0.2, 0.112], [0.6, 0.102], [0.92, 0.096]], 0.01, 'x', side * 0.846, D.plate));
   // the 2026 floor's front board: a turning vane on the floor's leading edge, ahead of the sidepod
-  parts.push(bevelPlate([[1.1, 0.085], [0.74, 0.085], [0.72, 0.22], [0.8, 0.29], [0.98, 0.28], [1.1, 0.17]], 0.01, 'x', side * 0.69, D.plate));
+  parts.push(bevelPlate([[1.12, 0.085], [0.76, 0.085], [0.73, 0.16], [0.78, 0.25], [0.88, 0.27], [1.02, 0.22], [1.12, 0.14]], 0.008, 'x', side * 0.69, D.plate));
   return { geo: mergeGeometries(parts), mount: [side * 0.72, FLOOR.y, 0.1] };
 }
 
