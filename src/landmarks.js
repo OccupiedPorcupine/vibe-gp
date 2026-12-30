@@ -29,6 +29,15 @@
 //       // moored yachts (and the pontoons they lie at) in the water of `area`, stern-to along the
 //       // city's piers and quays (def.city), lengths from `quay` / `pier` (m)
 //       { name, kind: 'yachts', area: [[x, y], ...], quay: [30, 75], pier: [14, 40], seed: 1 },
+//       // a block: any outline (`pts`, map metres) as a windowed prism from the ground (or from `h0` above `base`) to `h` above
+//       // `base`, with a flat roof. Unlike a footprint it needs no generated building under it, and it is cut back off the
+//       // corridor where it reaches it (as a pontoon is). style: 'glass' | 'masonry' | 'frame'
+//       { name, kind: 'block', pts: [[x, y], ...], h: 47, base: 'road', color: 0xb9c4cc, style: 'glass' },
+//       // a link: a block that crosses the road overhead (a hotel's bridge between its wings). Its underside, `h0` above
+//       // the road where it crosses, must clear LINK_CLEAR m: that is the one exemption from the corridor (a link whose
+//       // underside is lower is left out, and nothing but a link may be over the road). Its ends stand clear of the
+//       // corridor, with no pier in it.
+//       { name, kind: 'link', pts: [[x, y], ...], h0: 9, h: 18, base: 'road', color, style: 'glass' },
 //       // a tower crane on a footprint's top (`on`), its jib toward map bearing `yaw` (degrees)
 //       { name, kind: 'crane', at, on: 'footprint name', h: 24, jib: 42, yaw: 90 },
 //     ],
@@ -57,6 +66,7 @@ import { OCC } from './terrainCore.js';
 
 const TILE = 350; // as the city's tiles
 const CLEAR = 1.0; // parts keep this far back from the walls (m), as the buildings do
+export const LINK_CLEAR = 6; // m: the least a link's underside may be above the road where it crosses the corridor (#188)
 const w = ([x, y]) => [x, -y]; // map -> world (x, z)
 const ats = (at) => (Array.isArray(at?.[0]) ? at : [at]);
 
@@ -92,6 +102,34 @@ export function planLandmarks(P, def, land = null) {
         const outline = it.r ? circle(x, z, r, 16) : [[x - r, z - r], [x + r, z - r], [x + r, z + r], [x - r, z + r]];
         if (clear(outline)) out.parts.push({ it, kind: it.kind, x, z, outline });
         else out.dropped.push({ name: it.name, why: `in the corridor at [${at}]` });
+      }
+    } else if (it.kind === 'block' || it.kind === 'link') {
+      let ring = it.pts.map(w);
+      if (polyArea(ring) < 0) ring.reverse();
+      const cx = ring.reduce((a, q) => a + q[0], 0) / ring.length, cz = ring.reduce((a, q) => a + q[1], 0) / ring.length;
+      const base = it.base === 'road' ? P.py[P.query(cx, cz).i] : typeof it.base === 'number' ? it.base : null;
+      if (it.kind === 'link') {
+        // over the road, never in it: the underside clears LINK_CLEAR m above the road at every corridor point it covers
+        const under = (base ?? 0) + (it.h0 ?? 0);
+        const low = densify(ring, 1).map(([x, z]) => corridor.probe(x, z)).filter((pr) => pr && under - P.py[pr.i] < LINK_CLEAR);
+        const pit = densify(ring, 1).some(([x, z]) => corridor.probe(x, z)?.i < 0);
+        if (base === null) out.dropped.push({ name: it.name, why: 'a link needs a numeric or road base' });
+        else if (low.length) out.dropped.push({ name: it.name, why: `its underside is under ${LINK_CLEAR} m above the road where it crosses` });
+        else if (pit) out.dropped.push({ name: it.name, why: 'it crosses the pit lane' });
+        else out.parts.push({ it, kind: 'link', x: cx, z: cz, ring, outline: ring, under, base });
+      } else {
+        // a block: cut back off the corridor where it reaches it
+        for (let n = 0; n < 12 && ring.length >= 3; n++) {
+          let worst = null;
+          for (const [x, z] of densify(ring, 1)) {
+            const pr = corridor.probe(x, z);
+            if (pr && (!worst || pr.pen > worst.pen)) worst = pr;
+          }
+          if (!worst) break;
+          ring = clipHalf(ring, worst.ox, worst.oz, worst.nx, worst.nz, worst.lim + 0.15);
+        }
+        if (ring.length >= 3 && polyArea(ring) > 20 && clear(ring)) out.parts.push({ it, kind: 'block', x: cx, z: cz, ring, outline: ring });
+        else out.dropped.push({ name: it.name, why: 'nothing of it is left outside the corridor' });
       }
     } else if (it.kind === 'crane') {
       const [x, z] = w(it.at);
@@ -301,8 +339,8 @@ class Plain {
 }
 
 /** Windowed walls (the city's facade layout): a prism over `ring` (world xz, CCW) from y0 to y1. */
-function facadePrism(B, ring, y0, y1, col, seed, bay = 3) {
-  const fac = [0, seed, y1 - y0];
+function facadePrism(B, ring, y0, y1, col, seed, bay = 3, kind = 0) {
+  const fac = [kind, seed, y1 - y0];
   let u = 0;
   for (let k = 0; k < ring.length; k++) {
     const a = ring[k], c = ring[(k + 1) % ring.length];
@@ -364,6 +402,18 @@ function buildTower(F, pl, p, y0, base, low) {
     lathe(prof, capCol, [0.45, 0.35]);
     pl.lathe(p.x, p.z, [[0.35, top + 0.4 + capH], [0.12, top + 0.5 + capH + 2.2], [0, top + 0.5 + capH + 2.4]], 6, capCol, [0.4, 0.5]);
   }
+}
+
+const STYLE_KIND = { masonry: 0, glass: 1, frame: 2 };
+
+/** A block or a link: a windowed prism over its outline, a flat roof and (a link, off the ground) a soffit. */
+function buildBlock(F, pl, p, base, groundY) {
+  const it = p.it, col = hex(it.color ?? 0xcfd6da), roof = hex(it.roofColor ?? 0x8f8a82);
+  const kind = STYLE_KIND[it.style ?? 'glass'] ?? 1, top = base + it.h;
+  const y0 = it.kind === 'link' ? p.under : Math.min(base, groundY) - 1.2;
+  facadePrism(F, p.ring, y0, top, col, nameSeed(it.name), it.bay ?? (kind === 1 ? 1.6 : 3.2), kind);
+  cap(pl, p.ring, top, roof, [0.85, 0]);
+  if (it.kind === 'link') for (const r of [p.ring, [...p.ring].reverse()]) cap(pl, r, y0, hex(0x6f7478), [0.9, 0], true); // (both windings: whichever faces down shows)
 }
 
 /** A dome on a drum, a lantern on top. */
@@ -556,6 +606,8 @@ export function buildLandmarks(P, field, land, group, def, city) {
       buildTower(tile(facade, p.x, p.z), pl, p, Math.min(base, field.sample(p.x, p.z).y) - 1, base, MOBILE);
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
+    else if (p.kind === 'block') buildBlock(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z), Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)));
+    else if (p.kind === 'link') buildBlock(tile(facade, p.x, p.z), pl, { ...p, ring: p.ring }, p.base, 0);
   }
   // parapets on the landmark footprints
   for (const m of marks) {
