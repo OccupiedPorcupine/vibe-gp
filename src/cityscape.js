@@ -487,14 +487,15 @@ const PALETTES = {
  * the plain vertex colour. At night some windows light up, never a bare frame's (#148: only
  * real light sources glow).
  */
-function cityFacadeMaterial() {
+export function cityFacadeMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const f = attribute('facade', 'vec3');
   const kind = f.x, seed = f.y, top = f.z;
   const base = attribute('color', 'vec3');
   const u = uv().x, v = uv().y;
   const wall = step(abs(normalWorld.y), 0.5);
-  const frame = step(1.5, kind);
+  const bronze = step(2.5, kind); // 3 = tinted glass (a landmark's `style: 'bronze'`): panes less mirror-like, lighter
+  const frame = step(1.5, kind).mul(float(1).sub(bronze));
   const glassy = step(0.5, kind).mul(float(1).sub(frame));
   const storey = mix(mix(float(3.25), float(3.7), glassy), float(3.6), frame);
   const fy = fract(v.div(storey)), level = floor(v.div(storey));
@@ -519,12 +520,12 @@ function cityFacadeMaterial() {
   let wallCol = base.mul(float(1).add(grime).add(course.mul(0.08)));
   wallCol = mix(wallCol, shutterCol, shutters);
   const spandrel = base.mul(0.45);
-  const glassCol = mix(mix(vec3(0.11, 0.13, 0.15), base.mul(0.55), glassy), vec3(0.035, 0.035, 0.04), frame);
+  const glassCol = mix(mix(vec3(0.11, 0.13, 0.15), base.mul(mix(float(0.55), float(0.8), bronze)), glassy), vec3(0.035, 0.035, 0.04), frame);
   const facade = mix(mix(wallCol, spandrel, glassy), glassCol, win);
   const roof = base.mul(float(0.92).add(mx_noise_float(positionWorld.xz.mul(0.4)).mul(0.08)));
   m.colorNode = mix(roof, facade, wall);
-  m.roughnessNode = mix(float(0.88), mix(mix(float(0.25), float(0.08), glassy), float(0.95), frame), win);
-  m.metalnessNode = mix(float(0.0), mix(float(0.3), float(0.75), glassy), win.mul(float(1).sub(frame)));
+  m.roughnessNode = mix(float(0.88), mix(mix(float(0.25), mix(float(0.08), float(0.3), bronze), glassy), float(0.95), frame), win);
+  m.metalnessNode = mix(float(0.0), mix(float(0.3), mix(float(0.75), float(0.15), bronze), glassy), win.mul(float(1).sub(frame)));
   // at night about a third of the windows are lit
   const cell = vec3(floor(u), level, seed.mul(173.0)).mul(0.731);
   const on = smoothstep(0.1, 0.18, mx_noise_float(cell));

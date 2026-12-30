@@ -25,7 +25,7 @@ const { TerrainField } = await import('../src/terrain.js');
 const { LandMap } = await import('../src/land.js');
 const { buildGrandstands } = await import('../src/grandstands.js');
 const { planBuildings, Corridor, densify } = await import('../src/cityscape.js');
-const { planLandmarks } = await import('../src/landmarks.js');
+const { planLandmarks, LINK_CLEAR } = await import('../src/landmarks.js');
 
 const ids = process.argv.slice(2);
 const defs = TRACKS.filter((t) => t.loadLandmarks && (!ids.length || ids.includes(t.id)));
@@ -49,7 +49,7 @@ for (let def of defs) {
   const { list, matchers, stats } = planBuildings(P, cdef, stands);
   const plan = planLandmarks(P, def, land);
   // margins: the outline is clear of the corridor widened by this much more (m)
-  const LEVELS = [0, 2, 5, 10];
+  const LEVELS = [0, 2, 5, 10, 15, 20, 30, 40, 60];
   const corrs = LEVELS.map((m) => new Corridor(P, 1.0 + m));
   const inStand = (x, z) => stands.some((f) => {
     const a = (x - f.ox) * f.ax + (z - f.oz) * f.az, d = (x - f.ox) * f.dx + (z - f.oz) * f.dz;
@@ -112,6 +112,39 @@ for (let def of defs) {
       else rows.push([it.name, 'ok', `${ys.length} yachts (${Math.min(...lens).toFixed(0)}-${Math.max(...lens).toFixed(0)} m), ${ps.length} pontoons, clear by ${margin ? `${margin}+` : '<2'} m`]);
       continue;
     }
+    if (it.kind === 'link') {
+      // the one thing allowed over the road (src/landmarks.js LINK_CLEAR): every corridor point of its outline has the underside
+      // at least that high above the road there; nothing else of it (its ends) is in the corridor margin or on a stand
+      const lp = plan.parts.find((p) => p.it === it), ld = plan.dropped.find((d) => d.name === it.name);
+      if (!lp) {
+        fail(it.name, `left out: ${ld?.why ?? 'not placed'}`);
+        continue;
+      }
+      const pts = densify(lp.outline, 1);
+      const over = pts.map(([x, z]) => corrs[0].probe(x, z)).filter(Boolean);
+      const low = over.filter((pr) => lp.under - P.py[pr.i] < LINK_CLEAR).length;
+      const stand = pts.filter(([x, z]) => inStand(x, z)).length;
+      const least = over.length ? Math.min(...over.map((pr) => lp.under - P.py[pr.i])) : Infinity;
+      if (!over.length) fail(it.name, 'it never crosses the road: a link that does not cross is a block');
+      else if (low || stand) fail(it.name, `${low} corridor points under ${LINK_CLEAR} m clearance, ${stand} on a stand`);
+      else rows.push([it.name, 'ok', `${over.length} outline points over the corridor, underside ${least.toFixed(1)} m above the road at the lowest (needs ${LINK_CLEAR})`]);
+      // the exemption stays a link's alone: a link lowered under the clearance, and a tower, a block and a crane on the road, are all left out
+      const mid = pts.find(([x, z]) => corrs[0].probe(x, z)), mapAt = [mid[0], -mid[1]];
+      const probes = [
+        { ...it, name: 'lowered link', h0: 0, h: 12 },
+        { name: 'tower on the road', kind: 'tower', at: mapAt, w: 6, h: 20 },
+        { name: 'block on the road', kind: 'block', pts: [[mapAt[0] - 4, mapAt[1] - 4], [mapAt[0] + 4, mapAt[1] - 4], [mapAt[0] + 4, mapAt[1] + 4], [mapAt[0] - 4, mapAt[1] + 4]], h: 20, base: 'road' },
+        { name: 'crane on the road', kind: 'crane', at: mapAt, h: 20, jib: 30, yaw: 0 },
+      ];
+      for (const t of probes) {
+        const tp = planLandmarks(P, { ...def, landmarks: { items: [t] } }, land);
+        const mine = tp.parts.filter((q) => q.it === t);
+        const leak = t.name === 'lowered link' ? mine.length : mine.filter((q) => densify(q.outline, 1).some(([x, z]) => corrs[0].probe(x, z))).length;
+        if (leak) fail(it.name, `the exemption leaks: "${t.name}" was kept over the road`);
+        else rows.push([`  (${t.name})`, 'ok', 'left out or cut back off the corridor, as it must be']);
+      }
+      continue;
+    }
     const parts = plan.parts.filter((p) => p.it === it), dropped = plan.dropped.filter((d) => d.name === it.name);
     for (const d of dropped) fail(it.name, `left out: ${d.why}`);
     if (!parts.length && !dropped.length) {
@@ -119,6 +152,12 @@ for (let def of defs) {
       continue;
     }
     if (!parts.length) continue;
+    // (a block's diagrid, High only, stands 0.6 m proud of its walls: planLandmarks leaves it off where that reaches the corridor, which is a failure here)
+    for (const p of parts) {
+      if (!p.it.shell) continue;
+      const js = p.shell && judge(p.shell);
+      if (!p.shell || js.bad || js.stand) fail(it.name, 'its diagrid was left off: it would reach into the corridor');
+    }
     const j = parts.map((p) => judge(p.outline));
     const bad = j.reduce((s, x) => s + x.bad + x.stand, 0), margin = Math.min(...j.map((x) => x.margin));
     if (bad) fail(it.name, `${bad} outline points in the corridor or on a stand`);

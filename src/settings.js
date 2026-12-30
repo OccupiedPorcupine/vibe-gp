@@ -7,7 +7,7 @@ const KEY = 'vibegp.settings';
 const DEFAULTS = {
   tc: true, abs: true, damage: true,
   music: true, musicVol: 100, sound: true, sfxVol: 100,
-  ai: 21, aiPick: 'spread', aiLevel: 'normal', laps: 5, noResets: false, chaos: 40, safetyCar: true,
+  startTyre: 'medium', ai: 21, aiPick: 'spread', aiLevel: 'normal', laps: 5, noResets: false, chaos: 40, safetyCar: true,
   graphics: 'auto',
   glow: 100, // glow strength (%): scales the floodlight halos and LED strips, and the bloom on High (day and night)
   map: 'zoomed', // the minimap: 'full' (the whole track north-up) | 'zoomed' | 'tilted' (satnav-style)
@@ -28,6 +28,7 @@ const ROWS = [
   { tab: 'race', group: 'Driver aids', id: 'tc', name: 'Traction control', desc: 'Traction, stability and steering assists' },
   { tab: 'race', id: 'abs', name: 'ABS', desc: 'Anti-lock brakes' },
   { tab: 'race', id: 'damage', name: 'Damage', desc: 'Collision damage. Turning it off repairs the car' },
+  { tab: 'race', group: 'Tyres', id: 'startTyre', name: 'Starting tyres', desc: 'The compound you start the race on: soft grips most and wears fastest, hard the opposite. After that it\'s your pit stops (keys 1-3 pick the next set). Restarts the race', choices: ['soft', 'medium', 'hard'] },
   { tab: 'race', group: 'Opponents', id: 'ai', name: 'AI opponents', desc: 'How many AI cars you race: Off for a solo run, 3, 5, 10, or the full grid of 22 cars (at most 10 on Low graphics, 5 on phones and tablets). Restarts the race', choices: [0, 3, 5, 10, 21], labels: { 0: 'Off', 21: 'Full grid' } },
   { tab: 'race', id: 'aiPick', name: 'Which teams', desc: 'With less than the full grid: spread through the field, random, or the top teams. Restarts the race', choices: ['spread', 'random', 'top'], needs: 'ai' },
   { tab: 'race', id: 'aiLevel', name: 'Difficulty', desc: 'How hard the AI cars push. Restarts the race', choices: ['easy', 'normal', 'hard', 'expert'], needs: 'ai' },

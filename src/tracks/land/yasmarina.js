@@ -126,7 +126,7 @@ export default {
     [490, 'foot'], [970, 'foot'], [1590, 'foot'], [2190, 'foot'],
     [2760, 'road'],                 // road flyover
     [3125, 'foot'], [3625, 'foot'], [3995, 'foot'],
-    [4440, 'road'],                 // Yas Hotel link bridge
+    // (the Yas Hotel link at about 4440 is a landmark now: landmarks/yasmarina.js)
     [4640, 'foot'], [4795, 'foot'],
     [5265, 'gantry'],               // start gantry
   ],
@@ -146,8 +146,8 @@ export default {
   ground: 'paved',
   scenery: { desert: false, palms: true, trees: 0.02, illuminated: true },
   areas: [
-    // Yas Hotel footprints: the OSM outline crosses the track so the game drops it, leaving
-    // sea under the east ring
+    // Yas Hotel hardstanding: the wings (landmarks/yasmarina.js) stand on it; the generated OSM building crosses the
+    // track so the game drops it, which would leave sea under the east ring
     { kind: 'concrete', noTrees: true, pts: [[105, -204], [126, -199], [148, -215], [162, -258], [162, -313], [145, -334], [124, -329], [110, -302], [102, -248]] },
     { kind: 'concrete', noTrees: true, pts: [[-67, -291], [-45, -272], [4, -267], [45, -272], [53, -288], [31, -307], [-34, -313]] },
     // quay between the marina and the wall, north of 4520-4700
@@ -180,8 +180,8 @@ building. Pontoons and yachts are not expressible.
 
 Yas Hotel: two curved buildings under a wavy gridshell (lit by changing LED colours at night), a
 ring to the east of the track and an oval to the west, joined by a neck crossing over the track at
-about 4440 (a 'road' bridge stands in for it). The hotel itself is NOT drawn: only flat concrete
-footprints in 'areas'. Pale cream concrete fills the triangle at 3990-4120 left and the strips at
+about 4440. The wings, podium and the link are drawn (landmarks/yasmarina.js, from the OSM building parts, without the
+gridshell); 'areas' keeps the concrete they stand on. Pale cream concrete fills the triangle at 3990-4120 left and the strips at
 4300-4390 and 4485-4530 right. The real pit exit runs in a tunnel near Turn 1 (from general
 knowledge, not visible on the imagery); the game's pit lane merges just before Turn 1.`,
 };
