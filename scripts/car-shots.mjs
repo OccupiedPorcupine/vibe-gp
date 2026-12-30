@@ -5,6 +5,8 @@
 //
 //   node scripts/car-shots.mjs <outDir> [--team=mclaren] [--track=monza] [--quality=high,low]
 //        [--spots=studio,track] [--w=1600 --h=900] [--tag=before] [--build=22] [--webgpu]
+//        [--asset=/abs/car.glb]  (WIP #364: the studio shows a model file's body)
+//        [--q=&assetDebug=1]  (extra query for the studio pages)
 //
 // Writes <outDir>/<spot>-<quality>-<view>[-tag].png, plus <spot>-<quality>-grid[-tag].png in
 // the studio (all six in one picture). Keep outDir outside the repo (the scratchpad). Prints
@@ -17,7 +19,7 @@
 // Needs playwright-core (PLAYWRIGHT_FROM: a node_modules folder that has it) and Chrome.
 import { createRequire } from 'node:module';
 import { mkdirSync, existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { join, resolve, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'vite';
 import { SHOT_VIEWS, SHOT_ORDER } from '../src/carShots.js';
@@ -49,7 +51,13 @@ if (!CHROME) throw new Error('Chrome not found (set CHROME=path)');
 
 const root = resolve(import.meta.dirname, '..');
 mkdirSync(outDir, { recursive: true });
-const server = await createServer({ root, logLevel: 'error', server: { port: 0, strictPort: false } });
+// --asset=/abs/car.glb (WIP, #364): the studio shows that model file's body (src/carAsset.js),
+// served from outside the repo
+const ASSET = opt.asset ? resolve(opt.asset) : null;
+const server = await createServer({
+  root, logLevel: 'error',
+  server: { port: 0, strictPort: false, ...(ASSET ? { fs: { allow: [root, dirname(ASSET)] } } : {}) },
+});
 await server.listen();
 const base = server.resolvedUrls.local[0].replace(/\/$/, '');
 const browser = await chromium.launch({
@@ -80,7 +88,7 @@ async function studio(qual, qp) {
   const views = [...SHOT_ORDER.map((v) => [v, `shot-${v}`]), ['grid', 'shots']];
   for (const [name, view] of views) {
     const page = await browser.newPage({ viewport: { width: W, height: H } });
-    await page.goto(`${base}/studio.html?team=${TEAM}&view=${view}&w=${W}&h=${H}&${qp}${GL}`);
+    await page.goto(`${base}/studio.html?team=${TEAM}&view=${view}&w=${W}&h=${H}&${qp}${GL}${ASSET ? `&asset=/@fs${ASSET}` : ''}${opt.q ?? ''}`);
     await page.waitForFunction(() => window.__studio?.ready, null, { timeout: 120000 });
     const st = await page.evaluate(() => window.__studio);
     if (st.error) throw new Error(`studio ${view}: ${st.error}`);

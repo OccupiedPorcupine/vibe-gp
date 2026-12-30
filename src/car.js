@@ -277,6 +277,8 @@ export class Car {
       }
       return plain.get(hex);
     };
+    // for a model-file body (src/carAsset.js): the same paint, decals and race number
+    this.liveryKit = { raceNumber, livery, paint };
     const W = team.wings;
     const wings = {
       frontMain: paint(W.frontMain, 'frontMain'), frontFlaps: paint(W.frontFlaps), frontTop: paint(W.frontTopFlap),

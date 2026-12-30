@@ -10,6 +10,7 @@
 //   &damage=1: a damaged car with its broken parts beside it (see damageTest);
 //   &boxes=1: the collision boxes and damage points over it
 //   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
+//   &asset=<url>: WIP (#364), the car body from a .glb (src/carAsset.js)
 //   view=shots: the fixed camera rig (src/carShots.js, scripts/car-shots.mjs) as a grid;
 //   view=shot-<name> one of its views (front34 side rear34 top cockpit chase)
 //
@@ -25,6 +26,7 @@ import { GTCar } from './gtCar.js';
 import { BOXES } from './carShape.js';
 import { PARTS } from './damage.js';
 import { SHOT_VIEWS, SHOT_ORDER } from './carShots.js';
+import { applyCarAsset } from './carAsset.js';
 
 setDecalResolution(4200); // close-ups for comparing against photos: the logos at full sharpness
 
@@ -104,6 +106,8 @@ async function main() {
   const car = gt ? new GTCar() : new Car(team, { ai: q.has('ai') });
   scene.add(car.group);
   car.update(PARKED, 0, gt ? 'orange' : undefined);
+  // WIP (#364): the body from a model file instead (src/carAsset.js)
+  if (q.has('asset') && !gt) await applyCarAsset(car, q.get('asset'), { debug: q.has('assetDebug') });
   if (q.has('lod') && car.setLodLevel) car.setLodLevel(+q.get('lod'), true);
   if (q.has('aero') && car.setActiveAero) car.setActiveAero(+q.get('aero') || 1); // active aero opened
   if (q.has('explode') && car.parts) explode(car, +q.get('explode') || 0.4);
