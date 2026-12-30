@@ -115,9 +115,15 @@ import { MOBILE } from './quality.js';
 import { nightU, glowU } from './night.js';
 import { Builder, Corridor, hex, densify, inPoly, polyArea, clipHalf, rng, nameSeed, segDist, bbox } from './cityscape.js';
 import { OCC } from './terrainCore.js';
+import { KERB_WIDTH } from './trackPath.js';
 
 const TILE = 350; // as the city's tiles
 const CLEAR = 1.0; // parts keep this far back from the walls (m), as the buildings do
+/** A canopy's underside above the ground at u (0..1 across its axis; the V's spine low). */
+export function canopyUnder(it, u) {
+  const h0 = it.h0 ?? 13, h1 = it.h1 ?? 22;
+  return h0 + (h1 - h0) * Math.pow(it.v ? Math.abs(2 * u - 1) : u, it.curve ?? 1.3) - (it.t ?? 0.5);
+}
 export const LINK_CLEAR = 6; // m: the least a link's underside may be above the road where it crosses the corridor (#188)
 const w = ([x, y]) => [x, -y]; // map -> world (x, z)
 const ats = (at) => (Array.isArray(at?.[0]) ? at : [at]);
@@ -209,6 +215,8 @@ export function planLandmarks(P, def, land = null, low = false) {
       const hit = (q) => corridor.probe(q[0], q[1]);
       const tris = THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), []);
       const pieces = [];
+      let least = Infinity; // the lowest underside over the corridor (m above the ground)
+      const roadLim = (i, side) => P.hwI[i] + KERB_WIDTH;
       for (const [i0, i1, i2] of tris) {
         const tri = [ring[i0], ring[i1], ring[i2]], us = tri.map(u), lo = Math.floor(Math.min(...us) * N), hi = Math.min(N - 1, Math.floor(Math.max(...us) * N));
         for (let k = lo; k <= hi; k++) {
@@ -222,13 +230,21 @@ export function planLandmarks(P, def, land = null, low = false) {
             if (r2.length >= 3) r2 = clipHalf(r2, a[0], a[1], dz, -dx, -(m + 1) * SLICE);
             if (r2.length < 3 || Math.abs(polyArea(r2)) < 0.05) continue;
             const c = [r2.reduce((s2, r) => s2 + r[0], 0) / r2.length, r2.reduce((s2, r) => s2 + r[1], 0) / r2.length];
-            if ([...r2, c, ...r2.map((r, n2) => [(r[0] + r2[(n2 + 1) % r2.length][0]) / 2, (r[1] + r2[(n2 + 1) % r2.length][1]) / 2])].some(hit)) continue;
+            const smp = [...r2, c, ...r2.map((r, n2) => [(r[0] + r2[(n2 + 1) % r2.length][0]) / 2, (r[1] + r2[(n2 + 1) % r2.length][1]) / 2])];
+            // over the road surface (+ kerbs) or the pit lane: never. Over the run-off (the rest of the corridor): only as a link may, its underside at least LINK_CLEAR above it
+            if (smp.some((q2) => corridor.probe(q2[0], q2[1], roadLim, false) || corridor.probe(q2[0], q2[1], () => 0, true))) continue;
+            const over = smp.filter(hit);
+            if (over.length) {
+              const lowest = Math.min(...over.map((q2) => canopyUnder(it, u(q2))));
+              if (lowest < LINK_CLEAR) continue;
+              least = Math.min(least, lowest);
+            }
             pieces.push(r2);
           }
         }
       }
       const posts = it.posts ? densify(ring, it.posts).filter(([x, z]) => ![[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oz]) => hit([x + ox, z + oz]))) : [];
-      if (pieces.length) out.parts.push({ it, kind: 'canopy', x: ring[0][0], z: ring[0][1], pieces, posts, u, far: true });
+      if (pieces.length) out.parts.push({ it, kind: 'canopy', x: ring[0][0], z: ring[0][1], pieces, posts, u, least, far: true });
       else out.dropped.push({ name: it.name, why: 'no piece clear of the corridor' });
     } else if (it.kind === 'skyline') {
       for (const [h, pts, col, id] of it.towers) {
@@ -1210,7 +1226,7 @@ function buildBanking(pl, p, field, low) {
  */
 function buildCanopy(pl, p, field, low) {
   const it = p.it, h0 = it.h0 ?? 13, h1 = it.h1 ?? 22, curve = it.curve ?? 1.3, T = it.t ?? 0.5, col = hex(it.color ?? 0xd9dcdf), under = hex(it.underColor ?? 0xf2f2f0);
-  const hOf = (u) => h0 + (h1 - h0) * Math.pow(it.v ? Math.abs(2 * u - 1) : u, curve);
+  const hOf = (u) => canopyUnder(it, u) + T;
   const vert = ([x, z], dy = 0) => [x, field.sample(x, z).y + hOf(p.u([x, z])) + dy, z];
   const nrm = (a, b, c) => { const u1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v1 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; const m = [u1[1] * v1[2] - u1[2] * v1[1], u1[2] * v1[0] - u1[0] * v1[2], u1[0] * v1[1] - u1[1] * v1[0]]; const l = Math.hypot(...m) || 1; return m.map((c2) => c2 / l); };
   for (const q of p.pieces) {
