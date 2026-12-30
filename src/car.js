@@ -537,6 +537,9 @@ export class Car {
    *          rearEndplateL/R
    *   tilt (unsprung): wheelFL/FR/RL/RR (tyre, rim, cover, brake disc spin; the brake drum
    *          and uprightFL/FR/RL/RR steer with it)
+   * That is where each group hangs so that it moves right; what each part is bolted to (the
+   * load path back to the survival cell, for #353) is carParts.js JOINTS, which must list
+   * every id here (scripts/carshape-check.mjs checks it).
    */
   buildParts() {
     const S = this.shape, D = this.D, M = this.mats, b = this.body;
