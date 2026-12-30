@@ -40,6 +40,10 @@
 //       // underside is lower is left out, and nothing but a link may be over the road). Its ends stand clear of the
 //       // corridor, with no pier in it.
 //       { name, kind: 'link', pts: [[x, y], ...], h0: 9, h: 18, base: 'road', color, style: 'glass' },
+//       // a Ferris wheel: its axle `hub` m above the base at `at`, radius r, its plane along map bearing `bearing` (degrees
+//       // clockwise from north): a rim of two steel rings, spokes, `cabins` cabins hanging upright, an A-frame to the ground, and
+//       // (night) LEDs along the rim. Kept clear of the corridor like a tower (its plane's strip, legs included)
+//       { name, kind: 'wheel', at: [x, y], r: 21, hub: 24, bearing: 143, cabins: 20, base, color: 0xdfe3e6, led: 0xffe2a0 },
 //       // a tower crane on a footprint's top (`on`), its jib toward map bearing `yaw` (degrees)
 //       { name, kind: 'crane', at, on: 'footprint name', h: 24, jib: 42, yaw: 90 },
 //     ],
@@ -149,6 +153,13 @@ export function planLandmarks(P, def, land = null) {
         }
         else out.dropped.push({ name: it.name, why: 'nothing of it is left outside the corridor' });
       }
+    } else if (it.kind === 'wheel') {
+      const [x, z] = w(it.at);
+      const a = ((it.bearing ?? 0) * Math.PI) / 180, ux = Math.sin(a), uz = -Math.cos(a); // the plane's direction, map bearing -> world
+      const L = it.r + 2.5, D = 4; // (the rim, the legs and the cabins: a strip along the plane)
+      const outline = [[x - ux * L - uz * D, z - uz * L + ux * D], [x + ux * L - uz * D, z + uz * L + ux * D], [x + ux * L + uz * D, z + uz * L - ux * D], [x - ux * L + uz * D, z - uz * L - ux * D]];
+      if (clear(outline)) out.parts.push({ it, kind: 'wheel', x, z, ux, uz, outline });
+      else out.dropped.push({ name: it.name, why: 'its rim or legs reach into the corridor' });
     } else if (it.kind === 'crane') {
       const [x, z] = w(it.at);
       const a = ((it.yaw ?? 0) * Math.PI) / 180, fx = Math.sin(a), fz = -Math.cos(a); // map bearing -> world
@@ -487,6 +498,38 @@ function buildShell(pl, leds, ring, top, cfg) {
   }
 }
 
+/**
+ * A Ferris wheel (the `wheel` kind): two steel rim rings 1.4 m apart, spokes to each cabin, the cabins hanging upright, a hub, an
+ * A-frame to the ground and LEDs along the rim (a real light source at night: #148). Low (`low`): a rim of 16 segments, spokes to every
+ * other cabin and no LEDs.
+ */
+function buildWheel(pl, leds, p, base, low) {
+  const it = p.it, R = it.r, hubY = base + (it.hub ?? R + 3), cabins = it.cabins ?? 20, M = low ? 16 : Math.max(24, cabins * 2);
+  const steel = hex(it.color ?? 0xdfe3e6), cabCol = hex(it.cabinColor ?? 0xc9d3d9), tube = Math.max(0.14, R * 0.012);
+  const { ux, uz } = p, nx = -uz, nz = ux, half = Math.max(0.7, R * 0.03);
+  const at = (a, rr, side) => [p.x + ux * Math.cos(a) * rr + nx * half * side, hubY + Math.sin(a) * rr, p.z + uz * Math.cos(a) * rr + nz * half * side];
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < M; k++) pl.bar(at((k / M) * Math.PI * 2, R, side), at(((k + 1) / M) * Math.PI * 2, R, side), tube * 1.2, steel);
+    for (let k = 0; k < cabins; k += low ? 2 : 1) pl.bar(at(0, 0, side), at((k / cabins) * Math.PI * 2, R, side), tube * 0.7, steel);
+  }
+  for (let k = 0; k < M; k += 4) pl.bar(at((k / M) * Math.PI * 2, R, -1), at((k / M) * Math.PI * 2, R, 1), tube * 0.7, steel); // (cross ties)
+  const cb = Math.max(1.4, R * 0.075);
+  for (let k = 0; k < cabins; k++) {
+    const a = (k / cabins) * Math.PI * 2, [cx, cy, cz] = at(a, R, 0);
+    pl.box(cx, cy - cb * 1.5, cz, ux, uz, cb * 1.3, cb, half * 2 + 1.4, cabCol, [0.3, 0.2]);
+  }
+  pl.box(p.x, hubY - 1.2, p.z, ux, uz, 2.4, 2.4, half * 2 + 2.4, steel, [0.5, 0.5]);
+  // the A-frame: two legs a side from the axle to the ground, splayed along the plane
+  const foot = R * 0.5;
+  for (const side of [-1, 1]) for (const f of [-1, 1]) pl.bar([p.x + nx * half * side * 1.2, hubY, p.z + nz * half * side * 1.2], [p.x + ux * foot * f + nx * half * side * 2.2, base, p.z + uz * foot * f + nz * half * side * 2.2], tube * 1.6, steel);
+  if (!low) {
+    for (let k = 0; k < M; k += 2) {
+      const [x, y, z] = at((k / M) * Math.PI * 2, R, 0);
+      leds.box(x, y - 0.2, z, 1, 0, 0.5, 0.5, 0.5, [1, 1, 1]);
+    }
+  }
+}
+
 /** A dome on a drum, a lantern on top. */
 function buildDome(F, pl, p, base) {
   const it = p.it, col = hex(it.color ?? 0xe9dcc0), capCol = hex(it.capColor ?? 0x5f9b84);
@@ -677,6 +720,11 @@ export function buildLandmarks(P, field, land, group, def, city) {
       buildTower(tile(facade, p.x, p.z), pl, p, Math.min(base, field.sample(p.x, p.z).y) - 1, base, MOBILE);
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
+    else if (p.kind === 'wheel') {
+      const led = p.it.led ?? 0xffe2a0;
+      if (!leds.has(led)) leds.set(led, new Builder());
+      buildWheel(pl, new Plain(leds.get(led)), p, baseAt(p.it, p.x, p.z), MOBILE);
+    }
     else if (p.kind === 'block') {
       const base = baseAt(p.it, p.x, p.z);
       buildBlock(tile(facade, p.x, p.z), pl, p, base, Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)));
