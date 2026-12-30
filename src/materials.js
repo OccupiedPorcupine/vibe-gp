@@ -595,6 +595,49 @@ export function layered(m, level) {
   return m;
 }
 
+/**
+ * Painted or bare concrete wall (#355), for buildings: ~1-8 m stains, rain runs down from the roof
+ * line, fine pits with bump near the camera. A function of world position (merged meshes); Low
+ * keeps the flat colour.
+ */
+export function wallMaterial(hex, roughness = 0.85) {
+  if (MOBILE) return simpleMaterial(hex, roughness);
+  const m = new THREE.MeshStandardNodeMaterial();
+  const p = positionWorld, near = smoothstep(90.0, 20.0, length(cameraPosition.sub(positionWorld)));
+  const across = p.x.add(p.z);
+  const blotch = tnoise(p.xz, 0.12).r.mul(0.6).add(tnoise(p.xz, 0.7).g.mul(0.4));
+  const streak = smoothstep(0.5, 0.72, tnoise(vec2(across.mul(1.3), p.y.mul(0.12)), 1.0).g);
+  const fine = tnoise(vec2(across.mul(3.0), p.y.mul(3.0)), 0.3).a;
+  m.colorNode = mix(color(hex).mul(blotch.sub(0.5).mul(0.3).add(1.0)), color(hex).mul(0.62), streak.mul(0.35).mul(near.mul(0.6).add(0.4)));
+  m.roughnessNode = float(roughness).add(fine.sub(0.5).mul(0.1));
+  m.metalnessNode = float(0.0);
+  m.normalNode = bumpMap(fine.mul(near), 0.04);
+  return m;
+}
+
+/**
+ * Roller shutter / sheet-metal door (#355): horizontal ribs ~8 cm apart (a bump, so they catch the
+ * light), scuffed along the bottom and grimed in patches. Roughness stays above ~0.45 so floodlights
+ * don't bloom off it at night. Low keeps the flat material.
+ */
+export function shutterMaterial(hex, roughness = 0.55, metalness = 0.4) {
+  if (MOBILE) return simpleMaterial(hex, roughness, metalness);
+  const m = new THREE.MeshStandardNodeMaterial();
+  const p = positionWorld, near = smoothstep(60.0, 12.0, length(cameraPosition.sub(positionWorld)));
+  const across = p.x.add(p.z);
+  const rib = smoothstep(0.0, 0.5, abs(fract(p.y.div(0.08)).sub(0.5)).mul(2.0)); // 0 on the groove, 1 on the crest
+  const grime = smoothstep(0.45, 0.68, tnoise(vec2(across.mul(0.5), p.y.mul(0.4)), 0.5).r);
+  const scuff = smoothstep(0.55, 0.75, tnoise(vec2(across.mul(1.5), p.y.mul(2.0)), 0.7).g).mul(0.6);
+  let c = color(hex).mul(mix(float(0.88), float(1.0), rib.mul(near)));
+  c = mix(c, c.mul(0.62), grime.mul(0.5).mul(near.mul(0.6).add(0.4)));
+  c = mix(c, c.mul(0.7), scuff.mul(near));
+  m.colorNode = c;
+  m.roughnessNode = float(roughness).add(grime.mul(0.12)).add(scuff.mul(0.1));
+  m.metalnessNode = float(metalness).mul(float(1).sub(grime.mul(0.4)));
+  m.normalNode = bumpMap(rib.mul(near), 0.05);
+  return m;
+}
+
 export function simpleMaterial(hex, roughness = 0.6, metalness = 0) {
   const m = new THREE.MeshStandardNodeMaterial();
   m.colorNode = color(hex);

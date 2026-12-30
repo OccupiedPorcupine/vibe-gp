@@ -7,7 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxGeometry, ribbonGeometry, drapedPlane, poseFrame, ribbonQuadHeight } from './geometry.js';
 import { mergeStatic, freezeStatic } from './staticScene.js';
 import {
-  asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, layered,
+  asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, wallMaterial, layered,
   gravelMaterial, sausageMaterial, pavedMaterial, runoffMaterial, waterMaterial, fineGrain,
 } from './materials.js';
 import { buildGarageFronts, buildLimitNumerals } from './pitBoxes.js';
@@ -779,7 +779,7 @@ export class Track {
     const count = j1 - j0 + 1;
     const back = Array.from({ length: count }, (_, k) => pit.garageDepthAt(j0 + k));
     const nIn = (j) => [-pit.leftX(j) * o, 0, -pit.leftZ(j) * o]; // facing the lane
-    const concrete = simpleMaterial(0xd9d6cf, 0.85);
+    const concrete = wallMaterial(0xd9d6cf, 0.85);
     // the front face, with an opening cut in it for each team's garage (src/pitInterior.js): whole between them, a lintel over each
     const openings = garageOpenings(pit, j0, j1);
     const fr = (ja, jb, y0, y1) => ribbonGeometry(jb - ja + 1, (m) => { const j = ja + m, k = j - j0; return { a: at(j, front(j), y0), b: at(j, front(j), y1), na: nIn(j), uva: [k, y0 / height], uvb: [k, y1 / height] }; });
