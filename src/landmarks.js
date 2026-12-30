@@ -80,6 +80,10 @@
 //       // (inside the generated land's range, 880 m of the lap, the land's own water says where it is wet; beyond it `over: [[from, to], ...]`
 //       // gives the metres along the line that are over water and `level` the water / ground level there)
 //       { name, kind: 'truss', pts: [[x, y], ...], w: 23.1, clear: 36.6, grade: 0.05, pier: 60, peak: 40, color: 0x7d8a8d },
+//       // a banked road (the old Monza banking): each polyline of `lines` (map metres, along the road's middle; cut where its edges reach the corridor, the runs of 40 m or more kept) is a ribbon `w` m wide whose outer
+//       // side (away from the bend's centre) climbs `rise` m, in a parabola (steepest at the outer edge: 2 rise / w), with a concrete wall under it down
+//       // to the ground, a low lip along the top, and its ends faired down to the ground over 40 m. Far (one shared tile)
+//       { name, kind: 'banking', lines: [[[x, y], ...], ...], w: 15.5, rise: 6.2, color: 0xa9a69f },
 //       // a tower crane on a footprint's top (`on`), its jib toward map bearing `yaw` (degrees)
 //       { name, kind: 'crane', at, on: 'footprint name', h: 24, jib: 42, yaw: 90 },
 //     ],
@@ -162,6 +166,32 @@ export function planLandmarks(P, def, land = null) {
       const bad = densify(line, 4).filter(([x, z]) => corridor.probe(x, z)).length;
       if (bad) out.dropped.push({ name: it.name, why: `${bad} points of its line are in the corridor` });
       else out.parts.push({ it, kind: 'truss', x: line[0][0], z: line[0][1], line, outline: line, far: true });
+    } else if (it.kind === 'banking') {
+      // each line is cut where its edges reach the corridor (the banking meets or crosses the road: Monza's oval and the circuit): the runs between that
+      // are clear for 40 m or more are kept, each its own ribbon (its ends faired down to the ground)
+      const half = (it.w ?? 15.5) / 2 + 1;
+      for (const ln of it.lines) {
+        const dl = densify(ln.map(w), 4);
+        const ok = dl.map(([x, z], i) => {
+          const [tx, tz] = dir(dl[Math.max(0, i - 1)], dl[Math.min(dl.length - 1, i + 1)]);
+          return ![[0, 0], [-tz * half, tx * half], [tz * half, -tx * half]].some(([dx, dz]) => corridor.probe(x + dx, z + dz));
+        });
+        for (let i = 0; i < dl.length;) {
+          if (!ok[i]) { i++; continue; }
+          let j = i;
+          while (j + 1 < dl.length && ok[j + 1]) j++;
+          const line = dl.slice(i, j + 1);
+          if (line.length >= 11) {
+            const edges = [[], []];
+            line.forEach((q, k) => {
+              const [tx, tz] = dir(line[Math.max(0, k - 1)], line[Math.min(line.length - 1, k + 1)]);
+              edges[0].push([q[0] - tz * half, q[1] + tx * half]); edges[1].push([q[0] + tz * half, q[1] - tx * half]);
+            });
+            out.parts.push({ it, kind: 'banking', x: line[0][0], z: line[0][1], line, outline: [...edges[0], ...edges[1].reverse()], far: true });
+          }
+          i = j + 1;
+        }
+      }
     } else if (it.kind === 'skyline') {
       for (const [h, pts, col, id] of it.towers) {
         const ring = pts.map(w);
@@ -1088,6 +1118,54 @@ function buildPontoon(pl, p) {
   cap(pl, p.pts, y, col, [0.9, 0]);
 }
 
+/**
+ * The banked road (the `banking` kind): along the line every STEP m, a ribbon whose height rises across it as rise * u^2 (u = 0 at the inner edge, 1 at the
+ * outer, so the outer edge is the steepest: 2 rise / w), a concrete wall down from the outer edge to the ground, a lip on the top, and a cap at each end
+ * (the ribbon faired to the ground over 40 m there). The outer side is away from the centre of the line's bend (its net turn).
+ */
+function buildBanking(pl, p, field, low) {
+  const it = p.it, W = it.w ?? 15.5, RISE = it.rise ?? 6.2, col = hex(it.color ?? 0xa9a69f), lipCol = hex(0xc4c1ba), STEP = low ? 12 : 6, FAIR = 40, LIP = 0.9, NU = low ? 3 : 5;
+  const dense = [];
+  for (let k = 0; k + 1 < p.line.length; k++) {
+    const a = p.line[k], b = p.line[k + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / STEP));
+    for (let m = 0; m < n; m++) dense.push([a[0] + ((b[0] - a[0]) * m) / n, a[1] + ((b[1] - a[1]) * m) / n]);
+  }
+  dense.push(p.line[p.line.length - 1]);
+  const n = dense.length;
+  const fr = dense.map(([x, z], i) => { const [tx, tz] = dir(dense[Math.max(0, i - 1)], dense[Math.min(n - 1, i + 1)]); return { x, z, tx, tz, nx: -tz, nz: tx }; });
+  let turn = 0;
+  for (let i = 1; i + 1 < n; i++) turn += fr[i - 1].tx * fr[i + 1].tz - fr[i - 1].tz * fr[i + 1].tx;
+  const o = turn > 0 ? -1 : 1; // which side of the normal is the outer one
+  const g = fr.map((f) => field.sample(f.x, f.z).y);
+  let acc = 0; const dist = [0]; for (let i = 1; i < n; i++) { acc += Math.hypot(fr[i].x - fr[i - 1].x, fr[i].z - fr[i - 1].z); dist.push(acc); }
+  const rise = dist.map((d) => { const t = Math.min(1, Math.min(d, acc - d) / FAIR); return RISE * t * t * (3 - 2 * t); });
+  const pt = (i, u, extra = 0) => { const s = o * (2 * u - 1) * (W / 2); return [fr[i].x + fr[i].nx * s, g[i] + rise[i] * u * u + extra, fr[i].z + fr[i].nz * s]; };
+  const ground = (i, u) => { const q = pt(i, u); return [q[0], g[i] - 0.5, q[2]]; };
+  const nrm = (a, b, c) => { const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; let m = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]]; const l = Math.hypot(...m) || 1; m = m.map((c2) => c2 / l); return m[1] < 0 ? m.map((c2) => -c2) : m; };
+  for (let i = 0; i + 1 < n; i++) {
+    for (let j = 0; j < NU; j++) {
+      const u0 = j / NU, u1 = (j + 1) / NU, q = [pt(i, u0), pt(i + 1, u0), pt(i + 1, u1), pt(i, u1)];
+      pl.quad(o > 0 ? q : [q[3], q[2], q[1], q[0]], nrm(q[0], q[1], q[2]), col, [0.85, 0]);
+    }
+    // the outer wall, from the ground to the edge, and the lip on top (its top and its inner face)
+    const w0 = ground(i, 1), w1 = ground(i + 1, 1), t0 = pt(i, 1), t1 = pt(i + 1, 1);
+    const sgn = o, wn = [sgn * fr[i].nx, 0, sgn * fr[i].nz];
+    pl.quad(sgn > 0 ? [w0, w1, t1, t0] : [w1, w0, t0, t1], wn, col, [0.9, 0]);
+    const l0 = pt(i, 1, LIP), l1 = pt(i + 1, 1, LIP), m0 = pt(i, 1 - 0.5 / W, LIP), m1 = pt(i + 1, 1 - 0.5 / W, LIP), r0 = pt(i, 1 - 0.5 / W), r1 = pt(i + 1, 1 - 0.5 / W);
+    pl.quad(o > 0 ? [m0, m1, l1, l0] : [m1, m0, l0, l1], [0, 1, 0], lipCol, [0.8, 0]);
+    pl.quad(o > 0 ? [r1, r0, m0, m1] : [r0, r1, m1, m0], [-wn[0], 0, -wn[2]], lipCol, [0.8, 0]);
+    pl.quad(o > 0 ? [t0, t1, l1, l0] : [t1, t0, l0, l1], wn, lipCol, [0.8, 0]);
+  }
+  // the caps: the ribbon's profile down to the ground at each end
+  for (const [i, sg] of [[0, -1], [n - 1, 1]]) {
+    for (let j = 0; j < NU; j++) {
+      const u0 = j / NU, u1 = (j + 1) / NU, q = [ground(i, u0), ground(i, u1), pt(i, u1), pt(i, u0)];
+      const nn = [sg * fr[i].tx, 0, sg * fr[i].tz];
+      pl.quad(sg * o > 0 ? q : [q[1], q[0], q[3], q[2]], nn, col, [0.9, 0]);
+    }
+  }
+}
+
 /** A tower crane on a roof: lattice mast (a slim box), slewing jib and counter-jib, cab, and its aviation lamp. */
 function buildCrane(pl, lamps, p, base) {
   const it = p.it, yel = hex(0xe0b020), grey = hex(0x8a8d90);
@@ -1139,6 +1217,15 @@ export function buildLandmarks(P, field, land, group, def, city) {
       }
     }
   }
+  // the banked roads: trees keep off them too
+  for (const p of plan.parts.filter((q) => q.kind === 'banking')) {
+    const r = (p.it.w ?? 15.5) / 2 + 2;
+    for (const [x, z] of densify(p.line, 3)) {
+      for (let gx = Math.floor((x - r) / OCC); gx <= Math.floor((x + r) / OCC); gx++) {
+        for (let gz = Math.floor((z - r) / OCC); gz <= Math.floor((z + r) / OCC); gz++) city?.occCells?.add(gx * 100003 + gz);
+      }
+    }
+  }
   for (const p of plan.parts) {
     const pl = new Plain(tile(plain, p.x ?? 0, p.z ?? 0, p.far)); // (far towers, the skyline: one shared tile)
     if (p.kind === 'tower') {
@@ -1146,6 +1233,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
       buildTower(tile(facade, p.x, p.z), pl, p, Math.min(base, field.sample(p.x, p.z).y) - 1, base, MOBILE);
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'truss') buildTruss(pl, p, field, land, MOBILE, P);
+    else if (p.kind === 'banking') buildBanking(pl, p, field, MOBILE);
     else if (p.kind === 'geodesic') buildGeodesic(pl, p, baseAt(p.it, p.x, p.z), MOBILE);
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'loft') buildLoft(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z), Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)), MOBILE);
