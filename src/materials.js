@@ -263,7 +263,7 @@ export function grassMaterial(ground = 'grass') {
   // steep ground (cut banks, cliffs, the sides of cuttings) is bare rock, whatever the land says:
   // layered strata by height, tinted per ground
   const slope = float(1).sub(normalWorld.y);
-  const rockOn = smoothstep(0.2, 0.38, slope);
+  const rockOn = smoothstep(0.09, 0.2, slope).mul(smoothstep(0.3, 0.55, mid));
   const rockCols = { desert: [0xb39a74, 0x8f7a5a], dry: [0x8b8478, 0x6e675d], tropical: [0x7d5a46, 0x5e4334], city: [0x9a948a, 0x777168] }[ground] ?? [0x7f7a70, 0x5f5a52];
   const strata = sin(positionWorld.y.mul(2.3).add(mid.mul(6.0))).mul(0.5).add(0.5);
   const rock = mix(color(rockCols[0]), color(rockCols[1]), strata.mul(0.6).add(clump.mul(0.4))).mul(float(1).sub(near.mul(0.12)));
