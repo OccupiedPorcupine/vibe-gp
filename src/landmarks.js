@@ -32,7 +32,9 @@
 //       // a block: any outline (`pts`, map metres) as a windowed prism from the ground (or from `h0` above `base`) to `h` above
 //       // `base`, with a flat roof. Unlike a footprint it needs no generated building under it, and it is cut back off the
 //       // corridor where it reaches it (as a pontoon is). style: 'glass' | 'masonry' | 'frame'
-//       { name, kind: 'block', pts: [[x, y], ...], h: 47, base: 'road', color: 0xb9c4cc, style: 'glass' },
+//       { name, kind: 'block', pts: [[x, y], ...], h: 47, base: 'road', color: 0xb9c4cc, style: 'glass',
+//         shell: { rows: 3, bay: 7, crown: 5, led: 0x35c9ff } },   // optional: a steel diagrid (diamond lattice) round the top
+//                              // `rows` bays tall, its crest waving up to `crown` m above the roof, LEDs in the nodes (night). High only.
 //       // a link: a block that crosses the road overhead (a hotel's bridge between its wings). Its underside, `h0` above
 //       // the road where it crosses, must clear LINK_CLEAR m: that is the one exemption from the corridor (a link whose
 //       // underside is lower is left out, and nothing but a link may be over the road). Its ends stand clear of the
@@ -74,6 +76,18 @@ const ats = (at) => (Array.isArray(at?.[0]) ? at : [at]);
 
 /** A circle as an outline (world xz). */
 const circle = (x, z, r, n = 12) => Array.from({ length: n }, (_, k) => [x + Math.cos((k / n) * Math.PI * 2) * r, z + Math.sin((k / n) * Math.PI * 2) * r]);
+
+/** A CCW ring (world xz) moved outward by d metres at every vertex (along the mean of its two edges' normals). */
+function offsetRing(ring, d) {
+  const n = ring.length;
+  return ring.map((a, k) => {
+    const p = ring[(k + n - 1) % n], q = ring[(k + 1) % n];
+    const [ax, az] = dir(p, a), [bx, bz] = dir(a, q);
+    let nx = az + bz, nz = -(ax + bx);
+    const l = Math.hypot(nx, nz) || 1;
+    return [a[0] + (nx / l) * d, a[1] + (nz / l) * d];
+  });
+}
 
 /** Unit vector and length of a - b. */
 function dir(a, b) {
@@ -128,7 +142,11 @@ export function planLandmarks(P, def, land = null) {
           if (!worst) break;
           ring = clipHalf(ring, worst.ox, worst.oz, worst.nx, worst.nz, worst.lim + 0.15);
         }
-        if (ring.length >= 3 && polyArea(ring) > 20 && clear(ring)) out.parts.push({ it, kind: 'block', x: cx, z: cz, ring, outline: ring });
+        if (ring.length >= 3 && polyArea(ring) > 20 && clear(ring)) {
+          // (its diagrid stands 0.6 m proud of the walls: left off where that would reach into the corridor)
+          const shell = it.shell ? offsetRing(ring, 0.6) : null;
+          out.parts.push({ it, kind: 'block', x: cx, z: cz, ring, outline: ring, shell: shell && clear(shell) ? shell : null });
+        }
         else out.dropped.push({ name: it.name, why: 'nothing of it is left outside the corridor' });
       }
     } else if (it.kind === 'crane') {
@@ -322,6 +340,22 @@ class Plain {
     this.quad([c(-L, -D, y + h), c(L, -D, y + h), c(L, D, y + h), c(-L, D, y + h)], [0, 1, 0], col, rm);
   }
 
+  /** A square bar of half-thickness r between two points. */
+  bar(a, b, r, col, rm = [0.45, 0.6]) {
+    const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], l = Math.hypot(dx, dy, dz) || 1;
+    const d = [dx / l, dy / l, dz / l];
+    // u: horizontal and across (or x when the bar is vertical), v: across both
+    let u = [-d[2], 0, d[0]];
+    const ul = Math.hypot(u[0], u[2]);
+    u = ul < 1e-3 ? [1, 0, 0] : [u[0] / ul, 0, u[2] / ul];
+    const v = [d[1] * u[2] - d[2] * u[1], d[2] * u[0] - d[0] * u[2], d[0] * u[1] - d[1] * u[0]];
+    const c = (p, su, sv) => [p[0] + (u[0] * su + v[0] * sv) * r, p[1] + (u[1] * su + v[1] * sv) * r, p[2] + (u[2] * su + v[2] * sv) * r];
+    const sides = [[1, 1, 1, -1, u], [1, -1, -1, -1, v], [-1, -1, -1, 1, u.map((q) => -q)], [-1, 1, 1, 1, v.map((q) => -q)]];
+    for (const [su0, sv0, su1, sv1, n] of sides) {
+      this.quad([c(a, su0, sv0), c(b, su0, sv0), c(b, su1, sv1), c(a, su1, sv1)], n, col, rm);
+    }
+  }
+
   /** Solid of revolution about (x, z): profile [[radius, y], ...] bottom to top, S sides from angle `phase`. */
   lathe(x, z, profile, S, col, rm, phase = 0) {
     for (let k = 0; k + 1 < profile.length; k++) {
@@ -413,7 +447,44 @@ function buildBlock(F, pl, p, base, groundY) {
   const y0 = it.kind === 'link' ? p.under : Math.min(base, groundY) - 1.2;
   facadePrism(F, p.ring, y0, top, col, nameSeed(it.name), it.bay ?? (kind === 1 ? 1.6 : 3.2), kind);
   cap(pl, p.ring, top, roof, [0.85, 0]);
-  if (it.kind === 'link') for (const r of [p.ring, [...p.ring].reverse()]) cap(pl, r, y0, hex(0x6f7478), [0.9, 0], true); // (both windings: whichever faces down shows)
+  if (it.kind === 'link') for (const r of [p.ring, [...p.ring].reverse()]) cap(pl, r, y0, hex(0xb4afa6), [0.9, 0], true); // (both windings: whichever faces down shows)
+}
+
+/**
+ * A block's steel diagrid (High only): a diamond lattice of bars round the top `rows` bays of its walls, 0.6 m proud of them,
+ * its upper edge waving up to `crown` m above the roof, with an LED at each top node (lit at night: #148). `ring` is the
+ * outline pushed out 0.6 m (planLandmarks); `top` the roof's height.
+ */
+function buildShell(pl, leds, ring, top, cfg) {
+  const rows = cfg.rows ?? 2, bay = cfg.bay ?? 8, crown = cfg.crown ?? 5, rowH = cfg.rowH ?? 4.5, r = 0.16;
+  // nodes every `bay` m of the outline, evenly, round the loop
+  const edges = ring.map((a, k) => ({ a, b: ring[(k + 1) % ring.length], len: dir(a, ring[(k + 1) % ring.length])[2] }));
+  const total = edges.reduce((sum, e) => sum + e.len, 0), N = Math.max(6, Math.round(total / bay));
+  const at = (d) => {
+    let t = ((d % total) + total) % total;
+    for (const e of edges) {
+      if (t <= e.len) return [e.a[0] + ((e.b[0] - e.a[0]) * t) / (e.len || 1), e.a[1] + ((e.b[1] - e.a[1]) * t) / (e.len || 1)];
+      t -= e.len;
+    }
+    return edges[0].a;
+  };
+  const steel = hex(0xb7bcc2), yb = top - rows * rowH;
+  const node = [];
+  for (let k = 0; k < N; k++) {
+    const [x, z] = at((k / N) * total), wave = 0.5 + 0.5 * Math.sin((k / N) * Math.PI * 2 * 3);
+    node.push(Array.from({ length: rows + 1 }, (_, j) => [x, yb + j * rowH + (j / rows) ** 2 * crown * wave, z]));
+  }
+  for (let k = 0; k < N; k++) {
+    const A = node[k], B = node[(k + 1) % N];
+    for (let j = 0; j < rows; j++) {
+      pl.bar(A[j], B[j + 1], r, steel);
+      pl.bar(B[j], A[j + 1], r, steel);
+    }
+    pl.bar(A[0], B[0], r * 1.3, steel);
+    pl.bar(A[rows], B[rows], r * 1.3, steel);
+    const [x, y, z] = A[rows];
+    leds.box(x, y - 0.25, z, 1, 0, 0.5, 0.5, 0.5, [1, 1, 1]);
+  }
 }
 
 /** A dome on a drum, a lantern on top. */
@@ -570,7 +641,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
   if (!def.landmarks?.items?.length) return null;
   const plan = planLandmarks(P, def, land);
   for (const d of plan.dropped) console.warn(`landmarks ${def.id}: ${d.name} left out (${d.why})`);
-  const facade = new Map(), plain = new Map(), lamps = new Builder();
+  const facade = new Map(), plain = new Map(), lamps = new Builder(), leds = new Map(); // (leds: LED colour -> builder)
   const tile = (map, x, z) => {
     const k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
     if (!map.has(k)) map.set(k, new Builder());
@@ -606,8 +677,16 @@ export function buildLandmarks(P, field, land, group, def, city) {
       buildTower(tile(facade, p.x, p.z), pl, p, Math.min(base, field.sample(p.x, p.z).y) - 1, base, MOBILE);
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
-    else if (p.kind === 'block') buildBlock(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z), Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)));
-    else if (p.kind === 'link') buildBlock(tile(facade, p.x, p.z), pl, { ...p, ring: p.ring }, p.base, 0);
+    else if (p.kind === 'block') {
+      const base = baseAt(p.it, p.x, p.z);
+      buildBlock(tile(facade, p.x, p.z), pl, p, base, Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)));
+      if (p.shell && !MOBILE) {
+        const led = p.it.shell.led ?? 0x35c9ff;
+        if (!leds.has(led)) leds.set(led, new Builder());
+        buildShell(pl, new Plain(leds.get(led)), p.shell, base + p.it.h, p.it.shell);
+      }
+    }
+    else if (p.kind === 'link') buildBlock(tile(facade, p.x, p.z), pl, p, p.base, 0);
   }
   // parapets on the landmark footprints
   for (const m of marks) {
@@ -639,6 +718,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
   for (const B of facade.values()) add(B, city.material);
   for (const B of plain.values()) add(B, plainMat);
   add(lamps, lampMaterial(0xff2a18), false);
+  for (const [led, B] of leds) add(B, lampMaterial(led), false);
   if (import.meta.env?.DEV) console.info(`landmarks ${def.id}: ${plan.parts.length} parts, ${plan.yachts.length} yachts, ${plan.pontoons.length} pontoons, ${plan.dropped.length} left out`);
   return plan;
 }

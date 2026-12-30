@@ -9,18 +9,20 @@
 //   - Marina Wing: way 520940413, height=52, 13 levels
 //   - the podium under the west wing: way 1387292014, height=10, 3 levels
 //   - the link: way 1387292013, min_height=9, height=18 (a round roof in OSM; flat here)
-// Outlines are OSM's, simplified to 0.4 m and rounded to 0.1 m, in the track's map metres. The gridshell is not built.
+// Outlines are OSM's, simplified to 0.4 m and rounded to 0.1 m, in the track's map metres. The gridshell (a steel diagrid with LED nodes)
+// is a stand-in on the two wings only: a lattice round the top two bays of the walls with a waving crest, on High (it is a few thousand
+// triangles); the real one wraps the whole of both wings, the link and the space between. The real LEDs change colour: one colour here.
 // Generic procedural geometry: no logos, no signage, no copied art.
 export default {
   items: [
     {
       name: 'Hotel west wing', kind: 'block', pts: [[-47.6,-304.9], [-46.7,-308.6], [-43.7,-311.6], [-36.3,-315.1], [-31.6,-316.2], [-15.5,-317.8], [-1,-317.3], [15.3,-315.5], [83.2,-299.7], [82.8,-268.2], [79.1,-269], [49.6,-269.9], [-6.5,-273.1], [-24.9,-277.9], [-31.4,-281.5], [-38.4,-287.1], [-41.8,-291.1], [-47,-300.5]],
-      h: 47, base: 'road', color: 0xaab6bf, style: 'glass',
+      h: 47, base: 'road', color: 0xaab6bf, style: 'glass', shell: { rows: 2, bay: 8, crown: 5, led: 0x35c9ff },
       src: 'osm w1228229328 (building:part, height=47)',
     },
     {
       name: 'Hotel east wing', kind: 'block', pts: [[117.9,-257.8], [114.2,-218.9], [114.6,-213.1], [116.4,-209.1], [118.7,-206.9], [121.4,-205.6], [126.3,-205.6], [129.2,-206.9], [132.2,-209.5], [135.1,-213.6], [141,-226.1], [146.5,-248.9], [151.9,-283], [153.8,-302.8], [153.8,-320.6], [153,-327.5], [151.7,-332.3], [148.7,-338.6], [146,-340.6], [142.3,-340.3], [135.2,-336.5], [130.5,-332.3], [126.5,-326.1], [121.2,-292.3]],
-      h: 52, base: 'road', color: 0xaab6bf, style: 'glass',
+      h: 52, base: 'road', color: 0xaab6bf, style: 'glass', shell: { rows: 2, bay: 8, crown: 5, led: 0x35c9ff },
       src: 'osm w520940413 (Marina Wing, building:part, height=52)',
     },
     {
