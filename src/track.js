@@ -216,8 +216,8 @@ export class Track {
     yield [0.68, 'Raising the buildings'];
     // (other circuits: their real OpenStreetMap buildings, without the street-circuit narrowing)
     const osmBuildings = this.def.landOsm?.buildings ?? [];
-    const city = this.def.city ? buildCityscape(P, this.field, this.stands, g, this.def)
-      : osmBuildings.length ? buildCityscape(P, this.field, this.stands, g, { ...this.def, city: { buildings: osmBuildings, walls: [] } })
+    const city = this.def.city ? buildCityscape(P, this.field, this.stands, g, this.def, this.facadeMaterial())
+      : osmBuildings.length ? buildCityscape(P, this.field, this.stands, g, { ...this.def, city: { buildings: osmBuildings, walls: [] } }, this.facadeMaterial())
         : null;
     this.city = city;
     if (this.def.city) buildCityWalls(P, this.field, g, this.def);
@@ -798,6 +798,11 @@ export class Track {
     this.textures = buildGarageFronts(pit, g, front, (pose, ...rect) => this.lanePaint(pose, ...rect));
   }
 
+  /** The one windowed facade material of this track: the city's buildings, landmarks and the pit building's upper floors share it (and its draw calls). */
+  facadeMaterial() {
+    return (this.facadeMat ??= cityFacadeMaterial());
+  }
+
   /**
    * The pit building's upper floors (src/pitBuilding.js, #338): windowed prisms over the garage block's own footprint, from its roof
    * (`y0` above the lane) up, in the city's facade material (night: its lit windows). Visual only: nothing here is a collider and
@@ -825,7 +830,7 @@ export class Track {
       }
       yb = top;
     }
-    const m = this.mesh(B.geometry(), cityFacadeMaterial());
+    const m = this.mesh(B.geometry(), this.facadeMaterial());
     m.castShadow = true;
     this.group.add(m);
   }

@@ -539,7 +539,7 @@ export function cityFacadeMaterial() {
  * (is there a building here?) for other scenery to keep out of, and roofAt(x, z, pad):
  * the highest roof of the buildings within pad metres of (x, z), or null.
  */
-export function buildCityscape(P, field, stands, group, def) {
+export function buildCityscape(P, field, stands, group, def, material = null) {
   const { list, stats } = planBuildings(P, def, stands);
   const pal = PALETTES[def.id] ?? PALETTES.monaco;
   const tunnelCorr = def.tunnels ? new Corridor(P, 0) : null;
@@ -705,7 +705,7 @@ export function buildCityscape(P, field, stands, group, def) {
       }
     }
   }
-  const mat = cityFacadeMaterial();
+  const mat = material ?? cityFacadeMaterial(); // (the track's own, when it has one: the pit building's upper floors share it)
   let verts = 0;
   for (const B of tiles.values()) {
     if (!B.count) continue;
