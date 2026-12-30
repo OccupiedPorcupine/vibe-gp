@@ -375,7 +375,7 @@ function plainMaterial() {
 }
 
 /** Real lamps (#148): dark by day, glowing at night. */
-function lampMaterial(hexCol) {
+export function lampMaterial(hexCol) {
   const m = new THREE.MeshBasicNodeMaterial();
   m.colorNode = mix(color(hexCol).mul(0.25), color(hexCol).mul(float(2.2).add(glowU.mul(1.2))), nightU);
   m.userData.noFlood = m.userData.noTunnelShade = true;
