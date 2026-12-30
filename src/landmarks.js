@@ -156,7 +156,7 @@ export function planLandmarks(P, def, land = null) {
     } else if (it.kind === 'wheel') {
       const [x, z] = w(it.at);
       const a = ((it.bearing ?? 0) * Math.PI) / 180, ux = Math.sin(a), uz = -Math.cos(a); // the plane's direction, map bearing -> world
-      const L = it.r + 2.5, D = 4; // (the rim, the legs and the cabins: a strip along the plane)
+      const { L, D } = wheelReach(it); // (the rim, the legs and the cabins: a strip along the plane)
       const outline = [[x - ux * L - uz * D, z - uz * L + ux * D], [x + ux * L - uz * D, z + uz * L + ux * D], [x + ux * L + uz * D, z + uz * L - ux * D], [x - ux * L + uz * D, z - uz * L - ux * D]];
       if (clear(outline)) out.parts.push({ it, kind: 'wheel', x, z, ux, uz, outline });
       else out.dropped.push({ name: it.name, why: 'its rim or legs reach into the corridor' });
@@ -503,29 +503,40 @@ function buildShell(pl, leds, ring, top, cfg) {
  * A-frame to the ground and LEDs along the rim (a real light source at night: #148). Low (`low`): a rim of 16 segments, spokes to every
  * other cabin and no LEDs.
  */
+function wheelDims(it) {
+  const R = it.r, tube = Math.max(0.14, R * 0.012), half = Math.max(0.7, R * 0.03), cb = Math.max(1.4, R * 0.075);
+  return { R, tube, half, cb, foot: R * 0.5, led: Math.max(0.5, R * 0.012) };
+}
+
+/** How far a wheel reaches: along its plane (the rim and its cabins, the feet of the legs) and across it (the legs, the cabins). */
+function wheelReach(it) {
+  const { R, tube, half, cb, foot } = wheelDims(it);
+  return { L: Math.max(R + cb, foot + tube * 1.6) + 0.5, D: Math.max(half * 2.2 + tube * 1.6, half + 0.7) + 0.5 };
+}
+
 function buildWheel(pl, leds, p, base, low) {
-  const it = p.it, R = it.r, hubY = base + (it.hub ?? R + 3), cabins = it.cabins ?? 20, M = low ? 16 : Math.max(24, cabins * 2);
-  const steel = hex(it.color ?? 0xdfe3e6), cabCol = hex(it.cabinColor ?? 0xc9d3d9), tube = Math.max(0.14, R * 0.012);
-  const { ux, uz } = p, nx = -uz, nz = ux, half = Math.max(0.7, R * 0.03);
+  const it = p.it, { R, tube, half, cb, foot, led } = wheelDims(it), hubY = base + (it.hub ?? R + 3), cabins = it.cabins ?? 20, M = low ? 16 : Math.max(24, cabins * 2);
+  const steel = hex(it.color ?? 0xdfe3e6), cabCol = hex(it.cabinColor ?? 0xc9d3d9);
+  const { ux, uz } = p, nx = -uz, nz = ux;
   const at = (a, rr, side) => [p.x + ux * Math.cos(a) * rr + nx * half * side, hubY + Math.sin(a) * rr, p.z + uz * Math.cos(a) * rr + nz * half * side];
   for (const side of [-1, 1]) {
     for (let k = 0; k < M; k++) pl.bar(at((k / M) * Math.PI * 2, R, side), at(((k + 1) / M) * Math.PI * 2, R, side), tube * 1.2, steel);
     for (let k = 0; k < cabins; k += low ? 2 : 1) pl.bar(at(0, 0, side), at((k / cabins) * Math.PI * 2, R, side), tube * 0.7, steel);
   }
   for (let k = 0; k < M; k += 4) pl.bar(at((k / M) * Math.PI * 2, R, -1), at((k / M) * Math.PI * 2, R, 1), tube * 0.7, steel); // (cross ties)
-  const cb = Math.max(1.4, R * 0.075);
   for (let k = 0; k < cabins; k++) {
     const a = (k / cabins) * Math.PI * 2, [cx, cy, cz] = at(a, R, 0);
     pl.box(cx, cy - cb * 1.5, cz, ux, uz, cb * 1.3, cb, half * 2 + 1.4, cabCol, [0.3, 0.2]);
+    // (lit at night, in the LED material: a band round the capsule, so a wheel too far off for its rim LEDs to show still reads)
+    if (!low) leds.box(cx, cy - cb * 1.3, cz, ux, uz, cb * 1.34, cb * 0.5, half * 2 + 1.44, [1, 1, 1]);
   }
   pl.box(p.x, hubY - 1.2, p.z, ux, uz, 2.4, 2.4, half * 2 + 2.4, steel, [0.5, 0.5]);
   // the A-frame: two legs a side from the axle to the ground, splayed along the plane
-  const foot = R * 0.5;
   for (const side of [-1, 1]) for (const f of [-1, 1]) pl.bar([p.x + nx * half * side * 1.2, hubY, p.z + nz * half * side * 1.2], [p.x + ux * foot * f + nx * half * side * 2.2, base, p.z + uz * foot * f + nz * half * side * 2.2], tube * 1.6, steel);
   if (!low) {
     for (let k = 0; k < M; k += 2) {
       const [x, y, z] = at((k / M) * Math.PI * 2, R, 0);
-      leds.box(x, y - 0.2, z, 1, 0, 0.5, 0.5, 0.5, [1, 1, 1]);
+      leds.box(x, y - led / 2, z, 1, 0, led, led, led, [1, 1, 1]);
     }
   }
 }
