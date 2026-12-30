@@ -141,11 +141,15 @@ async function start() {
   // (diffuse irradiance + glossy reflections). The sun disc is left out of the environment;
   // the directional light below supplies it instead, so it can cast shadows without being
   // counted twice. One environment for day races and one for night races.
-  const pmrem = new THREE.PMREMGenerator(renderer);
+  // (built when a circuit asks for it, not at start-up: the day one depends on the circuit's sun, and
+  // a day circuit never needs the night one)
   const envOf = (node) => {
+    const pmrem = new THREE.PMREMGenerator(renderer);
     const envScene = new THREE.Scene();
     envScene.backgroundNode = node;
-    return pmrem.fromScene(envScene, 0.0, 0.1, 100, { size: 512 }).texture;
+    const t = pmrem.fromScene(envScene, 0.0, 0.1, 100, { size: 512 }).texture;
+    pmrem.dispose();
+    return t;
   };
   // (the day environment is rebuilt when a circuit's sun differs from the last one: setSun)
   const dayEnv = () => {
@@ -157,7 +161,7 @@ async function start() {
   const ATMOSPHERE = {
     day: {
       sky: skyNode(sunDirU),
-      env: envOf(skyNode(sunDirU, { sunDisc: false, ridges: false })),
+      env: null, // setSun
       envIntensity: 1.0,
       // aerial perspective (hazeNode): haze in the colour of the sky behind, thinning with
       // height; ~35% at 1 km, ~57% at 2 km, and all haze before the end of the terrain
@@ -167,7 +171,7 @@ async function start() {
     },
     night: {
       sky: nightSkyNode(MOON_DIR),
-      env: envOf(nightSkyNode(MOON_DIR, { stars: false, ridges: false })),
+      env: null, // setAtmosphere, on the first night race
       envIntensity: 1.0,
       // dark haze: the unlit land beyond the floodlights melts into the night
       haze: 0.0006,
@@ -176,7 +180,6 @@ async function start() {
       exposure: 1.0,
     },
   };
-  pmrem.dispose();
   scene.fogNode = hazeNode(sunDirU, nightU);
 
   const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 4000);
@@ -253,7 +256,7 @@ async function start() {
   // the circuit's sun (src/sun.js): its direction for the sky, haze, environment and the key light,
   // the light a little warmer and dimmer the lower the sun. Night races keep the default sun
   // (their key is the floodlight). The day environment is rebuilt only when the sun moved.
-  let sunKey = SUN_DIR.join();
+  let sunKey = '';
   function setSun(def) {
     const s = def ? sunFor(def) : { dir: SUN_DIR, elevation: 54.5 };
     const key = s.dir.map((v) => v.toFixed(4)).join();
@@ -322,6 +325,7 @@ async function start() {
 
   function setAtmosphere(night) {
     const a = night ? ATMOSPHERE.night : ATMOSPHERE.day;
+    if (night && !a.env) a.env = envOf(nightSkyNode(MOON_DIR, { stars: false, ridges: false }));
     scene.backgroundNode = a.sky;
     scene.environment = a.env;
     scene.environmentIntensity = a.envIntensity;

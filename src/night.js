@@ -195,7 +195,7 @@ export function buildFloodlights(P, field, stands, group, spacing = SPACING, mas
   const housing = new THREE.MeshStandardNodeMaterial({ color: 0x2a2c30, roughness: 0.5, metalness: 0.4 });
   // lamp faces: brighter than white so they stay crisp white through tone mapping and bloom lightly
   const lamp = new THREE.MeshBasicNodeMaterial();
-  lamp.colorNode = color(0xfff4e2).mul(3.5);
+  lamp.colorNode = color(0xfff4e2).mul(mix(float(0.22), float(3.5), floodU)); // dull glass until the lights come on (a twilight race), 3.5 when lit
   lamp.userData.noFlood = true;
   lamp.fog = false;
 
@@ -258,7 +258,7 @@ export function buildLedStrips(P, group, [ca, cb]) {
   // a soft brighter pulse travelling along each strip every ~25 m
   const pulse = smoothstep(0.75, 1.0, sin(s.mul(3.6)).mul(0.5).add(0.5)).mul(0.35).add(1.0);
   // keep the strip clearly lit even when Glow is 0%, and only softly bloom at default
-  mat.colorNode = mix(color(ca), color(cb), wave).mul(pulse).mul(float(1.05).add(glowU.mul(0.4))).mul(mix(float(0.12), float(1), floodU));
+  mat.colorNode = mix(color(ca), color(cb), wave).mul(pulse).mul(float(1.05).add(glowU.mul(0.4)));
   mat.userData.noFlood = true;
   const LO = WALL_HEIGHT - 0.17, HI = WALL_HEIGHT - 0.04;
   for (const line of P.walls) {
