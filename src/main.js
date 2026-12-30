@@ -13,7 +13,7 @@ import { Settings } from './settings.js';
 import { setHorizon } from './horizon.js';
 import { skyNode, nightSkyNode, hazeNode, haze, setLayerOffsets } from './materials.js';
 import { setFloodMask, nightU, setGlow, FloodlightPool } from './night.js';
-import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR } from './land.js';
+import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR, SHADOW_HALF } from './land.js';
 import { LoadingBar, nextFrame } from './loading.js';
 import { CARDS } from './tracks/cards.js';
 import { TEAMS, teamById, teamLogoCanvas, teamGarage } from './teams.js';
@@ -179,12 +179,12 @@ async function start() {
   const SHADOW_SIZE = MOBILE ? 1024 : 2048;
   sun.shadow.mapSize.setScalar(SHADOW_SIZE);
   const sc = sun.shadow.camera;
-  sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 300;
+  sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF; sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF; sc.near = 1; sc.far = 160;
   // the shadow pass draws the AI cars' low-poly stand-ins (car.js) as well as layer 0; with
   // a layer of its own enabled it no longer copies the main camera's layers
   sc.layers.enable(SHADOW_LAYER);
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.02;
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = 0.01;
   scene.add(sun, sun.target);
 
   // ---- the quality governor (Graphics on Auto or Low; quality.js): when frames stutter it
