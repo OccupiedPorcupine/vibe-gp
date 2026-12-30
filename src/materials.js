@@ -625,6 +625,8 @@ export function hazeNode(sunDir, nightU) {
  * of them and fades out.
  */
 export const starSize = uniform(1);
+/** 1 while the bloom pass is drawing the main view (src/post.js), else 0: lights held down to beat the tone mapping run brighter when bloom carries the glow (#354). */
+export const bloomBoost = uniform(0);
 
 /**
  * Night sky for the floodlit races: near-black zenith, a warm glow of light pollution

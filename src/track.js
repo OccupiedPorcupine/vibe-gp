@@ -877,12 +877,18 @@ export class Track {
     beam.castShadow = true;
     g.add(beam);
     this.startLamps = []; // one material per lamp: StartLights (race.js) switches them
+    this.startCores = []; // and a small hot core in each: dark except under the bloom pass, which turns it into the lamp's glow (#354)
     for (let i = 0; i < 5; i++) {
       const lamp = new THREE.MeshStandardNodeMaterial({ color: 0x220000, emissive: 0x000000 });
       this.startLamps.push(lamp);
       const pod = new THREE.Mesh(boxGeometry(0.7, 0.7, 0.2), lamp);
       pod.position.set(-2.4 + i * 1.2, postH - 0.3, -0.5); // facing cars approaching from -Z
       g.add(pod);
+      const core = new THREE.MeshStandardNodeMaterial({ color: 0x000000, emissive: 0x000000 });
+      this.startCores.push(core);
+      const hot = new THREE.Mesh(boxGeometry(0.26, 0.26, 0.04), core);
+      hot.position.set(pod.position.x, pod.position.y, -0.62);
+      g.add(hot);
     }
     return g;
   }
