@@ -25,7 +25,7 @@ const { TerrainField } = await import('../src/terrain.js');
 const { LandMap } = await import('../src/land.js');
 const { buildGrandstands } = await import('../src/grandstands.js');
 const { planBuildings, Corridor, densify } = await import('../src/cityscape.js');
-const { planLandmarks, LINK_CLEAR } = await import('../src/landmarks.js');
+const { planLandmarks, LINK_CLEAR, groundAt } = await import('../src/landmarks.js');
 
 const ids = process.argv.slice(2);
 const defs = TRACKS.filter((t) => t.loadLandmarks && (!ids.length || ids.includes(t.id)));
@@ -51,9 +51,10 @@ for (let def of defs) {
   // margins: the outline is clear of the corridor widened by this much more (m)
   const LEVELS = [0, 2, 5, 10, 15, 20, 30, 40, 60];
   const corrs = LEVELS.map((m) => new Corridor(P, 1.0 + m));
-  const inStand = (x, z) => stands.some((f) => {
+  // (clear: the height a part's underside has above the stand's floor, if it is a link over it: it may pass 1 m over a stand's roof)
+  const inStand = (x, z, clear = 0) => stands.some((f) => {
     const a = (x - f.ox) * f.ax + (z - f.oz) * f.az, d = (x - f.ox) * f.dx + (z - f.oz) * f.dz;
-    return Math.abs(a) < f.L / 2 && d > 0 && d < f.depth;
+    return Math.abs(a) < f.L / 2 && d > 0 && d < f.depth && clear < f.top + 1;
   });
   const tunnelOk = (pr) => pr.i >= 0 && P.tunnels.some(([s0, s1]) => pr.i * P.ds >= s0 - 6 && pr.i * P.ds <= s1 + 6);
   // { clear, margin, stand } of an outline (world xz); over a tunnel: those points don't count
@@ -122,9 +123,9 @@ for (let def of defs) {
       }
       const pts = densify(lp.outline, 1);
       const over = pts.map(([x, z]) => corrs[0].probe(x, z)).filter(Boolean);
-      const low = over.filter((pr) => lp.under - P.py[pr.i] < LINK_CLEAR).length;
-      const stand = pts.filter(([x, z]) => inStand(x, z)).length;
-      const least = over.length ? Math.min(...over.map((pr) => lp.under - P.py[pr.i])) : Infinity;
+      const low = over.filter((pr) => lp.under - groundAt(P, pr) < LINK_CLEAR).length;
+      const stand = pts.filter(([x, z]) => inStand(x, z, lp.under - groundAt(P, { i: P.query(x, z).i }))).length;
+      const least = over.length ? Math.min(...over.map((pr) => lp.under - groundAt(P, pr))) : Infinity;
       if (!over.length) fail(it.name, 'it never crosses the road: a link that does not cross is a block');
       else if (low || stand) fail(it.name, `${low} corridor points under ${LINK_CLEAR} m clearance, ${stand} on a stand`);
       else rows.push([it.name, 'ok', `${over.length} outline points over the corridor, underside ${least.toFixed(1)} m above the road at the lowest (needs ${LINK_CLEAR})`]);

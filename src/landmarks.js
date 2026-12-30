@@ -112,6 +112,10 @@ import { OCC } from './terrainCore.js';
 
 const TILE = 350; // as the city's tiles
 const CLEAR = 1.0; // parts keep this far back from the walls (m), as the buildings do
+/** The height of the road (or pit lane) at a corridor probe. */
+export function groundAt(P, pr) {
+  return pr.i >= 0 ? P.py[pr.i] : P.pit.py[pr.j];
+}
 export const LINK_CLEAR = 6; // m: the least a link's underside may be above the road where it crosses the corridor (#188)
 const w = ([x, y]) => [x, -y]; // map -> world (x, z)
 const ats = (at) => (Array.isArray(at?.[0]) ? at : [at]);
@@ -207,11 +211,10 @@ export function planLandmarks(P, def, land = null) {
       if (it.kind === 'link') {
         // over the road, never in it: the underside clears LINK_CLEAR m above the road at every corridor point it covers
         const under = (base ?? 0) + (it.h0 ?? 0);
-        const low = densify(ring, 1).map(([x, z]) => corridor.probe(x, z)).filter((pr) => pr && under - P.py[pr.i] < LINK_CLEAR);
-        const pit = densify(ring, 1).some(([x, z]) => corridor.probe(x, z)?.i < 0);
+        // (the pit lane and its garage block count as road: the lane's own height is the ground there)
+        const low = densify(ring, 1).map(([x, z]) => corridor.probe(x, z)).filter((pr) => pr && under - groundAt(P, pr) < LINK_CLEAR);
         if (base === null) out.dropped.push({ name: it.name, why: 'a link needs a numeric or road base' });
-        else if (low.length) out.dropped.push({ name: it.name, why: `its underside is under ${LINK_CLEAR} m above the road where it crosses` });
-        else if (pit) out.dropped.push({ name: it.name, why: 'it crosses the pit lane' });
+        else if (low.length) out.dropped.push({ name: it.name, why: `its underside is under ${LINK_CLEAR} m above the road or pit lane where it crosses` });
         else out.parts.push({ it, kind: 'link', x: cx, z: cz, ring, outline: ring, under, base });
       } else {
         // a block: cut back off the corridor where it reaches it
