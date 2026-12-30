@@ -412,7 +412,7 @@ async function start() {
   // the colour grade (High; src/grade.js): the circuit's look (def.grade, or day / night), mixed in by Settings > Grade
   let gradeName = 'day';
   const applyGrade = (def) => {
-    if (def) gradeName = def.grade ?? (def.night ? 'night' : 'day');
+    if (def) gradeName = new URLSearchParams(location.search).get('gradeset') ?? def.grade ?? (def.night ? 'night' : 'day'); // (?gradeset=desert: try a preset)
     post?.setGrade(gradeName, settings.get('grade') / 100);
   };
   applyGrade();
