@@ -296,6 +296,8 @@ export class Car {
 
     this.buildSmoke();
 
+    this.setDebrisBoxes();
+
     // pit crew props: a pristine spare wing, and a copy of the removed one (made per stop)
     this.spareWing = this.wingProp();
     this.oldWing = null;
@@ -826,6 +828,20 @@ export class Car {
   }
 
   /**
+   * Give each part that can break off its debris box (DEBRIS_BOXES, in the car frame at rest)
+   * in its own frame (userData.debris, copied with the part: makePiece reads it).
+   */
+  setDebrisBoxes() {
+    this.group.updateMatrixWorld(true);
+    const toPart = new THREE.Matrix4(), c = new THREE.Vector3();
+    for (const [id, box] of Object.entries(DEBRIS_BOXES)) {
+      const part = this.parts[id];
+      toPart.copy(part.matrixWorld).invert().multiply(this.group.matrixWorld);
+      part.userData.debris = { c: c.fromArray(box.c).applyMatrix4(toPart).toArray(), h: box.h };
+    }
+  }
+
+  /**
    * Throw a copy of `part` (a piece of the car that just broke off: any entry of car.parts,
    * or a group inside one) onto the track, as a solid piece of debris (debris.js moves it and
    * lets the cars hit it). The copy is the part as it is on the car: its own meshes (merged
@@ -1325,6 +1341,31 @@ function mergeGeometries(geos) {
   return out;
 }
 
+/**
+ * The collision box of each part that can break off and be thrown as debris (makePiece,
+ * debris.js), in the car frame (x left, y up, z forward) with the car at rest: c its centre,
+ * h its half sizes along the car, across and up. Fixed data, so debris (and the races) don't
+ * change when the art does: these are the boxes the car model before the 2026 rebuild gave
+ * (Box3 of its meshes; the Red Bull and Racing Bulls rear wings were 1 cm shorter). The
+ * smallest sizes makePiece allows still apply (a floor edge is 6 cm across, not 1).
+ */
+const DEBRIS_BOXES = (() => {
+  const left = {
+    frontWingL: { c: [0.62, 0.2, 2.63], h: [0.35, 0.32, 0.16] },
+    frontEndplateL: { c: [0.933, 0.2, 2.63], h: [0.35, 0.007, 0.16] },
+    floorEdgeL: { c: [0.845, 0.09, 0.14], h: [0.76, 0.005, 0.025] },
+    mirrorL: { c: [0.4304, 0.6953, 0.67], h: [0.058, 0.134, 0.0643] },
+    wheelFL: { c: [0.8, 0.3558, 1.7514], h: [0.3435, 0.15, 0.3579] },
+    wheelRL: { c: [0.8, 0.36, -1.65], h: [0.3622, 0.2, 0.3622] },
+  };
+  const out = { rearWing: { c: [0, 0.86, -2.47], h: [0.27, 0.5155, 0.26] } };
+  for (const [id, b] of Object.entries(left)) {
+    out[id] = b;
+    out[id.slice(0, -1) + 'R'] = { c: [-b.c[0], b.c[1], b.c[2]], h: b.h };
+  }
+  return out;
+})();
+
 const _box = new THREE.Box3(), _size = new THREE.Vector3(), _centre = new THREE.Vector3();
 const _yaw = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _tiltInv = new THREE.Quaternion();
 
@@ -1332,21 +1373,30 @@ const _yaw = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _tiltInv 
  * A piece of debris for car.pieces (moved and hit in debris.js): `part` (a world-space copy,
  * posed where it broke off) is wrapped in a holder at its centre, so it tumbles about its
  * middle and its collision box is centred on it. v, spin: Vector3s (m/s, rad/s); owner: the
- * physics of the car it came off. Its size is measured in the car's frame, as it sat on the
- * car (that's how it lies once it comes to rest): hx along the car, hy across, hz up; yaw0 is
- * the car's heading, which the box turns with as well as the holder's own (yaw: another
- * heading instead, for a piece that wasn't on the car).
+ * physics of the car it came off. Its size is in the car's frame, as it sat on the car (that's
+ * how it lies once it comes to rest): hx along the car, hy across, hz up; yaw0 is the car's
+ * heading, which the box turns with as well as the holder's own (yaw: another heading instead,
+ * for a piece that wasn't on the car). A car part brings its box (userData.debris: see
+ * DEBRIS_BOXES); anything else (a braking board) is measured off its mesh.
  */
 function makePiece(part, v, spin, owner, yaw = owner.yaw ?? 0) {
-  // measure it turned back to the car's heading 0, about its own origin
-  part.quaternion.premultiply(_yaw.setFromAxisAngle(_up, -yaw));
-  part.updateMatrixWorld(true);
-  _box.setFromObject(part);
-  _box.getCenter(_centre);
-  _box.getSize(_size);
-  part.quaternion.premultiply(_yaw.setFromAxisAngle(_up, yaw));
-  // its centre, turned back with it
-  _centre.sub(part.position).applyAxisAngle(_up, yaw).add(part.position);
+  const box = part.userData.debris;
+  if (box) {
+    // the part's own box: its centre in the part's frame, its half sizes in the car's
+    part.updateMatrix(); // (the copy has no parent: this is its world matrix)
+    _centre.fromArray(box.c).applyMatrix4(part.matrix);
+    _size.set(box.h[1] * 2, box.h[2] * 2, box.h[0] * 2);
+  } else {
+    // measure it turned back to the car's heading 0, about its own origin
+    part.quaternion.premultiply(_yaw.setFromAxisAngle(_up, -yaw));
+    part.updateMatrixWorld(true);
+    _box.setFromObject(part);
+    _box.getCenter(_centre);
+    _box.getSize(_size);
+    part.quaternion.premultiply(_yaw.setFromAxisAngle(_up, yaw));
+    // its centre, turned back with it
+    _centre.sub(part.position).applyAxisAngle(_up, yaw).add(part.position);
+  }
   const obj = new THREE.Group();
   obj.position.copy(_centre);
   part.position.sub(_centre);
