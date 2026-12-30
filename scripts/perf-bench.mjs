@@ -18,6 +18,7 @@
 // CAPPED=1 leaves Chrome's frame cap on (to see that the GPU time doesn't depend on it).
 // On Auto the quality governor steps down (mirrors off, lower resolution...) if frames stutter, e.g. while
 // something else is using the machine; such a run is flagged and isn't comparable.
+// CHROME_ARGS="--window-position=-2400,0" keeps the window off the screen (the machine is somebody's desk too).
 // Run it at normal priority with the window in front (a background-QoS Chrome is throttled to
 // about 9 fps), one run at a time, and never alongside a build or a check. A Mac with a sleeping
 // display, or a window hidden behind another, measures nothing.
@@ -46,7 +47,7 @@ async function run(track, quality) {
   const browser = await chromium.launchPersistentContext(profile, {
     executablePath: CHROME, headless: false, ...(PHONE ? { viewport: { width: 844, height: 390 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 }),
     args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', ...(process.env.CAPPED ? [] : ['--disable-gpu-vsync', '--disable-frame-rate-limit']),
-      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows'],
+      '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows', ...(process.env.CHROME_ARGS ? process.env.CHROME_ARGS.split(' ') : [])],
   });
   try {
     const page = browser.pages()[0] ?? (await browser.newPage());

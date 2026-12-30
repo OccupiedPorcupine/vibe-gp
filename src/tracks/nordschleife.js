@@ -10,6 +10,7 @@ import elevation from './elevation/nordschleife.js';
 export default {
   id: 'nordschleife',
   name: "Nürburgring Nordschleife",
+  grade: 'overcast', // the colour grade (src/grade.js): cooler and softer under the northern European sky
   country: "Germany",
   realLength: 25378, // metres, official lap length
   width: 12,

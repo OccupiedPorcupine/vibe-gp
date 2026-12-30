@@ -10,6 +10,7 @@ import elevation from './elevation/zandvoort.js';
 export default {
   id: 'zandvoort',
   name: "Zandvoort",
+  grade: 'overcast', // the colour grade (src/grade.js): cooler and softer under the northern European sky
   country: "Netherlands",
   realLength: 4259, // metres, official lap length
   width: 9,

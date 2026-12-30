@@ -10,6 +10,7 @@ const DEFAULTS = {
   startTyre: 'medium', ai: 21, aiPick: 'spread', aiLevel: 'normal', laps: 5, noResets: false, chaos: 40, safetyCar: true,
   graphics: 'auto',
   glow: 100, // glow strength (%): scales the floodlight halos and LED strips, and the bloom on High (day and night)
+  grade: 100, // colour grade strength (%): the circuit's look mixed into the picture on High (0 = off)
   map: 'zoomed', // the minimap: 'full' (the whole track north-up) | 'zoomed' | 'tilted' (satnav-style)
   boxes: false, // the collision boxes overlay (debug; also key O)
 };
@@ -42,6 +43,7 @@ const ROWS = [
   { tab: 'audio', id: 'sfxVol', name: 'Volume', aria: 'Sound effects volume', range: [0, 100, 5], unit: '%', needs: 'sound' },
   { tab: 'display', group: 'Graphics', id: 'graphics', name: 'Quality', desc: 'Auto lowers the resolution when the frame rate drops. Low suits slower computers. Reloads the game', choices: ['auto', 'high', 'low'] },
   { tab: 'display', id: 'glow', name: 'Glow', desc: 'Strength of the glow around floodlights and LED strips at night, and of the bloom on High', range: [0, 200, 5], unit: '%' },
+  { tab: 'display', id: 'grade', name: 'Colour grade', desc: 'How much of each circuit\'s colour look (warm day, hazy desert, cool night, soft overcast) is mixed in, on High', range: [0, 100, 5], unit: '%' },
   { tab: 'display', group: 'HUD', id: 'map', name: 'Map', desc: 'The whole track north-up, or zoomed in and turning with your car like a satnav, flat or tilted (key N)', choices: ['full', 'zoomed', 'tilted'] },
   { tab: 'display', group: 'Debug', id: 'boxes', name: 'Collision boxes', desc: 'Every car\'s collision boxes, red where they touch another car (key O)', session: true },
 ];

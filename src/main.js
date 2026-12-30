@@ -411,6 +411,13 @@ async function start() {
     post?.setGlow(k);
   };
   applyGlow();
+  // the colour grade (High; src/grade.js): the circuit's look (def.grade, or day / night), mixed in by Settings > Grade
+  let gradeName = 'day';
+  const applyGrade = (def) => {
+    if (def) gradeName = new URLSearchParams(location.search).get('gradeset') ?? def.grade ?? (def.night ? 'night' : 'day'); // (?gradeset=desert: try a preset)
+    post?.setGrade(gradeName, settings.get('grade') / 100);
+  };
+  applyGrade();
   hud.setMapMode(settings.get('map'));
   const sound = new Sound();
   sound.setMusic(settings.get('music'));
@@ -430,9 +437,10 @@ async function start() {
   };
   /** The compound the player starts on (Settings > Race > Starting tyres; medium by default). */
   const startCompound = () => COMPOUNDS[settings.get('startTyre')] ?? COMPOUNDS.medium;
-  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiPick: 'AI TEAMS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', startTyre: 'STARTING TYRES', graphics: 'GRAPHICS', glow: 'GLOW', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
+  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiPick: 'AI TEAMS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', startTyre: 'STARTING TYRES', graphics: 'GRAPHICS', glow: 'GLOW', grade: 'COLOUR GRADE', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
   settings.onChange = (id, on) => {
     if (id === 'glow') applyGlow();
+    if (id === 'grade') applyGrade();
     if (id === 'map') hud.setMapMode(on);
     if (id === 'music') sound.setMusic(on);
     if (id === 'sound') sound.setSfx(on);
@@ -455,7 +463,7 @@ async function start() {
     if (id === 'chaos') race?.setChaos(raceOptions().chaos); // live, mid-race too
     // the graphics profile is read as the game starts (the scenery is built for it)
     if (id === 'graphics') setTimeout(() => location.reload(), 400);
-    const value = on === true ? 'ON' : on === false ? 'OFF' : id.endsWith('Vol') || id === 'glow' ? `${on}%` : String(on).toUpperCase();
+    const value = on === true ? 'ON' : on === false ? 'OFF' : id.endsWith('Vol') || id === 'glow' || id === 'grade' ? `${on}%` : String(on).toUpperCase();
     timer.flash = { text: `${SETTING_NAMES[id]} ${value}`, until: timer.time + 1.5 };
   };
 
@@ -799,6 +807,7 @@ async function start() {
     crews = new PitCrews(track.path.pit);
     scene.add(track.group, crews.group);
     setAtmosphere(!!def.night);
+    applyGrade(def);
     setFloodMask(track.floodMask ?? null);
     setLandMaps(track.land ?? null);
     floods.setHeads(track.floodHeads);

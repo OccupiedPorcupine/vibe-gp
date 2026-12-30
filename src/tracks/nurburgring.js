@@ -10,6 +10,7 @@ import elevation from './elevation/nurburgring.js';
 export default {
   id: 'nurburgring',
   name: "Nürburgring",
+  grade: 'overcast', // the colour grade (src/grade.js): cooler and softer under the northern European sky
   country: "Germany",
   realLength: 5148, // metres, official lap length
   width: 10,
