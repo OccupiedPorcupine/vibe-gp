@@ -84,10 +84,11 @@ export function squareWave(x) {
 }
 
 /** Tarmac: fine grain noise + a darker rubbered-in racing line. */
-export function asphaltMaterial() {
+export function asphaltMaterial({ street = false } = {}) {
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld.xz;
   const grain = fineGrain(p);
+  const dist = length(cameraPosition.sub(positionWorld));
   const patches = mx_fractal_noise_float(p.mul(0.08), 3).mul(0.5).add(0.5);
   const base = mix(color(0x2a2b2e), color(0x3b3c40), grain.mul(0.6).add(patches.mul(0.4)));
   // uv.y spans inner (0) -> outer (1) edge of the track; racing line sits near the middle
@@ -98,9 +99,30 @@ export function asphaltMaterial() {
   // the pixel, so far down the road a line thinner than a pixel fades instead of breaking up
   const aa = max(fwidth(across), 1e-5);
   const edge = across.sub(0.965).div(aa).add(0.5).clamp(0, 1).add(float(0.035).sub(across).div(aa).add(0.5).clamp(0, 1)).clamp(0, 1);
-  m.colorNode = mix(lined, color(0xe8e8e8), edge);
-  m.roughnessNode = mix(float(0.9), float(0.75), line).sub(grain.mul(0.08));
+  let col = mix(lined, color(0xe8e8e8), edge);
+  const roughness = mix(float(0.9), float(0.75), line).sub(grain.mul(0.08));
+  // aggregate: a fine stony bump, near the camera only
+  const aggNear = smoothstep(40.0, 6.0, dist);
+  let bumpH = grain.mul(aggNear);
+  if (street) {
+    // public-road asphalt: resurfaced patches (a different shade, sharp edges), transverse
+    // cut seams, and manhole covers on a loose grid
+    const nz = mx_fractal_noise_float(p.mul(0.045), 2).mul(0.5).add(0.5);
+    const patch = smoothstep(0.54, 0.56, nz);
+    col = mix(col, col.mul(mix(float(0.8), float(1.25), step(0.5, mx_noise_float(floor(p.mul(0.045)).mul(3.1)).mul(0.5).add(0.5)))), patch.mul(float(1).sub(edge)));
+    const cell = floor(p.div(14.0)), f = fract(p.div(14.0)).sub(0.5).mul(14.0);
+    const h = fract(sin(cell.x.mul(127.1).add(cell.y.mul(311.7))).mul(43758.5453));
+    const mc = vec2(h.sub(0.5).mul(8.0), fract(h.mul(91.7)).sub(0.5).mul(8.0));
+    const d = length(f.sub(mc));
+    const manhole = smoothstep(0.5, 0.46, d).mul(smoothstep(0.1, 0.5, h)).mul(smoothstep(70.0, 20.0, dist));
+    const ring = smoothstep(0.56, 0.52, d).sub(smoothstep(0.46, 0.42, d));
+    col = mix(col, color(0x4a4742), manhole.mul(0.9)).mul(float(1).sub(ring.mul(0.3)));
+    bumpH = bumpH.sub(manhole.mul(0.8));
+  }
+  m.colorNode = col;
+  m.roughnessNode = street ? mix(roughness, float(0.5), 0.0) : roughness;
   m.metalnessNode = float(0.0);
+  m.normalNode = bumpMap(bumpH, 0.25);
   return m;
 }
 
