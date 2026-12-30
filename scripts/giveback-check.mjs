@@ -9,6 +9,11 @@
 // other, the one ahead given a debt to the one behind; then RUN s on (the 10 s window, the
 // 20 s grace and a little more). Env: AT (default 60), RUN (45), YELLOW=1 forces the yellow on
 // round the whole lap (as the #91 runs did; otherwise the cars race on, uncapped), VERBOSE=1.
+// The lift: k × the line's speed, but never above k × the fastest the car went in the 10 s before the debt (REACH): on a
+// short straight (Monaco's) the line's profile is a speed the car never gets to, so a cap on it never bound there (#226).
+// A penalty after the car owed the place had spent CRAWL s or more crawling (under YELLOW.chase × the line's speed) is
+// 'lapsed', not 'penalty': it was held up too slow to be given the place, and whether it fell under or over the flags'
+// 3 m/s 'stopped' edge (which voids the debt) is chance (#226).
 // Exits 1 if the AI's own give-back ('ai') or a lift to 0.7x or below is penalised (a player
 // who lifts that clearly has to be given the place back, #114). 0.8x and 0.9x are reported,
 // not judged: lifting so little a car can stay ahead through the corners.
@@ -28,6 +33,7 @@ const ks = list(process.argv[2], 'ai,0.6,0.7,0.8').map((k) => (k === 'ai' ? k : 
 const tracks = list(process.argv[3], 'monaco,spa,barcelona');
 const [s0, s1] = (process.argv[4] || '1-8').split('-').map(Number);
 const seeds = Array.from({ length: (s1 ?? s0) - s0 + 1 }, (_, i) => s0 + i);
+const REACH = 10, CRAWL = +(process.env.CRAWL ?? 3); // s (CRAWL=1e9 switches the crawl rule off)
 const AT = +(process.env.AT ?? 60), RUN = +(process.env.RUN ?? 45), forceYellow = process.env.YELLOW === '1', verbose = process.env.VERBOSE === '1';
 
 function run(id, seed, k) {
@@ -40,7 +46,8 @@ function run(id, seed, k) {
   const L = P.length, flags = race.flags;
   const lapDelta = (a, b) => ((((a - b) % L) + 1.5 * L) % L) - L / 2;
   const dt = 1 / 120;
-  let hold = 3.6, debtor = null, owed = null, from = 0, outcome = null, closest = Infinity;
+  const recent = new Map(); // entry -> [speed samples every 0.25 s over the last REACH s]
+  let sampleAt = 0, crawl = 0, hold = 3.6, debtor = null, owed = null, from = 0, outcome = null, closest = Infinity;
   flags.onEvent = (e, kind, info) => {
     if (!debtor || e !== debtor || info?.other !== owed) return;
     if (kind === 'given' || kind === 'penalty') outcome ??= { kind, after: flags.time - from };
@@ -48,6 +55,14 @@ function run(id, seed, k) {
   while (race.time < 60 * 20) {
     const holding = hold > 0;
     hold -= dt;
+    if (!debtor && race.time >= sampleAt) {
+      sampleAt = race.time + 0.25;
+      for (const e of race.entries) {
+        const q = recent.get(e) ?? recent.set(e, []).get(e);
+        q.push(e.physics.speed);
+        if (q.length > REACH * 4) q.shift();
+      }
+    }
     if (!debtor && race.sinceGreen > AT) {
       const cars = race.order.filter((e) => !e.isPlayer && !e.retired && !e.physics.onPitLane && Math.abs(e.physics.lateral) < P.hwNear(e.physics.trackIndex));
       for (let i = 0; i + 1 < cars.length && !debtor; i++) {
@@ -59,6 +74,7 @@ function run(id, seed, k) {
         flags.owe.set(debtor, { to: owed, until: flags.time + YELLOW.giveBack, sc: false, pit: false });
         if (forceYellow) flags.yellowAt = () => 0;
       }
+      const reach = debtor ? Math.max(...recent.get(debtor)) : 0;
       if (debtor && k !== 'ai') {
         // its own give-back slowing set aside (the hook, or before it the debt hidden from it) ...
         if ('giveBackSpeed' in debtor.driver) debtor.driver.giveBackSpeed = () => Infinity;
@@ -71,7 +87,7 @@ function run(id, seed, k) {
         debtor.driver.drive = (...a) => {
           const c = drive(...a), p = debtor.physics;
           if (!flags.owesTo(debtor, owed)) return c;
-          const cap = k * race.line.vAt(p.trackS);
+          const cap = k * Math.min(race.line.vAt(p.trackS), reach);
           if (p.speed > cap - 0.5) c.throttle = 0;
           if (p.speed > cap + 2) c.brake = Math.max(c.brake, Math.min(1, (p.speed - cap) / 10));
           return c;
@@ -86,11 +102,13 @@ function run(id, seed, k) {
     // (or the car owed it is off the track, past where it would bring out a yellow: running wide on its own, which
     // no lift by the car ahead can help, and which Flags.trouble doesn't count while it keeps moving, #216)
     if (debtor && !outcome && Math.abs(owed.physics.lateral) - P.hwNear(owed.physics.trackIndex) > YELLOW.reach) outcome = { kind: 'lapsed', after: flags.time - from };
+    if (debtor && !outcome) crawl += owed.physics.speed < YELLOW.chase * race.line.vAt(owed.physics.trackS) ? dt : 0;
     if (debtor) {
       closest = Math.min(closest, lapDelta(debtor.physics.trackS, owed.physics.trackS));
       if (outcome || flags.time - from > RUN) break;
     }
   }
+  if (outcome?.kind === 'penalty' && crawl >= CRAWL) outcome = { kind: 'lapsed', after: outcome.after, crawl };
   return { debtor, owed, outcome, closest, gap: debtor ? lapDelta(debtor.physics.trackS, owed.physics.trackS) : NaN };
 }
 
