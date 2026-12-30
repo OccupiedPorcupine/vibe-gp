@@ -12,10 +12,9 @@
 //   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
 //   view=shots: the fixed camera rig (src/carShots.js, scripts/car-shots.mjs) as a grid;
 //   view=shot-<name> one of its views (front34 side rear34 top cockpit chase)
-//   &build=22: also time building that many cars (the first the player's, the rest AI cars,
-//   as a race loads them): window.__studio.build { cars, ms, perCar }
 //
-// Sets window.__studio = { ready, renderer, adapter } once the frame is drawn
+// Sets window.__studio = { ready, adapter, team, stats } once the frame is drawn (and, not
+// enumerable, car, scene, THREE and draw())
 // (scripts/car-shot.mjs waits for it to take screenshots).
 import * as THREE from 'three/webgpu';
 import { Car, MIRROR_LAYER, PARKED } from './car.js';
@@ -162,17 +161,10 @@ async function main() {
   draw();
   document.getElementById('info').textContent = `${gt ? 'Safety car Mercedes-AMG GT 63 Pro' : `${team.name} ${team.car}`} — ${adapter}`;
   const stats = carStats(car.group);
-  let build;
-  if (q.has('build') && !gt) {
-    // the cost of building a race's cars at load (geometry, decal canvases, materials; not
-    // the GPU upload or shader compile, which come with the first frame)
-    const n = +q.get('build') || 22, t0 = performance.now(), cars = [];
-    for (let i = 0; i < n; i++) cars.push(new Car(TEAMS[i % TEAMS.length], { ai: i > 0, seat: Math.floor(i / TEAMS.length) & 1 }));
-    const ms = performance.now() - t0;
-    build = { cars: n, ms: Math.round(ms), perCar: +(ms / n).toFixed(1) };
-    for (const c of cars) c.dispose();
-  }
-  window.__studio = { ready: true, adapter, team: gt ? 'safetycar' : team.id, stats, build };
+  window.__studio = { ready: true, adapter, team: gt ? 'safetycar' : team.id, stats };
+  // for scripts that swap parts in and redraw (a model file's part against the code-built
+  // one): not enumerable, so JSON.stringify(window.__studio) still works
+  for (const [k, v] of Object.entries({ car, scene, THREE, draw })) Object.defineProperty(window.__studio, k, { value: v });
 }
 
 /**

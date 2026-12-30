@@ -9,7 +9,9 @@
 // Writes <outDir>/<spot>-<quality>-<view>[-tag].png, plus <spot>-<quality>-grid[-tag].png in
 // the studio (all six in one picture). Keep outDir outside the repo (the scratchpad). Prints
 // the GPU adapter and the car's meshes and triangles; refuses a software renderer.
-// --build=N: also times building N cars in the studio (the load cost of the code-built car).
+// --build=N: also times building N cars in the game page at the track spot (the first the
+// player's, the rest AI cars, as a race loads them: the load cost of the code-built car;
+// geometry, decal canvases and materials, not the GPU upload or the shader compile).
 // Headless Chrome with the WebGL2 backend (?webgl=1) unless --webgpu (needs a headed,
 // off-screen browser: run that only when nobody is working at the machine).
 // Needs playwright-core (PLAYWRIGHT_FROM: a node_modules folder that has it) and Chrome.
@@ -78,8 +80,7 @@ async function studio(qual, qp) {
   const views = [...SHOT_ORDER.map((v) => [v, `shot-${v}`]), ['grid', 'shots']];
   for (const [name, view] of views) {
     const page = await browser.newPage({ viewport: { width: W, height: H } });
-    const build = name === 'grid' && opt.build ? `&build=${+opt.build || 22}` : '';
-    await page.goto(`${base}/studio.html?team=${TEAM}&view=${view}&w=${W}&h=${H}&${qp}${GL}${build}`);
+    await page.goto(`${base}/studio.html?team=${TEAM}&view=${view}&w=${W}&h=${H}&${qp}${GL}`);
     await page.waitForFunction(() => window.__studio?.ready, null, { timeout: 120000 });
     const st = await page.evaluate(() => window.__studio);
     if (st.error) throw new Error(`studio ${view}: ${st.error}`);
@@ -88,7 +89,6 @@ async function studio(qual, qp) {
       console.log(`studio ${qual}: ${st.adapter}`);
       console.log(`  car: ${st.stats.meshes} meshes, ${st.stats.triangles} triangles; shadow ${st.stats.shadowMeshes} meshes, ${st.stats.shadowTriangles} triangles`);
     }
-    if (st.build) console.log(`  build: ${st.build.cars} cars in ${st.build.ms} ms (${st.build.perCar} ms a car)`);
     const file = join(outDir, `studio-${qual}-${name}${TAG}.png`);
     await page.screenshot({ path: file });
     console.log(`  -> ${file}`);
@@ -124,6 +124,22 @@ async function trackSpot(qual, qp) {
   });
   if (software(adapter)) throw new Error(`software renderer (${adapter})`);
   console.log(`track ${TRACK} ${qual}: ${adapter}`);
+  if (opt.build) {
+    const b = await page.evaluate(async (n) => {
+      // the game's own modules (the same instances, so the game's decal resolution)
+      const { Car } = await import('/src/car.js');
+      const { TEAMS } = await import('/src/teams.js');
+      const runs = [];
+      for (let r = 0; r < 3; r++) {
+        const t0 = performance.now(), cars = [];
+        for (let i = 0; i < n; i++) cars.push(new Car(TEAMS[i % TEAMS.length], { ai: i > 0, seat: Math.floor(i / TEAMS.length) & 1 }));
+        runs.push(performance.now() - t0);
+        for (const c of cars) c.dispose();
+      }
+      return { n, runs: runs.map((t) => Math.round(t)) };
+    }, +opt.build || 22);
+    console.log(`  build: ${b.n} cars in ${b.runs.join(' / ')} ms (3 runs; ${(Math.min(...b.runs) / b.n).toFixed(1)} ms a car at best)`);
+  }
   for (const name of SHOT_ORDER) {
     const v = SHOT_VIEWS[name];
     await page.evaluate(({ v }) => {
