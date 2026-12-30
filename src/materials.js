@@ -4,7 +4,7 @@ import {
   color, float, vec2, vec3, uv, mix, step, fract, floor, abs, smoothstep, sin,
   positionWorld, positionWorldDirection, mx_noise_float, mx_fractal_noise_float, length, max,
   positionLocal, normalLocal, texture, attribute, cameraPosition, fwidth, bumpMap,
-  positionGeometry, normalGeometry, uniform, mx_worley_noise_float, time, select, fog, atan, exp,
+  positionGeometry, normalGeometry, normalWorld, uniform, mx_worley_noise_float, time, select, fog, atan, exp,
 } from 'three/tsl';
 import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
 import { landSample, landShade } from './land.js';
@@ -146,7 +146,14 @@ export function gravelMaterial(hex = 0xab9f88) {
   const base = color(hex);
   let c = base.mul(mix(float(0.82), float(1.12), shade.mul(near).add(float(0.5).mul(near.oneMinus()))));
   c = c.mul(mix(float(1.0), float(0.72), smoothstep(0.25, 0.75, stones).mul(near))); // gaps between stones
-  c = c.mul(mix(float(0.86), float(1.04), patches)).mul(mix(float(0.96), float(1.02), furrows));
+  c = c.mul(mix(float(0.72), float(1.1), patches)).mul(mix(float(0.9), float(1.03), furrows));
+  // a second stone colour in drifts (mid-size, so it reads from the chase camera), and darker
+  // ploughed tracks where cars have gone through
+  if (!MOBILE) {
+    const drift = mx_fractal_noise_float(p.mul(0.9), 2).mul(0.5).add(0.5);
+    c = mix(c, c.mul(vec3(0.78, 0.74, 0.7)), smoothstep(0.55, 0.7, drift).mul(0.7));
+    c = mix(c, c.mul(vec3(1.18, 1.14, 1.06)), smoothstep(0.35, 0.2, drift).mul(0.5));
+  }
   m.colorNode = c;
   m.roughnessNode = float(0.95);
   m.metalnessNode = float(0.0);
@@ -253,8 +260,15 @@ export function grassMaterial(ground = 'grass') {
   // desert: the ripples also shade the sand the land raster paints over the ground
   const detail = ground === 'desert' && !MOBILE ? sandRipples(p, mid, smoothstep(130.0, 15.0, dist)).sub(0.5).mul(0.3).add(1.0) : float(1);
   const land = landBlend(c, mix(float(0.97), float(0.9), mown), detail);
-  m.colorNode = land.color;
-  m.roughnessNode = land.rough;
+  // steep ground (cut banks, cliffs, the sides of cuttings) is bare rock, whatever the land says:
+  // layered strata by height, tinted per ground
+  const slope = float(1).sub(normalWorld.y);
+  const rockOn = smoothstep(0.2, 0.38, slope);
+  const rockCols = { desert: [0xb39a74, 0x8f7a5a], dry: [0x8b8478, 0x6e675d], tropical: [0x7d5a46, 0x5e4334], city: [0x9a948a, 0x777168] }[ground] ?? [0x7f7a70, 0x5f5a52];
+  const strata = sin(positionWorld.y.mul(2.3).add(mid.mul(6.0))).mul(0.5).add(0.5);
+  const rock = mix(color(rockCols[0]), color(rockCols[1]), strata.mul(0.6).add(clump.mul(0.4))).mul(float(1).sub(near.mul(0.12)));
+  m.colorNode = MOBILE ? land.color : mix(land.color, rock, rockOn);
+  m.roughnessNode = MOBILE ? land.rough : mix(land.rough, float(0.95), rockOn);
   m.metalnessNode = float(0.0);
   // blade-scale bumpiness breaks up the flat, plastic sheen in low sun
   const blades = tnoise(p, 6.0 / 16).b.mul(0.6).add(tnoise(p, 19.0 / 32).a.mul(0.4));
@@ -358,6 +372,13 @@ export function runoffMaterial(paint = null, pattern = 'diagonal', edge = 8.6) {
     // run-off tarmac: no rubber laid down, so paler and dustier than the racing surface
     c = mix(color(0x3a3b3f), color(0x4a4b4f), grain.mul(0.5).add(patches.mul(0.5)));
     c = mix(c, color(0x2a2b2e), smoothstep(0.65, 0.9, wear).mul(0.6));
+  }
+  if (!MOBILE) {
+    // rubber streaks along the track where cars have run wide, and transverse joints every ~22 m
+    const streak = mx_noise_float(vec2(uv().y.mul(0.9), uv().x.mul(0.02))).mul(0.5).add(0.5);
+    c = c.mul(float(1).sub(smoothstep(0.62, 0.85, streak).mul(0.28)));
+    const jd = abs(fract(uv().x.div(22.0)).sub(0.5).abs().sub(0.5)).mul(22.0);
+    c = c.mul(float(1).sub(smoothstep(0.7, 0.15, jd).mul(0.4).mul(smoothstep(70.0, 20.0, dist))));
   }
   m.colorNode = c;
   m.roughnessNode = float(paint ? 0.62 : 0.85).sub(grain.mul(0.06));
