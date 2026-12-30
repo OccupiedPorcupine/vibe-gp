@@ -230,7 +230,7 @@ export function planLandmarks(P, def, land = null) {
       if (jets.length) out.parts.push({ it, kind: 'jets', x: ring.reduce((a, q) => a + q[0], 0) / ring.length, z: ring.reduce((a, q) => a + q[1], 0) / ring.length, jets, outline: jets.flatMap((j) => [[j.x - 1, j.z - 1], [j.x + 1, j.z - 1], [j.x + 1, j.z + 1], [j.x - 1, j.z + 1]]).filter((_, k) => k % 4 === 0) });
       else out.dropped.push({ name: it.name, why: 'no jet clear of the corridor' });
     } else if (it.kind === 'spire') {
-      const [x, z] = w(it.at), r = Math.max(...it.profile.map((q) => q[0])) + 0.5;
+      const [x, z] = w(it.at), r = Math.max(...it.profile.map((q) => q[0]), it.veil?.ring ?? 0) + 0.5; // (a veil's ground ring counts: it is kept clear too)
       const outline = circle(x, z, r, 16);
       if (clear(outline)) out.parts.push({ it, kind: 'spire', x, z, outline });
       else out.dropped.push({ name: it.name, why: 'in the corridor' });
@@ -798,6 +798,23 @@ function buildSpire(B, lamps, p, base, low) {
   new Plain(B).lathe(p.x, p.z, prof, low ? 8 : 16, col, [0.7, 0.1]);
   const top = prof[prof.length - 1][1];
   new Plain(lamps).box(p.x, top - 2, p.z, 1, 0, 4.5, 4.5, 4.5, [1, 0, 0]); // (big enough for bloom to catch from kilometres off)
+  if (it.veil && !low) buildVeil(new Plain(B), p, it.veil, base);
+}
+
+/** A spire's veil (a `veil` on the item; High only): `n` thin tubes from the deck rim (radius `rim`, `y` above the base) down to a ground ring of radius `ring`, curving out, each
+ *  `seg` struts, twisting `twist` rad round on the way. `t` m thick. */
+function buildVeil(pl, p, v, base) {
+  const col = hex(v.color ?? 0xb02a2a), n = v.n ?? 18, seg = v.seg ?? 5;
+  for (let i = 0; i < n; i++) {
+    const a0 = (i / n) * Math.PI * 2;
+    let prev = null;
+    for (let k = 0; k <= seg; k++) {
+      const s = k / seg, rad = v.rim + (v.ring - v.rim) * s ** (v.curve ?? 2), a = a0 + (v.twist ?? 0) * s;
+      const pt = [p.x + rad * Math.cos(a), base + v.y * (1 - s), p.z + rad * Math.sin(a)];
+      if (prev) strut(pl, prev, pt, v.t ?? 0.5, col);
+      prev = pt;
+    }
+  }
 }
 
 /** A thin prism from a to b (world xyz), `t` m square, its four long sides only. */
