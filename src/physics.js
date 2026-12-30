@@ -58,10 +58,10 @@ const RHO = 1.225; // air density, kg/m^3
  * What the car decelerates at with the pedal fully on (ABS on, hot tyres and brakes, flat road,
  * 50-320 km/h): a = a0 + a2 v^2 (m/s^2, v in m/s). The AI plans its braking zones with it (profile()
  * in src/ai.js). The constants are the fit printed by `node scripts/brake-check.mjs` ("physics, full
- * pedal: 1.19 g + 0.600e-3 g/(m/s)^2 * v^2"); brake-check fails if they drift more than 3% from what
+ * pedal: 1.26 g + 0.601e-3 g/(m/s)^2 * v^2"); brake-check fails if they drift more than 3% from what
  * the physics does, so re-fit them there after a change to the tyres, brakes or downforce.
  */
-export const BRAKE_FIT = { a0: 1.19 * 9.81, a2: 0.6e-3 * 9.81 };
+export const BRAKE_FIT = { a0: 1.26 * 9.81, a2: 0.601e-3 * 9.81 };
 
 export const PARAMS = {
   mass: 850, // kg: the mass the handling is tuned at: dryMass + FUEL.ref (the car's own: CarPhysics.mass)
@@ -1094,7 +1094,7 @@ export class CarPhysics {
       w.fy = tf.fy;
       w.slipPower = Math.abs(tf.fx * (om * w.r - wvx)) + Math.abs(tf.fy * wvy);
       // on the friction ellipse: the longitudinal axis is muLongScale longer
-      w.use = w.peak > 0 ? Math.min(1, Math.hypot(tf.fx / (TYRE.muLongScale * (tf.fx < 0 ? TYRE.brakeGripScale : 1)), tf.fy) / w.peak) : 0;
+      w.use = w.peak > 0 ? Math.min(1, Math.hypot(tf.fx / TYRE.muLongScale, tf.fy) / w.peak) : 0;
       w.rollSpeed = Math.abs(wvx);
 
       // traction control cuts torque on wheelspin
