@@ -138,7 +138,7 @@ function boxCanvas(team) {
  * offset from the lane centre at sample j. `lanePaint(pose, minX, minZ, maxX, maxZ)` builds a
  * marking on the lane about a pose (Track.lanePaint). Returns the textures made (for disposal).
  */
-export function buildGarageFronts(pit, group, front, lanePaint) {
+export function buildGarageFronts(pit, group, front, lanePaint, openIn = () => false) {
   const o = pit.outer; // garage side, as a sign on the lane's left normal
   const pitch = pit.garagePitch;
   const textures = [];
@@ -154,11 +154,15 @@ export function buildGarageFronts(pit, group, front, lanePaint) {
     const lat = front(p.j) - 0.1;
     grp.position.set(p.x + pit.leftX(p.j) * o * lat, p.y, p.z + pit.leftZ(p.j) * o * lat);
     grp.rotation.y = p.yaw; // local +X = lane's left, +Z = along the lane
-    const d = new THREE.Mesh(boxGeometry(0.2, 4.6, pitch * 0.72), team ? door : shutter);
-    d.position.set(0, 2.3, 0);
+    // (a team's garage is open: its opening is cut in the block's front face, src/pitInterior.js; a spare one is shuttered)
     const band = new THREE.Mesh(boxGeometry(0.2, boardH, boardW), spareBand);
     band.position.set(0, 5.6, 0);
-    grp.add(d, band);
+    grp.add(band);
+    if (!team || !openIn(k)) {
+      const d = new THREE.Mesh(boxGeometry(0.2, 4.6, pitch * 0.72), team ? door : shutter);
+      d.position.set(0, 2.3, 0);
+      grp.add(d);
+    }
     if (team) {
       // the board faces the lane (local -o X), just proud of the band
       const board = new THREE.Mesh(new THREE.PlaneGeometry(boardW, boardH));
@@ -193,4 +197,45 @@ export function buildGarageFronts(pit, group, front, lanePaint) {
     textures.push(tex);
   }
   return textures;
+}
+
+/**
+ * The speed limit painted on the lane (#338 (c)): the number in km/h, white and stretched along the lane the way road numerals are,
+ * just past each limit's start line on the lane's centre. It reads PIT.speedLimit, so a per-circuit limit (Phase 2) repaints it.
+ * Draped on the lane like the box paint (lanePaint), so it lies flat on the surface. Returns the textures made.
+ */
+export function buildLimitNumerals(pit, group, lanePaint) {
+  const kmh = String(Math.round(PIT.speedLimit * 3.6));
+  const ppm = 48, W = Math.round(2.4 * ppm), H = Math.round(3.4 * ppm);
+  const cv = drawCanvas(W, H, (g) => {
+    g.fillStyle = '#f4f4f2';
+    g.font = `900 ${W * 0.95}px ${FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.save();
+    g.translate(W / 2, H / 2);
+    g.scale(Math.min(1, 0.9 / (kmh.length * 0.62 * 0.95)), H / (W * 0.95) * 0.82);
+    g.fillText(kmh, 0, 0);
+    g.restore();
+  });
+  const meshes = [];
+  for (const s of [pit.limitStart + 5]) {
+    const p = pit.poseAt(s);
+    const mesh = new THREE.Mesh(lanePaint(p, -1.2, -1.7, 1.2, 1.7));
+    mesh.receiveShadow = true;
+    meshes.push({ canvas: cv, mesh, flipU: true });
+    group.add(mesh);
+  }
+  const tex = atlas(meshes, 1);
+  const m = new THREE.MeshStandardNodeMaterial();
+  const t = texture(tex, uv());
+  m.colorNode = t.rgb;
+  m.opacityNode = t.a;
+  m.transparent = true;
+  m.depthWrite = false;
+  m.roughnessNode = float(0.6);
+  m.metalnessNode = float(0);
+  layered(m, 4);
+  for (const it of meshes) it.mesh.material = m;
+  return [tex];
 }
