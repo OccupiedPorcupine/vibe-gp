@@ -179,6 +179,10 @@ export const SURFACES = {
 export const TYRE = {
   FZ0: 2500, // N, reference load (≈ static corner load with fuel and driver)
   muLongScale: 1.25, // longitudinal grip relative to lateral: stronger braking and traction
+  // braking only (kappa < 0): the share of that longitudinal grip the car brakes with (traction keeps all
+  // of it). 1 made the game brake 1.75× harder than a real F1 car (#145): it now takes ~2.7 g
+  // over 318→140 km/h where Brembo measure that stop in 1.85 s, and peaks near 5.5 g.
+  brakeGripScale: 0.5,
   // temperature (°C)
   tOpt: 105,
   tAmbient: 25,
@@ -304,8 +308,9 @@ export function tyreForce(surface, kappa, tanAlpha, Fz, grip) {
   const wx = (sx * sx) / (s * s);
   const mag = (wx * surface.long.at(s) + (1 - wx) * surface.lat.at(s)) * fmax;
   // friction ellipse: the longitudinal axis is slightly longer than the lateral one
+  const muX = kappa < 0 ? TYRE.muLongScale * TYRE.brakeGripScale : TYRE.muLongScale;
   return {
-    fx: mag * TYRE.muLongScale * (sx / s),
+    fx: mag * muX * (sx / s),
     fy: -mag * (sy / s),
     slide: s,
   };
