@@ -11,11 +11,14 @@
 import * as THREE from 'three/webgpu';
 import { attribute } from 'three/tsl';
 import { Builder, hex } from './cityscape.js';
-import { lampMaterial } from './landmarks.js';
+import { lampVertexMaterial } from './landmarks.js';
 import { WALL_THICKNESS, PIT } from './trackPath.js';
 import { garageTeam } from './teams.js';
 import { COMPOUND_LIST } from './tyres.js';
 import { MOBILE } from './quality.js';
+
+/** A dim screen picture (blue-grey); the lamp material lifts it at night. */
+const SCREEN = [0.03, 0.05, 0.09];
 
 export const DOOR_H = 4.6;
 const IN_DEPTH = 6.5; // m behind the front face
@@ -62,8 +65,8 @@ export function garageOpenings(pit, j0, j1) {
 }
 
 /** The interiors: returns { mesh (vertex colours), lamps (lit) } or null. `at(j, lat, y)` and `front(j)` are buildPitLane's. */
-export function buildGarageInteriors(pit, at, front, back, j0, openings, group) {
-  const B = new Builder(), L = new Builder(), o = pit.outer, low = MOBILE;
+export function buildGarageInteriors(pit, at, front, back, j0, openings, group, L = new Builder()) {
+  const B = new Builder(), o = pit.outer, low = MOBILE;
   const nIn = (j) => [-pit.leftX(j) * o, 0, -pit.leftZ(j) * o];
   const floorC = hex(0x55575c), wallC = hex(0xb9bcc0), ceilC = hex(0x9a9da3);
   const q = (Bd, ps, n, col) => Bd.quad(ps.map((p) => [p, [0, 0]]), n, col);
@@ -104,9 +107,10 @@ export function buildGarageInteriors(pit, at, front, back, j0, openings, group) 
       const jj = Math.round(ja + (jb - ja) * (0.2 + c * 0.3));
       box(L, at, pit, jj, front(jj) + D * 0.5, DOOR_H - 0.12, 0.5, 0.1, D * 0.7, [1, 1, 1]);
     }
-    for (let c = 0; c < 3; c++) {
-      const jj = Math.round(jm + (c - 1) * span * 0.2);
-      box(L, at, pit, jj, front(jj) + D - 0.15, 1.6, 2.2, 1.0, 0.1, [0.7, 0.85, 1]);
+    // the monitor wall: small panels, dim blue-grey (screens, not floodlights)
+    for (let c = 0; c < 3; c++) for (let cc = -1; cc <= 1; cc++) for (let r = 0; r < 2; r++) {
+      const jj = Math.round(jm + (c - 1) * span * 0.2) + cc;
+      box(L, at, pit, jj, front(jj) + D - 0.15, 1.5 + r * 0.6, 0.8, 0.45, 0.1, SCREEN);
     }
   }
   const out = {};
@@ -116,12 +120,15 @@ export function buildGarageInteriors(pit, at, front, back, j0, openings, group) 
     group.add(m);
     out.mesh = m;
   }
-  if (L.count) {
-    const m = new THREE.Mesh(L.geometry(), lampMaterial(0xe8f0ff));
-    group.add(m);
-    out.lamps = m;
-  }
   return out;
+}
+
+/** The one lamp mesh for the interiors and the stands together (the caller passes the same Builder to both). */
+export function finishPitLamps(L, group) {
+  if (!L.count) return null;
+  const m = new THREE.Mesh(L.geometry(), lampVertexMaterial());
+  group.add(m);
+  return m;
 }
 
 /**
@@ -129,9 +136,9 @@ export function buildGarageInteriors(pit, at, front, back, j0, openings, group) 
  * offset from the track centre is wallL / wallR on the lane's side, and `pitWall[i]` says it really is a pit wall there.
  * A stand is skipped unless the wall is a pit wall along the whole stand and 8 m either side.
  */
-export function buildPitStands(path, pit, openings, group) {
+export function buildPitStands(path, pit, openings, group, L = new Builder()) {
   if (MOBILE) return { built: 0, skipped: 0 };
-  const B = new Builder(), L = new Builder(), side = pit.side;
+  const B = new Builder(), side = pit.side;
   const wall = side > 0 ? path.wallL : path.wallR;
   let built = 0, skipped = 0;
   for (const { k } of openings) {
@@ -164,7 +171,7 @@ export function buildPitStands(path, pit, openings, group) {
     bx(B, f0 + 0.1, f1 - 0.1, top + 0.9, 0.12, STAND_W, col); // the counter
     bx(B, f0, f1 + ROOF_OVER, top + STAND_H - 0.2, 0.12, STAND_W + 0.3, col); // the roof, over the lane side only
     // two monitors on the counter, lit
-    for (const a of [-STAND_W * 0.22, STAND_W * 0.22]) bx(L, f0 + 0.15, f0 + 0.27, top + 1.15, 0.55, 0.9, [0.6, 0.8, 1], a);
+    for (const a of [-STAND_W * 0.3, 0, STAND_W * 0.3]) bx(L, f0 + 0.15, f0 + 0.27, top + 1.15, 0.3, 0.45, SCREEN, a);
     built++;
   }
   if (B.count) {
@@ -172,6 +179,5 @@ export function buildPitStands(path, pit, openings, group) {
     m.castShadow = true;
     group.add(m);
   }
-  if (L.count) group.add(new THREE.Mesh(L.geometry(), lampMaterial(0xcfe4ff)));
   return { built, skipped };
 }

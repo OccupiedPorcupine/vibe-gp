@@ -17,7 +17,7 @@ import { TrackPath, KERB_WIDTH, PIT, SAUSAGE, GRID_SLOTS, angleDiff } from './tr
 import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips } from './night.js';
 import { buildCityscape, buildCityWalls, buildTunnels, Builder, cityFacadeMaterial, hex } from './cityscape.js';
 import { pitBuildingSpec } from './pitBuilding.js';
-import { garageOpenings, buildGarageInteriors, buildPitStands, DOOR_H } from './pitInterior.js';
+import { garageOpenings, buildGarageInteriors, buildPitStands, finishPitLamps, DOOR_H } from './pitInterior.js';
 import { buildLandmarks } from './landmarks.js';
 import { LandMap, buildWater } from './land.js';
 import { nextFrame } from './loading.js';
@@ -791,7 +791,7 @@ export class Track {
     }
     if (j1 - from >= 1) frontFaces.push(fr(from, j1, 0, height));
     const faces = [
-      ...frontFaces,
+      mergeGeometries(frontFaces), // one mesh, as before the openings (no extra draw calls)
       ribbonGeometry(count, (k) => { const j = j0 + k; return { a: at(j, front(j), height), b: at(j, front(j) + back[k], height), na: [0, 1, 0], uva: [k, 0], uvb: [k, 1] }; }),
       ribbonGeometry(count, (k) => { const j = j0 + k; const n = nIn(j); return { a: at(j, front(j) + back[k], 0), b: at(j, front(j) + back[k], height), na: [-n[0], 0, -n[2]], uva: [k, 0], uvb: [k, 1] }; }),
     ];
@@ -806,8 +806,10 @@ export class Track {
       g.add(m);
     }
     this.buildPitUpper(pit, at, front, back, j0, j1, height);
-    buildGarageInteriors(pit, at, front, back, j0, openings, g);
-    this.pitStands = buildPitStands(this.path, pit, openings, g);
+    const pitLamps = new Builder();
+    buildGarageInteriors(pit, at, front, back, j0, openings, g, pitLamps);
+    this.pitStands = buildPitStands(this.path, pit, openings, g, pitLamps);
+    finishPitLamps(pitLamps, g);
     // each team's own garage (open, with its name board) and pit box; spare garages closed
     this.textures = buildGarageFronts(pit, g, front, (pose, ...rect) => this.lanePaint(pose, ...rect), (k) => openings.some((o) => o.k === k));
   }
