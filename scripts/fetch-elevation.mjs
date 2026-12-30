@@ -27,7 +27,10 @@
 //    [from, to] (lap metres from the start line) the profile takes the feature's shape
 //    (shapeFeature in scripts/elevation-profile.mjs) with the cap lifted to what it
 //    needs; outside, the cap holds, so the feature joins the rest of the lap smoothly.
-// Raw lookups are cached in node_modules/.cache/elevation so re-runs don't refetch.
+// Raw lookups are cached in node_modules/.cache/elevation so re-runs don't refetch. The cache key
+// includes a hash of the lookup positions, so lookups made at other positions (an older track
+// shape or sampling) are never reused (#171).
+import { createHash } from 'node:crypto';
 import { writeFileSync, mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { TRACKS } from '../src/tracks/index.js';
 import { TrackPath } from '../src/trackPath.js';
@@ -56,6 +59,7 @@ for (let k = 0; k < n; k++) {
   locs.push([lat + y / R / d2r, lon + x / (R * Math.cos(projLat * d2r)) / d2r]);
 }
 
+const locHash = createHash('md5').update(locs.map((l) => l.map((v) => v.toFixed(6)).join(',')).join('|')).digest('hex').slice(0, 8);
 const cacheDir = 'node_modules/.cache/elevation';
 mkdirSync(cacheDir, { recursive: true });
 const UA = { 'User-Agent': 'vibe-gp-elevation-script/1.0' };
@@ -75,7 +79,7 @@ async function fetchRetry(url, as) {
 
 /** OpenTopoData point lookups (global DEMs, 25-30 m cells, ~1-2 m vertical noise). */
 async function openTopoData(dataset) {
-  const cacheFile = `${cacheDir}/${id}-${dataset}-${n}.json`;
+  const cacheFile = `${cacheDir}/${id}-${dataset}-${n}-${locHash}.json`;
   const raw = existsSync(cacheFile) ? JSON.parse(readFileSync(cacheFile, 'utf8')) : [];
   for (let a = raw.length; a < n; a += 100) {
     const q = locs.slice(a, a + 100).map(([la, lo]) => `${la.toFixed(6)},${lo.toFixed(6)}`).join('|');
