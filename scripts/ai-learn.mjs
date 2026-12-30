@@ -184,6 +184,18 @@ function learnRetry(def) {
     cap *= 0.88;
     r = learn(def, cap);
   }
+  // A corner the profile started at a healthy speed that ends at the climb's floor (0.7) is one the braking let through with the
+  // corners eased but cannot be held once they climb (Istanbul's T8 on the realistic brakes: 220 m at the floor, the car still running
+  // wide at 130-150 km/h): the braking is eased by an eighth and the corners learned again, while that happens (#323)
+  const start = process.env.SEEDED ? AI_PACE[def.id]?.seg : null;
+  const floorHits = (x) => (x.seg && start && start.length === x.seg.length ? x.seg.filter((v, k) => v <= 0.7 && start[k] > 0.8).length : 0);
+  for (let cap = r.brake; r.seg && floorHits(r) > 0 && cap > 0.45;) {
+    cap *= 0.88;
+    const t = learn(def, cap);
+    if (!t.seg) break;
+    console.log(`  ${def.id}: ${floorHits(r)} segments at the floor at brake ${r.brake}; brake ${t.brake} leaves ${floorHits(t)}`);
+    r = t;
+  }
   return r;
 }
 
