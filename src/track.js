@@ -15,7 +15,8 @@ import { buildGrandstands } from './grandstands.js';
 import { color, float, uv, mix, step, abs, fract, positionWorld, mx_noise_float, mx_fractal_noise_float } from 'three/tsl';
 import { TrackPath, KERB_WIDTH, PIT, SAUSAGE, GRID_SLOTS, angleDiff } from './trackPath.js';
 import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips } from './night.js';
-import { buildCityscape, buildCityWalls, buildTunnels } from './cityscape.js';
+import { buildCityscape, buildCityWalls, buildTunnels, Builder, cityFacadeMaterial, hex } from './cityscape.js';
+import { pitBuildingSpec } from './pitBuilding.js';
 import { buildLandmarks } from './landmarks.js';
 import { LandMap, buildWater } from './land.js';
 import { nextFrame } from './loading.js';
@@ -792,8 +793,41 @@ export class Track {
       m.castShadow = true;
       g.add(m);
     }
+    this.buildPitUpper(pit, at, front, back, j0, j1, height);
     // each team's own garage (open, with its name board) and pit box; spare garages closed
     this.textures = buildGarageFronts(pit, g, front, (pose, ...rect) => this.lanePaint(pose, ...rect));
+  }
+
+  /**
+   * The pit building's upper floors (src/pitBuilding.js, #338): windowed prisms over the garage block's own footprint, from its roof
+   * (`y0` above the lane) up, in the city's facade material (night: its lit windows). Visual only: nothing here is a collider and
+   * nothing reaches past the block's outline in plan.
+   */
+  buildPitUpper(pit, at, front, back, j0, j1, y0) {
+    const spec = pitBuildingSpec(this.def.id);
+    const o = pit.outer, B = new Builder(), count = j1 - j0 + 1, bay = 2.4;
+    const glass = hex(0xbcc7ce), roof = hex(0xc9c6bf), seed = (this.def.id.length * 0.137) % 1;
+    const nIn = (j) => [-pit.leftX(j) * o, 0, -pit.leftZ(j) * o];
+    let yb = y0;
+    for (const t of spec.tiers) {
+      const top = t.to, fac = [1, seed, top - y0];
+      const F = (k, y) => at(j0 + k, front(j0 + k) + t.setback, y), K = (k, y) => at(j0 + k, front(j0 + k) + back[k], y);
+      const v = (y) => y - y0;
+      for (let k = 0; k + 1 < count; k++) {
+        const j = j0 + k, n = nIn(j), u0 = (k * pit.ds) / bay, u1 = ((k + 1) * pit.ds) / bay;
+        B.quad([[F(k, yb), [u0, v(yb)]], [F(k + 1, yb), [u1, v(yb)]], [F(k + 1, top), [u1, v(top)]], [F(k, top), [u0, v(top)]]], n, glass, fac);
+        B.quad([[K(k, yb), [u0, v(yb)]], [K(k + 1, yb), [u1, v(yb)]], [K(k + 1, top), [u1, v(top)]], [K(k, top), [u0, v(top)]]], [-n[0], 0, -n[2]], glass, fac);
+        B.quad([[F(k, top), [0, 0]], [F(k + 1, top), [0, 0]], [K(k + 1, top), [0, 0]], [K(k, top), [0, 0]]], [0, 1, 0], roof, fac);
+      }
+      for (const k of [0, count - 1]) {
+        const j = j0 + k, sgn = k === 0 ? -1 : 1, n = [pit.tx[j] * sgn, 0, pit.tz[j] * sgn];
+        B.quad([[F(k, yb), [0, v(yb)]], [K(k, yb), [1, v(yb)]], [K(k, top), [1, v(top)]], [F(k, top), [0, v(top)]]], n, glass, fac);
+      }
+      yb = top;
+    }
+    const m = this.mesh(B.geometry(), cityFacadeMaterial());
+    m.castShadow = true;
+    this.group.add(m);
   }
 
   /** Overhead start gantry with five start lights, spanning the track at the grid's start line (s = 0, or P.gridAt). */
