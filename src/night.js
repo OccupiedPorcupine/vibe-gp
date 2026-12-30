@@ -28,10 +28,12 @@ white.needsUpdate = true;
 const maskOrigin = uniform(new THREE.Vector2(0, 0));
 const maskSize = uniform(new THREE.Vector2(1, 1));
 const maskTex = texture(white, vec2(0.5));
-/** 1 on the floodlit circuit, NIGHT_FLOOR out in the dark (1 everywhere by day). */
-export const floodLit = maskTex.sample(positionWorld.xz.sub(maskOrigin).div(maskSize)).r;
-/** 1 at night, 0 by day: drives emissive city windows etc. */
+/** 1 at night, 0 by day (a twilight race, Yas, moves between them): drives emissive city windows, the haze and the flood mask. */
 export const nightU = uniform(0);
+/** How far the floodlights are on, 0..1: 1 at every night race; a twilight race brings them up as it darkens. */
+export const floodU = uniform(1);
+/** 1 on the floodlit circuit, NIGHT_FLOOR out in the dark (1 everywhere by day). */
+export const floodLit = mix(float(1), maskTex.sample(positionWorld.xz.sub(maskOrigin).div(maskSize)).r, nightU);
 /** Glow-strength scale (Settings > Display > Glow): 1 = default calibrated glow, 0 = off. */
 export const glowU = uniform(1);
 
@@ -230,7 +232,7 @@ export function buildFloodlights(P, field, stands, group, spacing = SPACING, mas
   halo.positionNode = instancedBufferAttribute(new THREE.InstancedBufferAttribute(pos, 3));
   const r = length(uv().sub(0.5)).mul(2.0);
   const glow = smoothstep(1.0, 0.0, r).pow(5.0).mul(0.2).add(smoothstep(0.28, 0.0, r).mul(0.4));
-  halo.colorNode = vec4(vec3(1.0, 0.93, 0.8).mul(glow).mul(glowU), float(1));
+  halo.colorNode = vec4(vec3(1.0, 0.93, 0.8).mul(glow).mul(glowU).mul(floodU), float(1));
   halo.scaleNode = float(3.0); // (smaller than before the beams: they carry the spread now, #362)
   halo.userData.noFlood = true;
   const sprites = new THREE.Sprite(halo);
@@ -256,7 +258,7 @@ export function buildLedStrips(P, group, [ca, cb]) {
   // a soft brighter pulse travelling along each strip every ~25 m
   const pulse = smoothstep(0.75, 1.0, sin(s.mul(3.6)).mul(0.5).add(0.5)).mul(0.35).add(1.0);
   // keep the strip clearly lit even when Glow is 0%, and only softly bloom at default
-  mat.colorNode = mix(color(ca), color(cb), wave).mul(pulse).mul(float(1.05).add(glowU.mul(0.4)));
+  mat.colorNode = mix(color(ca), color(cb), wave).mul(pulse).mul(float(1.05).add(glowU.mul(0.4))).mul(mix(float(0.12), float(1), floodU));
   mat.userData.noFlood = true;
   const LO = WALL_HEIGHT - 0.17, HI = WALL_HEIGHT - 0.04;
   for (const line of P.walls) {
@@ -317,7 +319,7 @@ export class FloodlightPool {
       const i = this.order[k];
       if (i === undefined || k >= H.length) { l.intensity = 0; return; }
       l.position.copy(H[i]);
-      l.intensity = strength * smooth(cut, cut * 0.75, Math.sqrt(d[i]));
+      l.intensity = strength * floodU.value * smooth(cut, cut * 0.75, Math.sqrt(d[i]));
     });
   }
 }

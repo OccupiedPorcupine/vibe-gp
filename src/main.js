@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { uniform } from 'three/tsl';
 import { Track } from './track.js';
 import { TRACKS } from './tracks/index.js';
 import { Car, MIRROR_LAYER, SHADOW_LAYER, PARKED, setLodScale } from './car.js';
@@ -11,10 +12,10 @@ import { LapTimer, StartLights, formatTime } from './race.js';
 import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
 import { setHorizon } from './horizon.js';
-import { skyNode, nightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
-import { setFloodMask, nightU, setGlow, FloodlightPool } from './night.js';
+import { skyNode, nightSkyNode, twilightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
+import { setFloodMask, nightU, floodU, setGlow, FloodlightPool } from './night.js';
 import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR } from './land.js';
-import { sunFor } from './sun.js';
+import { sunFor, RACE_HOURS, nightAmount, sunsetGlow } from './sun.js';
 import { LoadingBar, nextFrame } from './loading.js';
 import { CARDS } from './tracks/cards.js';
 import { TEAMS, teamById, teamLogoCanvas, teamGarage } from './teams.js';
@@ -42,6 +43,7 @@ import { volBackend } from './beams.js';
 // car, the way an evenly floodlit circuit looks), and a moon low in the sky.
 const FLOOD_DIR = [0.12, 1, 0.18];
 const MOON_DIR = [-0.5, 0.35, -0.6];
+const FLOOD_DIR_N = (() => { const l = Math.hypot(...FLOOD_DIR); return FLOOD_DIR.map((v) => v / l); })();
 
 const bestKey = (id) => `vibegp.best.${id}`;
 function loadBest(id) {
@@ -267,6 +269,57 @@ async function start() {
     }
   }
 
+  // ---- a twilight race (def.dusk, Yas): the sun sets by the race clock, the sky, haze, key light,
+  // floodlights and their beams follow it. The sun's clock is the leader's share of the race
+  // distance over a real race's ~1h40 (RACE_HOURS), so the sunset falls at the same stage of the
+  // race at any lap count; in practice and the menu it holds at the start.
+  let duskDef = null, duskEnvKey = '';
+  const sunsetU = uniform(0);
+  const mixc = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), Math.min(1, Math.max(0, t)));
+  const duskEnv = () => {
+    const g = new THREE.PMREMGenerator(renderer);
+    const t = g.fromScene(Object.assign(new THREE.Scene(), { backgroundNode: twilightSkyNode(sunDirU, MOON_DIR, nightU, sunsetU, { disc: false, ridges: false }) }), 0.0, 0.1, 100, { size: 256 }).texture;
+    g.dispose();
+    return t;
+  };
+  const duskFixed = new URLSearchParams(location.search).get('dusk'); // ?dusk=<0..1>: hold the race clock there (shots, QA)
+  function raceFraction() {
+    if (duskFixed !== null) return Math.min(1, Math.max(0, +duskFixed || 0));
+    if (!race || !track) return 0;
+    let m = 0;
+    for (const e of race.entries) if (e.progress > m) m = e.progress;
+    return Math.min(1, m / (race.laps * track.path.length));
+  }
+  function updateDusk(frac) {
+    const s = sunFor(duskDef, frac * RACE_HOURS), el = s.elevation, n = nightAmount(el);
+    sunDirU.value.set(...s.dir);
+    nightU.value = n;
+    sunsetU.value = sunsetGlow(el);
+    floodU.value = Math.min(1, Math.max(0, (n - 0.2) / 0.55)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (n - 0.2) / 0.55)));
+    haze.density.value = ATMOSPHERE.day.haze + (ATMOSPHERE.night.haze - ATMOSPHERE.day.haze) * n;
+    shadeDay.value = 1 - n;
+    // one directional light: the sun while it is up (warm and low near the horizon), the
+    // floodlight key as it goes down, the two crossing in intensity
+    const w = Math.min(1, Math.max(0, (el + 2) / 7)), ws = w * w * (3 - 2 * w);
+    const k = Math.min(1, Math.max(0, (el - 15) / 40));
+    const nk = ATMOSPHERE.night.key;
+    const dir = [0, 1, 2].map((i) => FLOOD_DIR_N[i] + (s.dir[i] - FLOOD_DIR_N[i]) * ws);
+    const len = Math.hypot(...dir);
+    keyDir = dir.map((v) => v / len);
+    sun.color.copy(mixc(nk.color, mixc(0xff9a55, 0xfff2dd, k), ws));
+    sun.intensity = 2.2 * (0.78 + 0.22 * k) * ws + nk.intensity * n * (1 - ws);
+    // grazing sun: bigger shadow biases so the long shadows neither acne nor float off their casters
+    const grazing = Math.min(4, Math.max(1, 0.5 / Math.max(Math.sin(el * Math.PI / 180), 0.12)));
+    sun.shadow.normalBias = 0.02 * grazing;
+    sun.shadow.bias = -0.0005 * grazing;
+    const key = `${Math.round(n * 8)}:${Math.round(el / 4)}`;
+    if (key !== duskEnvKey) {
+      duskEnvKey = key;
+      scene.environment?.dispose?.();
+      scene.environment = duskEnv();
+    }
+  }
+
   function setAtmosphere(night) {
     const a = night ? ATMOSPHERE.night : ATMOSPHERE.day;
     scene.backgroundNode = a.sky;
@@ -280,7 +333,11 @@ async function start() {
     keyDir = a.key.dir;
     renderer.toneMappingExposure = a.exposure;
     nightU.value = night ? 1 : 0;
+    floodU.value = 1;
     shadeDay.value = night ? 0 : 1;
+    duskDef = null;
+    sun.shadow.normalBias = 0.02;
+    sun.shadow.bias = -0.0005;
   }
 
   const input = new Input();
@@ -835,6 +892,12 @@ async function start() {
     scene.add(track.group, crews.group);
     setSun(def);
     setAtmosphere(!!def.night);
+    if (def.dusk) {
+      duskDef = def;
+      scene.backgroundNode = twilightSkyNode(sunDirU, MOON_DIR, nightU, sunsetU);
+      duskEnvKey = '';
+      updateDusk(0);
+    }
     applyGrade(def);
     setFloodMask(track.floodMask ?? null);
     setLandMaps(track.land ?? null);
@@ -1147,6 +1210,7 @@ async function start() {
     sun.position.set(p.x + keyDir[0] * 100, py + keyDir[1] * 100, p.z + keyDir[2] * 100);
     sun.target.position.set(p.x, py, p.z);
     setShadeCentre(p.x, p.z);
+    if (duskDef) updateDusk(raceFraction());
     floods.update(camera.position, track?.floodStrength);
 
     boxMarker.update(dt, pitStop, !menu.visible && !driving);

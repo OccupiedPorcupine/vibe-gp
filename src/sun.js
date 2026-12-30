@@ -36,16 +36,33 @@ export function sunDirection(elevation, azimuth) {
 /**
  * The sun at a circuit def's race start: { dir, elevation, azimuth, real }, or the fixed
  * default (real: false) for a circuit with no race data (the oval), a night race, or a sun
- * below 8 degrees (the dusk handling of the twilight race comes with its own stage).
+ * below 8 degrees; a twilight race (`def.dusk`, Yas) always gets the real sun, however low.
  * `hours` is the offset from the start in hours (the race clock), 0 for the static sun.
  */
 export function sunFor(def, hours = 0) {
   const r = RACES[def?.id], geo = def?.geo;
-  if (!r || !geo || def.night) return { dir: DEFAULT_SUN, elevation: 54.5, azimuth: 0, real: false };
+  if (!r || !geo || (def.night && !def.dusk)) return { dir: DEFAULT_SUN, elevation: 54.5, azimuth: 0, real: false };
   if (r.sunOverride) return { dir: sunDirection(r.sunOverride.elevation, r.sunOverride.azimuth), ...r.sunOverride, real: true };
   const [y, mo, d] = r.date.split('-').map(Number), [hh, mm] = r.start.split(':').map(Number);
   const utc = Date.UTC(y, mo - 1, d, hh - r.utcOffset, mm) + hours * 3600000;
   const { elevation, azimuth } = solarPosition(geo.lat, geo.lon, utc);
-  if (elevation < 8) return { dir: DEFAULT_SUN, elevation, azimuth, real: false };
+  if (elevation < 8 && !def.dusk) return { dir: DEFAULT_SUN, elevation, azimuth, real: false };
   return { dir: sunDirection(elevation, azimuth), elevation, azimuth, real: true };
+}
+
+/** Race clock: a race lasts about 1h40 of real time; the sun clock runs by the leader's share of the distance. */
+export const RACE_HOURS = 100 / 60;
+
+/**
+ * How far the sky has gone to night for a sun elevation (degrees): 0 above +3 (day), 1 below -8
+ * (past nautical twilight), smoothly between. And how much of the sunset glow is in the sky:
+ * strongest as the sun meets the horizon.
+ */
+export function nightAmount(elevation) {
+  const t = Math.min(1, Math.max(0, (3 - elevation) / 11));
+  return t * t * (3 - 2 * t);
+}
+export function sunsetGlow(elevation) {
+  const x = (elevation + 1) / 9; // peaks at -1 degrees, gone by +8 and -10
+  return Math.max(0, 1 - x * x);
 }
