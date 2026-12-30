@@ -44,6 +44,13 @@
 //       // clockwise from north): a rim of two steel rings, spokes, `cabins` cabins hanging upright, an A-frame to the ground, and
 //       // (night) LEDs along the rim. Kept clear of the corridor like a tower (its plane's strip, legs included)
 //       { name, kind: 'wheel', at: [x, y], r: 21, hub: 24, bearing: 143, cabins: 20, base, color: 0xdfe3e6, led: 0xffe2a0 },
+//       // a sphere cut off at the ground (`d` across, `h` tall): its whole skin is a screen of LEDs, an abstract colour sweep
+//       // (day: dark; night: lit, kept dim enough not to flood the bloom). 32 x 14 panels on High, 16 x 7 on Low
+//       { name, kind: 'sphere', at: [x, y], d: 157, h: 112, base },
+//       // a lattice tower: four legs curving in from `w` across at the ground to `top` across at `h`, braced, with decks
+//       // (y above the base, half-size m) lit at night; its square turned to map bearing `yaw`. Diagonal bracing and the
+//       // arches between the legs on High only
+//       { name, kind: 'lattice', at: [x, y], w: 62, top: 3, h: 165, decks: [[57, 9], [115, 5]], yaw: 12, base, color: 0x8a8478 },
 //       // a tower crane on a footprint's top (`on`), its jib toward map bearing `yaw` (degrees)
 //       { name, kind: 'crane', at, on: 'footprint name', h: 24, jib: 42, yaw: 90 },
 //     ],
@@ -160,6 +167,18 @@ export function planLandmarks(P, def, land = null) {
       const outline = [[x - ux * L - uz * D, z - uz * L + ux * D], [x + ux * L - uz * D, z + uz * L + ux * D], [x + ux * L + uz * D, z + uz * L - ux * D], [x - ux * L + uz * D, z - uz * L - ux * D]];
       if (clear(outline)) out.parts.push({ it, kind: 'wheel', x, z, ux, uz, outline });
       else out.dropped.push({ name: it.name, why: 'its rim or legs reach into the corridor' });
+    } else if (it.kind === 'sphere' || it.kind === 'lattice') {
+      const [x, z] = w(it.at);
+      let outline, ux = 0, uz = 0;
+      if (it.kind === 'sphere') outline = circle(x, z, it.d / 2 + 0.5, 32);
+      else {
+        const a = ((it.yaw ?? 0) * Math.PI) / 180, r = it.w / 2 + 2;
+        ux = Math.sin(a); uz = -Math.cos(a);
+        const c = (s, t) => [x + ux * s - uz * t, z + uz * s + ux * t];
+        outline = [c(-r, -r), c(r, -r), c(r, r), c(-r, r)];
+      }
+      if (clear(outline)) out.parts.push({ it, kind: it.kind, x, z, ux, uz, outline });
+      else out.dropped.push({ name: it.name, why: 'in the corridor' });
     } else if (it.kind === 'crane') {
       const [x, z] = w(it.at);
       const a = ((it.yaw ?? 0) * Math.PI) / 180, fx = Math.sin(a), fz = -Math.cos(a); // map bearing -> world
@@ -321,6 +340,15 @@ function lampMaterial(hexCol) {
   m.userData.noFlood = m.userData.noTunnelShade = true;
   return m;
 }
+
+/** The LED sphere's skin (#148): its panels' own colours; dim by day, lit at night (held down, a 157 m emissive dome floods the bloom). */
+function skinMaterial() {
+  const m = new THREE.MeshBasicNodeMaterial();
+  m.colorNode = attribute('color', 'vec3').mul(mix(float(0.12), float(SKIN_NIGHT).add(glowU.mul(0.15)), nightU));
+  m.userData.noFlood = m.userData.noTunnelShade = true;
+  return m;
+}
+const SKIN_NIGHT = 0.55;
 
 // ---------------------------------------------------------------- geometry helpers
 
@@ -498,11 +526,6 @@ function buildShell(pl, leds, ring, top, cfg) {
   }
 }
 
-/**
- * A Ferris wheel (the `wheel` kind): two steel rim rings 1.4 m apart, spokes to each cabin, the cabins hanging upright, a hub, an
- * A-frame to the ground and LEDs along the rim (a real light source at night: #148). Low (`low`): a rim of 16 segments, spokes to every
- * other cabin and no LEDs.
- */
 function wheelDims(it) {
   const R = it.r, tube = Math.max(0.14, R * 0.012), half = Math.max(0.7, R * 0.03), cb = Math.max(1.4, R * 0.075);
   return { R, tube, half, cb, foot: R * 0.5, led: Math.max(0.5, R * 0.012) };
@@ -514,6 +537,11 @@ function wheelReach(it) {
   return { L: Math.max(R + cb, foot + tube * 1.6) + 0.5, D: Math.max(half * 2.2 + tube * 1.6, half + 0.7) + 0.5 };
 }
 
+/**
+ * A Ferris wheel (the `wheel` kind): two steel rim rings 1.4 m apart, spokes to each cabin, the cabins hanging upright, a hub, an
+ * A-frame to the ground and LEDs along the rim (a real light source at night: #148). Low (`low`): a rim of 16 segments, spokes to every
+ * other cabin and no LEDs.
+ */
 function buildWheel(pl, leds, p, base, low) {
   const it = p.it, { R, tube, half, cb, foot, led } = wheelDims(it), hubY = base + (it.hub ?? R + 3), cabins = it.cabins ?? 20, M = low ? 16 : Math.max(24, cabins * 2);
   const steel = hex(it.color ?? 0xdfe3e6), cabCol = hex(it.cabinColor ?? 0xc9d3d9);
@@ -539,6 +567,71 @@ function buildWheel(pl, leds, p, base, low) {
       leds.box(x, y - led / 2, z, 1, 0, led, led, led, [1, 1, 1]);
     }
   }
+}
+
+/**
+ * The LED sphere (the `sphere` kind): a sphere of radius d/2 whose lowest part is cut off by the ground (it stands h tall),
+ * in panels (rings x segments) coloured by an abstract sweep of hue across and up it, with a darker band every third ring.
+ */
+function buildSphere(B, p, base, low) {
+  const it = p.it, R = it.d / 2, cy = it.h - R, S = low ? 16 : 32, N = low ? 7 : 14;
+  const a0 = cy > 0 ? -Math.asin(Math.min(1, cy / R)) : -Math.PI / 2; // (lowest ring: where the ground cuts it)
+  const pt = (lon, lat) => [p.x + Math.cos(lon) * Math.cos(lat) * R, base + cy + Math.sin(lat) * R, p.z + Math.sin(lon) * Math.cos(lat) * R];
+  for (let r = 0; r < N; r++) {
+    const l0 = a0 + ((Math.PI / 2 - a0) * r) / N, l1 = a0 + ((Math.PI / 2 - a0) * (r + 1)) / N;
+    for (let k = 0; k < S; k++) {
+      const o0 = (k / S) * Math.PI * 2, o1 = ((k + 1) / S) * Math.PI * 2, om = (o0 + o1) / 2, lm = (l0 + l1) / 2;
+      const t = om / (Math.PI * 2) + lm * 0.35, band = r % 3 === 1 ? 0.55 : 1;
+      const col = [0, 1 / 3, 2 / 3].map((q) => (0.5 + 0.5 * Math.cos(Math.PI * 2 * (t + q))) * band);
+      const n = [Math.cos(om) * Math.cos(lm), Math.sin(lm), Math.sin(om) * Math.cos(lm)];
+      const c = [pt(o0, l0), pt(o1, l0), pt(o1, l1), pt(o0, l1)];
+      if (r === N - 1) B.tri(B.v(c[0], n, [1, 0], col), B.v(c[1], n, [1, 0], col), B.v(pt(0, Math.PI / 2), n, [1, 0], col), n);
+      else B.quad(c.map((q) => [q, [1, 0]]), n, col);
+    }
+  }
+}
+
+/**
+ * The lattice tower (the `lattice` kind): four legs on a square `w` across at the ground, curving in to `top` across at `h`
+ * (the profile of a wrought-iron tower), cross-braced every ~11 m, with its decks; High adds diagonal bracing and an arch
+ * between the legs at the foot.
+ */
+function buildLattice(pl, leds, p, base, low) {
+  const it = p.it, H = it.h, W = it.w / 2, T = (it.top ?? 3) / 2, color = hex(it.color ?? 0x8a8478);
+  const { ux, uz } = p, nx = -uz, nz = ux, K = 3.2;
+  const half = (y) => T + (W - T) * Math.pow(1 - y / H, K);
+  const corner = (y, i) => [p.x + ux * half(y) * (i & 1 ? 1 : -1) - nx * half(y) * (i & 2 ? 1 : -1), base + y, p.z + uz * half(y) * (i & 1 ? 1 : -1) - nz * half(y) * (i & 2 ? 1 : -1)];
+  const N = Math.round(H / 11), ys = Array.from({ length: N + 1 }, (_, k) => (k / N) * H);
+  const leg = Math.max(0.5, H * 0.006);
+  for (let k = 0; k < N; k++) {
+    for (let i = 0; i < 4; i++) pl.bar(corner(ys[k], i), corner(ys[k + 1], i), leg * (1.6 - k / N), color);
+    for (const [i, j] of [[0, 1], [1, 3], [3, 2], [2, 0]]) {
+      pl.bar(corner(ys[k + 1], i), corner(ys[k + 1], j), leg * 0.5, color);
+      if (!low) { pl.bar(corner(ys[k], i), corner(ys[k + 1], j), leg * 0.3, color); pl.bar(corner(ys[k], j), corner(ys[k + 1], i), leg * 0.3, color); }
+    }
+  }
+  if (!low) {
+    // the arches at the foot, one on each face: a half ellipse between two legs
+    for (const [i, j] of [[0, 1], [1, 3], [3, 2], [2, 0]]) {
+      const A = corner(0, i), B = corner(0, j), M = 10;
+      for (let k = 0; k < M; k++) {
+        const pt = (u) => [A[0] + (B[0] - A[0]) * u, A[1] + Math.sin(u * Math.PI) * H * 0.18, A[2] + (B[2] - A[2]) * u];
+        pl.bar(pt(0.12 + (k / M) * 0.76), pt(0.12 + ((k + 1) / M) * 0.76), leg * 0.6, color);
+      }
+    }
+  }
+  // the decks: a slab a leg-width wider than the tower there, a lit band round its edge
+  for (const [y, hh] of it.decks ?? []) {
+    const e = half(y) * 2 + 3.5;
+    pl.box(p.x, base + y - 1.2, p.z, ux, uz, e, 2.4, e, color, [0.6, 0.3]);
+    if (!low) {
+      for (const s of [-1, 1]) {
+        leds.box(p.x + nx * s * (e / 2 + 0.05), base + y - 0.5, p.z + nz * s * (e / 2 + 0.05), ux, uz, e, 0.6, 0.2, [1, 1, 1]);
+        leds.box(p.x + ux * s * (e / 2 + 0.05), base + y - 0.5, p.z + uz * s * (e / 2 + 0.05), ux, uz, 0.2, 0.6, e, [1, 1, 1]);
+      }
+    }
+  }
+  pl.bar([p.x, base + H - 1, p.z], [p.x, base + H + H * 0.06, p.z], leg * 0.5, color); // the mast
 }
 
 /** A dome on a drum, a lantern on top. */
@@ -695,7 +788,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
   if (!def.landmarks?.items?.length) return null;
   const plan = planLandmarks(P, def, land);
   for (const d of plan.dropped) console.warn(`landmarks ${def.id}: ${d.name} left out (${d.why})`);
-  const facade = new Map(), plain = new Map(), lamps = new Builder(), leds = new Map(); // (leds: LED colour -> builder)
+  const facade = new Map(), plain = new Map(), lamps = new Builder(), skins = new Builder(), leds = new Map(); // (leds: LED colour -> builder)
   const tile = (map, x, z) => {
     const k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
     if (!map.has(k)) map.set(k, new Builder());
@@ -731,6 +824,12 @@ export function buildLandmarks(P, field, land, group, def, city) {
       buildTower(tile(facade, p.x, p.z), pl, p, Math.min(base, field.sample(p.x, p.z).y) - 1, base, MOBILE);
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
+    else if (p.kind === 'sphere') buildSphere(skins, p, baseAt(p.it, p.x, p.z), MOBILE);
+    else if (p.kind === 'lattice') {
+      const led = p.it.led ?? 0xffe2a0;
+      if (!leds.has(led)) leds.set(led, new Builder());
+      buildLattice(pl, new Plain(leds.get(led)), p, baseAt(p.it, p.x, p.z), MOBILE);
+    }
     else if (p.kind === 'wheel') {
       const led = p.it.led ?? 0xffe2a0;
       if (!leds.has(led)) leds.set(led, new Builder());
@@ -777,6 +876,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
   for (const B of facade.values()) add(B, city.material);
   for (const B of plain.values()) add(B, plainMat);
   add(lamps, lampMaterial(0xff2a18), false);
+  add(skins, skinMaterial(), false);
   for (const [led, B] of leds) add(B, lampMaterial(led), false);
   if (import.meta.env?.DEV) console.info(`landmarks ${def.id}: ${plan.parts.length} parts, ${plan.yachts.length} yachts, ${plan.pontoons.length} pontoons, ${plan.dropped.length} left out`);
   return plan;
