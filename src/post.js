@@ -25,7 +25,7 @@ import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
 import { GRAPHICS, MOBILE } from './quality.js';
-import { starSize } from './materials.js';
+import { starSize, bloomBoost } from './materials.js';
 
 const params = new URLSearchParams(location.search);
 
@@ -48,6 +48,8 @@ export function createPost(renderer, scene, camera) {
 class Post {
   constructor(renderer, scene, camera) {
     this.renderer = renderer;
+    this.scene = scene;
+    this.camera = camera;
     const aa = ['smaa', 'msaa'].includes(params.get('aa')) ? params.get('aa') : 'traa';
     this.aa = aa;
     // MSAA only for ?aa=msaa (the renderer's own 4x); TRAA must have it off
@@ -69,6 +71,7 @@ class Post {
       this.bloom.highPassFn = brightestChannelHighPass;
       this.bloom.smoothWidth.value = 0.25;
       image = image.add(this.bloom);
+      bloomBoost.value = 1;
     }
     if (aa === 'smaa') {
       // SMAA finds edges in the displayed image: tone map first
@@ -85,11 +88,32 @@ class Post {
 
   /** Draw the main view (in place of renderer.render(scene, camera)). */
   render() {
-    this.pipeline.render();
+    if (this.dead) {
+      this.renderer.render(this.scene, this.camera);
+      return;
+    }
+    try {
+      this.pipeline.render();
+    } catch (e) {
+      // a backend that can't run the chain (some WebGL2 devices): draw straight, as on Auto, and let the lights drop back
+      this.fail(e);
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  fail(e) {
+    console.warn('post-processing failed, drawing without it:', e);
+    this.dead = true;
+    bloomBoost.value = 0;
   }
 
   /** Build the scene pass's shaders ahead of the first frame (behind the loading screen). */
   async compile() {
-    await this.scenePass.compileAsync(this.renderer);
+    if (this.dead) return;
+    try {
+      await this.scenePass.compileAsync(this.renderer);
+    } catch (e) {
+      this.fail(e);
+    }
   }
 }

@@ -12,9 +12,9 @@ import { applyDecals } from './decals.js';
 import { withRaceNumber } from './teams/livery.js';
 import { racerOf } from './drivers.js';
 import {
-  liveryMaterial, paintMaterial, carbonMaterial, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint,
+  liveryMaterial, paintMaterial, carbonMaterial, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
 } from './materials.js';
-import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry } from 'three/tsl';
+import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry, mix, float } from 'three/tsl';
 import { DAMAGE } from './damage.js';
 import { SteeringWheel } from './wheel.js';
 
@@ -156,7 +156,7 @@ function commonMaterials() {
   if (common) return common;
   const light = new THREE.MeshStandardNodeMaterial();
   light.colorNode = color(0x300000);
-  light.emissiveNode = color(0xff2a2a).mul(1.6);
+  light.emissiveNode = color(0xff2a2a).mul(mix(float(1.6), float(1.7), bloomBoost)); // (with bloom the glow carries it: peak 1.7, over its 1.45 threshold; much higher and ACES turns the red salmon)
   // AI mirrors: never rendered, so plain dark glass instead of a render target each
   const glass = new THREE.MeshStandardNodeMaterial({ color: 0x1a1d22, roughness: 0.15, metalness: 0.6 });
   common = {
