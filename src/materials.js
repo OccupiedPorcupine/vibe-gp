@@ -8,7 +8,7 @@ import {
 } from 'three/tsl';
 import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
 import { landSample, landShade } from './land.js';
-import { ANISOTROPY } from './quality.js';
+import { ANISOTROPY, MOBILE } from './quality.js';
 import { sandRipples, pebbles, cracks } from './groundDetail.js';
 
 /**
@@ -102,21 +102,24 @@ export function asphaltMaterial({ street = false } = {}) {
   let col = mix(lined, color(0xe8e8e8), edge);
   const roughness = mix(float(0.9), float(0.75), line).sub(grain.mul(0.08));
   // aggregate: a fine stony bump, near the camera only
-  const aggNear = smoothstep(40.0, 6.0, dist);
+  const aggNear = smoothstep(40.0, 6.0, dist).mul(MOBILE ? 0 : 1);
   let bumpH = grain.mul(aggNear);
   if (street) {
     // public-road asphalt: resurfaced patches (a different shade, sharp edges), transverse
     // cut seams, and manhole covers on a loose grid
-    const nz = mx_fractal_noise_float(p.mul(0.045), 2).mul(0.5).add(0.5);
-    const patch = smoothstep(0.54, 0.56, nz);
-    col = mix(col, col.mul(mix(float(0.8), float(1.25), step(0.5, mx_noise_float(floor(p.mul(0.045)).mul(3.1)).mul(0.5).add(0.5)))), patch.mul(float(1).sub(edge)));
+    const nz = mx_fractal_noise_float(p.mul(0.07), 2).mul(0.5).add(0.5);
+    const patch = smoothstep(0.5, 0.52, nz);
+    col = mix(col, col.mul(mix(float(0.7), float(1.4), step(0.5, mx_noise_float(floor(p.mul(0.07)).mul(3.1)).mul(0.5).add(0.5)))), patch.mul(float(1).sub(edge)));
+    const along = uv().x.add(mx_noise_float(floor(uv().x.div(24.0)).mul(1.7)).mul(9.0));
+    const seam = smoothstep(1.0, 0.25, abs(fract(along.div(24.0)).sub(0.5).abs().sub(0.5)).mul(24.0)).mul(smoothstep(60.0, 15.0, dist));
+    col = col.mul(float(1).sub(seam.mul(0.65).mul(float(1).sub(edge))));
     const cell = floor(p.div(14.0)), f = fract(p.div(14.0)).sub(0.5).mul(14.0);
     const h = fract(sin(cell.x.mul(127.1).add(cell.y.mul(311.7))).mul(43758.5453));
     const mc = vec2(h.sub(0.5).mul(8.0), fract(h.mul(91.7)).sub(0.5).mul(8.0));
     const d = length(f.sub(mc));
-    const manhole = smoothstep(0.5, 0.46, d).mul(smoothstep(0.1, 0.5, h)).mul(smoothstep(70.0, 20.0, dist));
-    const ring = smoothstep(0.56, 0.52, d).sub(smoothstep(0.46, 0.42, d));
-    col = mix(col, color(0x4a4742), manhole.mul(0.9)).mul(float(1).sub(ring.mul(0.3)));
+    const manhole = smoothstep(0.65, 0.6, d).mul(smoothstep(0.1, 0.5, h)).mul(smoothstep(90.0, 30.0, dist));
+    const ring = smoothstep(0.72, 0.68, d).sub(smoothstep(0.58, 0.54, d));
+    col = mix(col, color(0x5a5650), manhole.mul(0.9)).mul(float(1).sub(ring.mul(0.5)));
     bumpH = bumpH.sub(manhole.mul(0.8));
   }
   m.colorNode = col;
@@ -207,10 +210,10 @@ export function grassMaterial(ground = 'grass') {
     meadow = mix(meadow, color(0xe2c89a), smoothstep(0.4, 0.15, mid).mul(0.4));
     lawn = mix(color(0xb8946a), color(0xc4a274), macro.mul(0.6).add(mid.mul(0.4)));
     // wind ripples (crests a little paler) and dark pebbles scattered over the flats
-    const rip = sandRipples(p, mid, smoothstep(70.0, 12.0, dist));
-    const peb = pebbles(p, 0.28, smoothstep(45.0, 8.0, dist)).mul(smoothstep(0.35, 0.65, macro));
-    meadow = mix(meadow, color(0xe6cfa2), rip.mul(0.4));
-    meadow = mix(meadow, color(0x6f5a43), peb.mul(0.7));
+    if (!MOBILE) {
+      const peb = pebbles(p, 0.28, smoothstep(60.0, 10.0, dist)).mul(smoothstep(0.35, 0.65, macro));
+      meadow = mix(meadow, color(0x6f5a43), peb.mul(0.7));
+    }
   } else if (ground === 'dry') {
     // dry Mediterranean ground: straw and khaki grass, bare tan soil, a few green patches
     meadow = mix(color(0x9b8c4f), color(0xb8a566), macro);
@@ -247,14 +250,17 @@ export function grassMaterial(ground = 'grass') {
   const patchy = tnoise(p, 0.25 / 32).a.mul(0.5); // ~4 m wear and growth patches
   const tuft = clump.sub(0.5).add(patchy).mul(mix(float(0.24), float(0.14), mown)).mul(near);
   c = c.mul(tuft.add(1.0));
-  const land = landBlend(c, mix(float(0.97), float(0.9), mown));
+  // desert: the ripples also shade the sand the land raster paints over the ground
+  const detail = ground === 'desert' && !MOBILE ? sandRipples(p, mid, smoothstep(130.0, 15.0, dist)).sub(0.5).mul(0.3).add(1.0) : float(1);
+  const land = landBlend(c, mix(float(0.97), float(0.9), mown), detail);
   m.colorNode = land.color;
   m.roughnessNode = land.rough;
   m.metalnessNode = float(0.0);
   // blade-scale bumpiness breaks up the flat, plastic sheen in low sun
   const blades = tnoise(p, 6.0 / 16).b.mul(0.6).add(tnoise(p, 19.0 / 32).a.mul(0.4));
   let bumpH = blades.mul(near);
-  if (ground === 'desert') bumpH = sandRipples(p, mid, smoothstep(70.0, 12.0, dist)).mul(1.6).add(blades.mul(near).mul(0.2));
+  if (MOBILE) { /* Low: blade bump only */ }
+  else if (ground === 'desert') bumpH = sandRipples(p, mid, smoothstep(70.0, 12.0, dist)).mul(1.6).add(blades.mul(near).mul(0.2));
   else if (ground === 'dry') bumpH = bumpH.add(cracks(p, mid, smoothstep(40.0, 8.0, dist)).mul(-0.5).mul(smoothstep(0.55, 0.8, mid)));
   m.normalNode = bumpMap(bumpH, ground === 'desert' ? 0.5 : 0.35);
   return m;
@@ -265,14 +271,14 @@ export function grassMaterial(ground = 'grass') {
  * a ground colour. The land's look is baked into a texture per track, so this is one
  * lookup plus a little grain. Returns { color, rough } nodes.
  */
-export function landBlend(base, baseRough) {
+export function landBlend(base, baseRough, detail = float(1)) {
   const grain = tnoise(positionWorld.xz, 1.3 / 16).b.sub(0.5).mul(0.16).add(1.0);
   const t = landSample.a;
   // the texture is premultiplied (no-land texels are transparent black), so its filtered
   // and mipmapped colour is already weighted by coverage: add it, don't mix it in again
   // (which darkened every edge between land and plain ground)
   // (and in the shade of the trees, stands and buildings baked into the land: land.js bakeShade)
-  return { color: base.mul(t.oneMinus()).add(landSample.rgb.mul(grain)).mul(landShade), rough: mix(baseRough, float(0.9), t) };
+  return { color: base.mul(t.oneMinus()).add(landSample.rgb.mul(grain)).mul(landShade).mul(detail), rough: mix(baseRough, float(0.9), t) };
 }
 
 /**
