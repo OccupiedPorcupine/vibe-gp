@@ -19,6 +19,8 @@ import { MOBILE } from './quality.js';
 
 /** A dim screen picture (blue-grey); the lamp material lifts it at night. */
 const SCREEN = [0.03, 0.05, 0.09];
+/** Release / exit lamps: red lit, green held dim (the lamp material lifts them at night). */
+const RED = [0.7, 0.05, 0.04], GREEN = [0.02, 0.12, 0.04];
 
 export const DOOR_H = 4.6;
 const IN_DEPTH = 6.5; // m behind the front face
@@ -65,8 +67,8 @@ export function garageOpenings(pit, j0, j1) {
 }
 
 /** The interiors: returns { mesh (vertex colours), lamps (lit) } or null. `at(j, lat, y)` and `front(j)` are buildPitLane's. */
-export function buildGarageInteriors(pit, at, front, back, j0, openings, group, L = new Builder()) {
-  const B = new Builder(), o = pit.outer, low = MOBILE;
+export function buildGarageInteriors(pit, at, front, back, j0, openings, group, L = new Builder(), B = new Builder()) {
+  const o = pit.outer, low = MOBILE;
   const nIn = (j) => [-pit.leftX(j) * o, 0, -pit.leftZ(j) * o];
   const floorC = hex(0x55575c), wallC = hex(0xb9bcc0), ceilC = hex(0x9a9da3);
   const q = (Bd, ps, n, col) => Bd.quad(ps.map((p) => [p, [0, 0]]), n, col);
@@ -84,8 +86,15 @@ export function buildGarageInteriors(pit, at, front, back, j0, openings, group, 
       const n = [pit.tx[j] * sgn, 0, pit.tz[j] * sgn];
       q(B, [P(j, 0, 0), P(j, D, 0), P(j, D, DOOR_H), P(j, 0, DOOR_H)], n, wallC);
     }
-    if (low) continue;
     const jm = Math.round((ja + jb) / 2), span = (jb - ja) * pit.ds;
+    // the release lights (both tiers): a dark housing flat on the front face above the name board, a red and a green pair of lamps
+    // (red lit at night, green held dim). Flush with the facade: nothing in front of the outer wall line.
+    {
+      const dj = Math.max(1, Math.round(0.6 / pit.ds));
+      box(B, at, pit, jm, front(jm) + 0.01, 6.55, 2.6, 0.7, 0.06, hex(0x1c1d21));
+      for (const [jj, c] of [[jm - dj, RED], [jm + dj, GREEN]]) box(L, at, pit, jj, front(jj), 6.65, 0.5, 0.5, 0.06, c);
+    }
+    if (low) continue;
     // car stand: a low platform at the middle of the opening, a car's width
     box(B, at, pit, jm, front(jm) + D * 0.5, 0.02, 5.2, 0.25, 2.4, hex(0x3b3d42));
     // tyre racks along the back wall: three shelves of stacked sets in compound colours, left and right
@@ -112,15 +121,61 @@ export function buildGarageInteriors(pit, at, front, back, j0, openings, group, 
       const jj = Math.round(jm + (c - 1) * span * 0.2) + cc;
       box(L, at, pit, jj, front(jj) + D - 0.15, 1.5 + r * 0.6, 0.8, 0.45, 0.1, SCREEN);
     }
+    // tyre stacks just inside the doorway, one by each jamb: four tyres, the sidewall band in the compound colour
+    for (const side of [-1, 1]) {
+      const jj = Math.round(jm + side * (span * 0.36 - 1.2));
+      for (let t = 0; t < 4; t++) {
+        const comp = COMPOUND_LIST[(t + k + (side > 0 ? 1 : 0)) % 3];
+        box(B, at, pit, jj, front(jj) + 1.1, t * 0.38, 0.72, 0.38, 0.72, hex(0x151517));
+        box(B, at, pit, jj, front(jj) + 1.1, t * 0.38 + 0.12, 0.74, 0.1, 0.74, hex(comp.hex));
+      }
+    }
+    // wheel guns on the side wall (a rack: dark body, a yellow socket end), one near each jamb
+    for (const side of [-1, 1]) {
+      const jj = Math.round(jm + side * (span * 0.5 - 0.7));
+      box(B, at, pit, jj, front(jj) + 3.0, 1.3, 0.2, 0.22, 0.55, hex(0x26272b));
+      box(B, at, pit, jj, front(jj) + 3.38, 1.3, 0.2, 0.22, 0.2, hex(0xf2c230));
+    }
   }
-  const out = {};
-  if (B.count) {
-    const m = new THREE.Mesh(B.geometry(), vertexMaterial());
-    m.receiveShadow = true;
-    group.add(m);
-    out.mesh = m;
+  return {};
+}
+
+/** The solids of the interiors, the release-light housings and the exit mast, in one mesh. */
+export function finishPitSolids(B, group) {
+  if (!B.count) return null;
+  const m = new THREE.Mesh(B.geometry(), vertexMaterial());
+  m.receiveShadow = true;
+  group.add(m);
+  return m;
+}
+
+/**
+ * The pit-exit light (#338 (c)): a mast on the lane's outer wall line just after the speed-limit end line, a red / green head
+ * facing the cars leaving the lane. Within the wall's own footprint (0.6 m thick) and off the racing surface; the first spot from
+ * limitEnd + 6 m onwards that clears the track's asphalt by 1.5 m. Returns { built, s } or { built: 0, why }.
+ */
+export function exitLightSpot(path, pit) {
+  for (let s = pit.limitEnd + 6; s <= pit.limitEnd + 30; s += 4) {
+    const j = Math.round(s / pit.ds);
+    if (j + 2 >= pit.N) break;
+    const lat = pit.outerHw(j) + PIT.wallClear + WALL_THICKNESS / 2;
+    const x = pit.px[j] + pit.leftX(j) * pit.outer * lat, z = pit.pz[j] + pit.leftZ(j) * pit.outer * lat;
+    const q = path.query(x, z, pit.mainI[j], 30);
+    if (Math.abs(q.lateral) >= path.hwI[q.i] + 1.5) return { j, lat, s };
   }
-  return out;
+  return null;
+}
+
+export function buildExitLight(path, pit, L, B) {
+  const spot = exitLightSpot(path, pit);
+  if (!spot) return { built: 0, why: 'no room clear of the racing surface within 30 m of the limit end' };
+  const { j, lat } = spot, at = (jj, la, y) => [pit.px[jj] + pit.leftX(jj) * pit.outer * la, pit.py[jj] + y, pit.pz[jj] + pit.leftZ(jj) * pit.outer * la];
+  const dark = hex(0x1c1d21);
+  box(B, at, pit, j, lat, 0, 0.25, 3.2, 0.25, dark); // the mast
+  box(B, at, pit, j, lat, 3.2, 0.5, 1.1, 0.5, dark); // the head
+  box(L, at, pit, j, lat, 3.85, 0.6, 0.3, 0.3, RED); // the two lamps, standing 0.05 m proud of the head on both faces along the lane
+  box(L, at, pit, j, lat, 3.4, 0.6, 0.3, 0.3, GREEN);
+  return { built: 1, ...spot };
 }
 
 /** The one lamp mesh for the interiors and the stands together (the caller passes the same Builder to both). */

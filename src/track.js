@@ -9,7 +9,7 @@ import {
   asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, layered,
   gravelMaterial, sausageMaterial, pavedMaterial, runoffMaterial, waterMaterial, fineGrain,
 } from './materials.js';
-import { buildGarageFronts } from './pitBoxes.js';
+import { buildGarageFronts, buildLimitNumerals } from './pitBoxes.js';
 import { buildBarriers, slopeNormal } from './barriers.js';
 import { buildGrandstands } from './grandstands.js';
 import { color, float, uv, mix, step, abs, fract, positionWorld, mx_noise_float, mx_fractal_noise_float } from 'three/tsl';
@@ -17,7 +17,7 @@ import { TrackPath, KERB_WIDTH, PIT, SAUSAGE, GRID_SLOTS, angleDiff } from './tr
 import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips } from './night.js';
 import { buildCityscape, buildCityWalls, buildTunnels, Builder, cityFacadeMaterial, hex } from './cityscape.js';
 import { pitBuildingSpec } from './pitBuilding.js';
-import { garageOpenings, buildGarageInteriors, buildPitStands, finishPitLamps, DOOR_H } from './pitInterior.js';
+import { garageOpenings, buildGarageInteriors, buildPitStands, buildExitLight, finishPitLamps, finishPitSolids, DOOR_H } from './pitInterior.js';
 import { buildLandmarks } from './landmarks.js';
 import { LandMap, buildWater } from './land.js';
 import { nextFrame } from './loading.js';
@@ -807,11 +807,15 @@ export class Track {
     }
     this.buildPitUpper(pit, at, front, back, j0, j1, height);
     const pitLamps = new Builder();
-    buildGarageInteriors(pit, at, front, back, j0, openings, g, pitLamps);
+    const pitSolids = new Builder();
+    buildGarageInteriors(pit, at, front, back, j0, openings, g, pitLamps, pitSolids);
     this.pitStands = buildPitStands(this.path, pit, openings, g, pitLamps);
+    this.pitExitLight = buildExitLight(this.path, pit, pitLamps, pitSolids);
+    finishPitSolids(pitSolids, g);
     finishPitLamps(pitLamps, g);
     // each team's own garage (open, with its name board) and pit box; spare garages closed
     this.textures = buildGarageFronts(pit, g, front, (pose, ...rect) => this.lanePaint(pose, ...rect), (k) => openings.some((o) => o.k === k));
+    this.textures.push(...buildLimitNumerals(pit, g, (pose, ...rect) => this.lanePaint(pose, ...rect)));
   }
 
   /** The one windowed facade material of this track: the city's buildings, landmarks and the pit building's upper floors share it (and its draw calls). */
