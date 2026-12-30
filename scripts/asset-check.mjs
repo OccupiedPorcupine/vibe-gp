@@ -13,7 +13,9 @@
 //   endplates, and no beam wing (no node of that name, nothing of the rear wing between the
 //   swan neck and the endplates below the main plane)
 // - the rear wing (stage 2): three elements (main plane and two flaps, each clear of the one
-//   before), the code car's span (±0.51 m), and the endplates ending a little under the main plane
+//   before, the main plane about half the total chord), the code car's span (±0.51 m), and an
+//   endplate each side whose foot ends a little under the main plane and which encloses every
+//   element (each ends at the plate's inner face, inside the plate's outline)
 // - triangles and file size within budget
 // - the source model isn't in the repo (only the built file may be)
 //
@@ -34,9 +36,10 @@ const BUDGET = { bytes: 1.5e6, triangles: 72000 };
 // (src/damage.js PARTS: endplates at ±0.94), and the height under which the rear wing has
 // nothing between its swan neck and endplates (the beam wing's place, under the main plane)
 // and the rear wing: elements across the section rwSection out (main plane and two flaps), its
-// half-span (src/carBody.js REAR_WING span 0.5 + the plate, damage.js PARTS ±0.51), and how
-// high its endplates end (a little under the main plane, whose underside is ~0.81 m up)
-const LIMITS = { width: 1.9, frontWingSpan: 1.88, beamTop: 0.52, rwSection: 0.2, rearElements: 3, rearWingHalf: 0.51, endplateFoot: 0.74 };
+// half-span (src/carBody.js REAR_WING span 0.5 + the plate, damage.js PARTS ±0.51), how far
+// under the main plane's underside its endplates' feet end (m), how far into a plate an element
+// may reach past its inner face (m), and the main plane's share of the elements' total chord
+const LIMITS = { width: 1.9, frontWingSpan: 1.88, beamTop: 0.52, rwSection: 0.2, rearElements: 3, rearWingHalf: 0.51, plateFoot: [0.01, 0.05], plateInset: 0.005, mainShare: [0.45, 0.55] };
 const EXTRA_NODES = ['cockpit', 'headrest']; // not parts: they ride on the survival cell
 const ALLOWED_EXT = ['KHR_mesh_quantization', 'KHR_texture_transform', 'KHR_materials_clearcoat', 'EXT_texture_webp'];
 // the parts the file covers in stage 1 (stage 3 adds the rest)
@@ -176,8 +179,52 @@ const rise = elements.map((pts) => Math.max(...pts.map((p) => p[1]))).sort((a, b
 check('rear wing elements stacked', rise.every((y, i) => i === 0 || y > rise[i - 1] + 0.01), rise.map((y) => y.toFixed(3)).join(' < '));
 const rwHalf = [halfWidth(rw.filter((p) => p[0] > 0)), halfWidth(rw.filter((p) => p[0] < 0))];
 check('rear wing span', rwHalf.every((h) => Math.abs(h - LIMITS.rearWingHalf) <= 0.006), rwHalf.map((h) => h.toFixed(3)).join(' / '));
-const foot = Math.min(...rw.filter((p) => Math.abs(p[0]) > 0.3).map((p) => p[1]));
-check('rear endplates end just under the main plane', foot >= LIMITS.endplateFoot - 0.005 && foot < LIMITS.endplateFoot + 0.05, `${foot.toFixed(3)} m up`);
+// the endplates: the rear wing's loose parts out past 0.4 m that are thin across (one a side)
+const plates = looseParts(rwNode).filter((pts) => {
+  const xs = pts.map((p) => Math.abs(p[0]));
+  return Math.min(...xs) > 0.4 && Math.max(...xs) - Math.min(...xs) < 0.03;
+});
+const bounds = (pts, c) => [Math.min(...pts.map((p) => p[c])), Math.max(...pts.map((p) => p[c]))];
+const sides = [1, -1].map((s) => plates.filter((pts) => pts[0][0] * s > 0));
+check('rear wing has an endplate each side', sides.every((p) => p.length === 1), sides.map((p) => p.length).join(' / '));
+// the main plane: the lowest element; its underside where it meets the plates
+const byHeight = [...elements].sort((a, b) => bounds(a, 1)[0] - bounds(b, 1)[0]);
+const main = byHeight[0] ?? [];
+const mainUnder = main.length ? bounds(main.filter((p) => Math.abs(p[0]) > 0.4), 1)[0] : NaN;
+const feet = sides.map((p) => (p[0] ? bounds(p[0], 1)[0] : NaN));
+check('rear endplates end just under the main plane', feet.every((f) => mainUnder - f >= LIMITS.plateFoot[0] && mainUnder - f <= LIMITS.plateFoot[1]),
+  `feet ${feet.map((f) => f.toFixed(3)).join(' / ')} m up, main plane underside ${mainUnder.toFixed(3)} m`);
+// every element inside the plates: on each side it ends at the plate's inner face (reaching at
+// most plateInset into it, never short of it), and it lies within the plate's outline
+for (const [k, s] of [1, -1].entries()) {
+  const plate = sides[k][0];
+  if (!plate) continue;
+  const inner = bounds(plate, 0)[s > 0 ? 0 : 1] * s;
+  const py = bounds(plate, 1), pz = bounds(plate, 2);
+  elements.forEach((el, e) => {
+    const half = el.filter((p) => p[0] * s > 0);
+    const tip = Math.max(...half.map((p) => p[0] * s));
+    const [y0, y1] = bounds(half, 1), [z0, z1] = bounds(half, 2);
+    const side = s > 0 ? 'left' : 'right';
+    check(`rear wing element ${e + 1} ends at the ${side} plate`, tip >= inner - 1e-3 && tip <= inner + LIMITS.plateInset,
+      `tip ${tip.toFixed(4)} m, plate inner face ${inner.toFixed(4)} m`);
+    check(`rear wing element ${e + 1} inside the ${side} plate's outline`, y0 >= py[0] && y1 <= py[1] && z0 >= pz[0] && z1 <= pz[1],
+      `y ${y0.toFixed(3)}..${y1.toFixed(3)} in ${py[0].toFixed(3)}..${py[1].toFixed(3)}, z ${z0.toFixed(3)}..${z1.toFixed(3)} in ${pz[0].toFixed(3)}..${pz[1].toFixed(3)}`);
+  });
+}
+// the chords (the longest stretch across the element in the side view, away from the centre
+// line and the plates): the main plane about half of the three's total
+const chord = (pts) => {
+  const sec = pts.filter((p) => Math.abs(p[0]) > 0.1 && Math.abs(p[0]) < 0.45);
+  let best = 0;
+  for (const a of sec) for (const b of sec) best = Math.max(best, Math.hypot(a[1] - b[1], a[2] - b[2]));
+  return best;
+};
+const chords = byHeight.map(chord);
+const share = chords[0] / chords.reduce((a, b) => a + b, 0);
+check('rear wing main plane about half the chord', share >= LIMITS.mainShare[0] && share <= LIMITS.mainShare[1],
+  `chords ${chords.map((c) => c.toFixed(3)).join(' / ')} m, main plane ${(share * 100).toFixed(0)}%`);
+const foot = Math.min(...feet);
 
 // triangles and size
 let tris = 0;
@@ -193,7 +240,8 @@ try {
 check('source model not committed', tracked === '', tracked);
 
 console.log(`body ${width.toFixed(3)} m wide without the wheels, front wing span ${fwSpan.toFixed(3)} m, rear wing span `
-  + `${(rwHalf[0] + rwHalf[1]).toFixed(3)} m with ${elements.length} elements, its endplates ending ${foot.toFixed(3)} m up`);
+  + `${(rwHalf[0] + rwHalf[1]).toFixed(3)} m with ${elements.length} elements (chords ${chords.map((c) => c.toFixed(3)).join(' / ')} m), `
+  + `its endplates ending ${foot.toFixed(3)} m up, ${(mainUnder - foot).toFixed(3)} m under the main plane`);
 console.log(`${file.replace(root + '/', '')}: ${size} bytes, ${tris} triangles, ${json.meshes.length} meshes, `
   + `${json.meshes.reduce((s, m) => s + m.primitives.length, 0)} primitives, ${json.materials.length} materials, ${json.images?.length ?? 0} images`);
 console.log(`${passed} passed, ${failed} failed`);
