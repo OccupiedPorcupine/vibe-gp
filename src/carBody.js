@@ -114,11 +114,12 @@ export function sidepod(S, side, D) {
   const c = [I.x * side, I.y];
   const open = fitInside(podSection(I.w, I.h, D.ring, I.power, c[0], c[1], side, 0).map(([x, y]) => [x, y, body[0][0][2]]), body[0], c, 0.014);
   const { shell, duct } = mouthShell(body, open, 0.24, 0.86, { tail: domeRings(body.at(-1), -1, 0.05) });
-  // radiator core: as wide and tall as the sidepod just behind the inlet, leaning back
+  // radiator core: filling the duct a little way behind the inlet, leaning back (inside the
+  // sidepod, which undercuts beneath it)
   const z0 = body[0][0][2];
   const [, w, h, y, x] = f(z0 - 0.2);
-  const rad = roundedBox(w * 0.78, h * 0.86, 0.06, 0.008, 12);
-  rad.applyMatrix4(new THREE.Matrix4().makeRotationX(-0.42).setPosition(x * side - side * w * 0.04, y + 0.01, z0 - 0.2));
+  const rad = roundedBox(I.w * 0.95, I.h * 0.92, 0.05, 0.008, 12);
+  rad.applyMatrix4(new THREE.Matrix4().makeRotationX(-0.3).setPosition(c[0], c[1], z0 - 0.15));
   return { shell, duct, radiator: rad, mount: [side * (x - w / 2), y - h * 0.3, z0 - 0.3] };
 }
 
@@ -396,7 +397,7 @@ export function wheelParts(r, w, sx, D) {
 }
 
 /** The wheel-wake deflector arcing over the front of a front tyre (it steers with the wheel). */
-export const deflector = (r, w) => arcStrip(r + 0.035, w * 0.8, 0.008, 0.45, 1.35);
+export const deflector = (r, w) => arcStrip(r + 0.03, w * 0.55, 0.008, 0.6, 1.3, 8);
 
 /**
  * One corner's suspension on the sprung body (car frame): carbon-faired wishbones, the push

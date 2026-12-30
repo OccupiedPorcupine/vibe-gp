@@ -1,7 +1,7 @@
 // Car studio (studio.html): one team's car on a turntable-style grid of fixed views, for
 // comparing the model against photos of the real car. Dev tool, not part of the game.
 //
-//   studio.html?team=<id>[&view=grid|side|front|rear|top|three|threeRear][&w=1600&h=1000][&webgl=1]
+//   studio.html?team=<id>[&view=grid|side|front|rear|top|three|threeRear|nose|pod|tail|corner][&w=1600&h=1000][&webgl=1]
 //   (webgl=1: the WebGL2 backend, as in the game; headless Chrome has no WebGPU adapter)
 //   (team=safetycar: the safety car, src/gtCar.js)
 //   &ai=1: the car as an AI car is built (merged meshes, LOD, shadow stand-in); &lod=0..2 its level
@@ -33,6 +33,11 @@ const VIEWS = {
   front: { pos: [0, 0.7, 9], at: [0, 0.5, 0], fov: 22, ortho: true, label: 'front' },
   top: { pos: [0, 9, 0.001], at: [0, 0, 0.05], fov: 34, ortho: true, label: 'top' },
   rear: { pos: [0, 0.8, -9], at: [0, 0.5, 0], fov: 22, ortho: true, label: 'rear' },
+  // close-ups (not in the grid)
+  nose: { pos: [1.9, 0.75, 4.3], at: [0.15, 0.2, 2.3], fov: 30, label: 'front wing and nose' },
+  pod: { pos: [2.2, 1.0, 2.2], at: [0.3, 0.45, 0.3], fov: 34, label: 'sidepod inlet and cockpit' },
+  tail: { pos: [-1.9, 1.2, -4.6], at: [0, 0.55, -2.2], fov: 32, label: 'rear wing and diffuser' },
+  corner: { pos: [2.4, 0.6, 2.9], at: [0.75, 0.35, 1.75], fov: 30, label: 'front corner' },
 };
 const GRID = ['three', 'side', 'threeRear', 'front', 'top', 'rear'];
 
