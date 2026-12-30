@@ -1,7 +1,7 @@
 // Car studio (studio.html): one team's car on a turntable-style grid of fixed views, for
 // comparing the model against photos of the real car. Dev tool, not part of the game.
 //
-//   studio.html?team=<id>[&view=grid|side|front|rear|top|three|threeRear|nose|pod|tail|corner][&w=1600&h=1000][&webgl=1]
+//   studio.html?team=<id>[&view=grid|detail|side|front|rear|top|three|threeRear|nose|pod|tail|corner|cornerTop|cornerFront|rearCorner|podSide|cockpit][&w=1600&h=1000][&webgl=1]
 //   (webgl=1: the WebGL2 backend, as in the game; headless Chrome has no WebGPU adapter)
 //   (team=safetycar: the safety car, src/gtCar.js)
 //   &ai=1: the car as an AI car is built (merged meshes, LOD, shadow stand-in); &lod=0..2 its level
@@ -38,8 +38,15 @@ const VIEWS = {
   pod: { pos: [2.2, 1.0, 2.2], at: [0.3, 0.45, 0.3], fov: 34, label: 'sidepod inlet and cockpit' },
   tail: { pos: [-1.9, 1.2, -4.6], at: [0, 0.55, -2.2], fov: 32, label: 'rear wing and diffuser' },
   corner: { pos: [2.4, 0.6, 2.9], at: [0.75, 0.35, 1.75], fov: 30, label: 'front corner' },
+  cornerTop: { pos: [1.5, 2.6, 2.6], at: [0.55, 0.3, 1.65], fov: 30, label: 'front corner from above' },
+  cornerFront: { pos: [0.9, 0.42, 4.6], at: [0.55, 0.32, 1.7], fov: 22, label: 'front corner from ahead' },
+  rearCorner: { pos: [2.6, 0.75, -3.4], at: [0.6, 0.4, -1.7], fov: 30, label: 'rear corner' },
+  podSide: { pos: [3.4, 0.5, 0.2], at: [0.4, 0.42, -0.05], fov: 34, label: 'sidepod and floor edge' },
+  cockpit: { pos: [1.4, 1.6, 1.2], at: [0, 0.78, -0.2], fov: 34, label: 'halo and engine cover' },
 };
 const GRID = ['three', 'side', 'threeRear', 'front', 'top', 'rear'];
+// close-ups for checking the details (view=detail)
+const DETAIL = ['nose', 'pod', 'tail', 'corner', 'cornerTop', 'rearCorner', 'cornerFront', 'podSide', 'cockpit'];
 
 const q = new URLSearchParams(location.search);
 const gt = q.get('team') === 'safetycar';
@@ -94,7 +101,7 @@ async function main() {
   if (q.has('damage') && car.setDamage) damageTest(car, scene);
   if (q.has('boxes') && !gt) scene.add(collisionBoxes());
 
-  const names = view === 'grid' ? GRID : [view];
+  const names = view === 'grid' ? GRID : view === 'detail' ? DETAIL : [view];
   const cols = names.length > 1 ? 3 : 1, rows = Math.ceil(names.length / cols);
   const cw = Math.floor(W / cols), ch = Math.floor(H / rows);
   const draw = () => {

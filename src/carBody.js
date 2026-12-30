@@ -14,7 +14,7 @@ import * as THREE from 'three/webgpu';
 import { roundedSection, tubeGeometry } from './geometry.js';
 import {
   tableCurve, stations, smoothLoft, domeRings, scaleRing, bevelPlate, aerofoil, wingRing, sweep, ellipse,
-  roundedBox, podSection, latheShell, discFacing, arcStrip, tyreGeometry, mergeGeometries,
+  roundedBox, podSection, latheShell, discFacing, tyreGeometry, mergeGeometries,
 } from './carGeometry.js';
 
 /** How finely the car is built: the High profile, or Low (src/quality.js MOBILE). */
@@ -396,33 +396,76 @@ export function wheelParts(r, w, sx, D) {
   return { rim: mergeGeometries([barrel, lip, nut]), cover, disc, drum, upright };
 }
 
-/** The wheel-wake deflector arcing over the front of a front tyre (it steers with the wheel). */
-export const deflector = (r, w) => arcStrip(r + 0.03, w * 0.55, 0.008, 0.6, 1.3, 8);
+/**
+ * A brake duct's inlet on the inboard face of a wheel (wheel frame, sx: the side the wheel's
+ * outer face is on): a scoop facing forward low on the drum (front), and on the rear the
+ * scoop plus the fence and winglets on top of the duct. Steers with the wheel.
+ */
+export function brakeDuct(r, w, sx, front, D) {
+  const hw = w / 2, rr = r * RIM_FRAC, n = D.low ? 8 : 14;
+  const x = -sx * (hw * 0.96 + (front ? 0.03 : 0.035));
+  const mw = front ? 0.06 : 0.07, mh = front ? 0.1 : 0.12;
+  const y = front ? -0.04 : -0.07, z0 = front ? rr * 0.92 : rr * 0.85, z1 = 0.0;
+  // the scoop: an elliptical mouth facing forward, narrowing back into the drum
+  const ring = (z, k) => ellipse(mw * k, mh * k, n).map(([u, v]) => [x + u, y + v, z]);
+  const outer = smoothLoft([ring(z0, 1), ring(z0 - 0.04, 1.02), ring(z1 + 0.02, 0.75), ring(z1, 0.5)], { capStart: false });
+  const inner = smoothLoft([ring(z0, 1), ring(z0 - 0.05, 0.8)], { inward: true, capStart: false });
+  const parts = [outer, inner];
+  if (!front) {
+    // a fence on top of the duct and two short winglets off it, inboard of the tyre
+    const fx = -sx * (hw * 0.96 + 0.05);
+    parts.push(bevelPlate([[0.16, 0.12], [-0.12, 0.1], [-0.16, 0.2], [-0.04, 0.26], [0.12, 0.24]], 0.008, 'x', fx, 1));
+    const xs = [-sx * hw * 0.96, -sx * (hw * 0.96 + 0.1)];
+    for (const [yy, zz, a] of [[0.2, 0.0, 0.25], [0.26, -0.06, 0.45]]) {
+      const foil = aerofoil(1, 0.1, 0.05, D.low ? 8 : 12);
+      parts.push(smoothLoft(xs.map((xx) => wingRing(foil, xx, zz, yy, a, 0.12))));
+    }
+  }
+  return mergeGeometries(parts);
+}
+
+/** A point on the side of the monocoque table's section at z: k from -1 (bottom) to 1 (top). */
+function chassisSide(S, f, z, k, sx, inset) {
+  const [, w, h, y] = f(z);
+  const p = S.monocoquePower / 2;
+  const flat = k < 0 ? 1 - S.monocoqueFlat : 1;
+  const kk = Math.min(0.98, Math.abs(k));
+  const half = (w / 2) * Math.pow(1 - Math.pow(kk, p), 1 / p);
+  return [sx * (half - inset), y + Math.sign(k) * kk * (h / 2) * flat, z];
+}
 
 /**
- * One corner's suspension on the sprung body (car frame): carbon-faired wishbones, the push
- * rod (front) or pull rod (rear) and the track rod (front) or toe link (rear). c: { x, z, r,
- * w, front }. Returns the geometry and the inner mounting point (the corner's pivot).
+ * One corner's suspension on the sprung body (car frame): carbon-faired wishbones from the
+ * chassis (or gearbox) sides to ball joints on the upright inside the rim, the push rod (front)
+ * or pull rod (rear), and the track rod (front) or toe link (rear) to the upright's arm.
+ * c: { x, z, r, w, front }. Returns the geometry, the inner mounting point (the corner's
+ * pivot) and span: how far out the ball joints are from it (car.js turns the corner about its
+ * pivot to keep them on the wheel as the body moves).
  */
-export function suspension(c, D) {
-  const sx = Math.sign(c.x);
-  const hub = c.x - sx * c.w * 0.4;
+export function suspension(c, S, D) {
+  const sx = Math.sign(c.x), r = c.r, z = c.z;
+  const f = tableCurve(S.monocoque);
+  const side = (dz, k, inset = 0.008) => chassisSide(S, f, z + dz, k, sx, inset);
+  const at = (dx, dy, dz) => [c.x - sx * dx, r + dy, z + dz]; // in from the wheel centre, up, forward
   const n = D.low ? 6 : 10;
-  const leg = (a, b, w = 0.044, h = 0.013) => sweep([a, b], ellipse(w, h, n), { samples: 1 });
+  const leg = (a, b, w = 0.042, h = 0.014) => sweep([a, b], ellipse(w, h, n), { samples: 1 });
   const parts = [];
-  const z = c.z, r = c.r;
+  let ubj, lbj;
   if (c.front) {
-    const up = [hub, r + 0.11, z - 0.01], lo = [hub, r - 0.12, z + 0.01];
-    parts.push(leg([sx * 0.14, 0.52, z + 0.23], up), leg([sx * 0.16, 0.5, z - 0.17], up));
-    parts.push(leg([sx * 0.14, 0.25, z + 0.25], lo), leg([sx * 0.16, 0.24, z - 0.2], lo));
-    parts.push(leg([hub - sx * 0.03, r - 0.1, z], [sx * 0.11, 0.6, z + 0.03], 0.03, 0.016)); // push rod
-    parts.push(leg([sx * 0.14, 0.48, z + 0.13], [hub, r + 0.08, z + 0.12], 0.032, 0.012)); // track rod
+    ubj = at(0.1, 0.145, -0.01);
+    lbj = at(0.085, -0.15, 0.01);
+    parts.push(leg(side(0.26, 0.55), ubj), leg(side(-0.2, 0.55), ubj));
+    parts.push(leg(side(0.3, -0.6), lbj), leg(side(-0.22, -0.6), lbj));
+    parts.push(leg(at(0.14, -0.125, 0.0), side(0.03, 0.9, 0.03), 0.03, 0.018)); // push rod
+    parts.push(leg(side(0.12, 0.05), at(0.1, 0.0, 0.11), 0.032, 0.012)); // track rod
   } else {
-    const up = [hub, r + 0.12, z], lo = [hub, r - 0.1, z + 0.02];
-    parts.push(leg([sx * 0.2, 0.47, z + 0.24], up), leg([sx * 0.17, 0.46, z - 0.12], up));
-    parts.push(leg([sx * 0.2, 0.25, z + 0.26], lo), leg([sx * 0.16, 0.24, z - 0.16], lo));
-    parts.push(leg([hub - sx * 0.02, r + 0.1, z], [sx * 0.15, 0.18, z + 0.14], 0.03, 0.016)); // pull rod
-    parts.push(leg([sx * 0.18, 0.3, z - 0.18], [hub, r - 0.04, z - 0.15], 0.032, 0.012)); // toe link
+    ubj = at(0.12, 0.16, 0);
+    lbj = at(0.1, -0.155, 0.02);
+    parts.push(leg(side(0.25, 0.5), ubj), leg(side(-0.15, 0.5), ubj));
+    parts.push(leg(side(0.3, -0.5), lbj), leg(side(-0.18, -0.5), lbj));
+    parts.push(leg(at(0.15, 0.13, 0.0), side(0.1, -0.7, 0.03), 0.03, 0.018)); // pull rod
+    parts.push(leg(side(-0.16, 0.0), at(0.11, 0.0, -0.13), 0.032, 0.012)); // toe link
   }
-  return { geo: mergeGeometries(parts), mount: [sx * 0.16, 0.38, z] };
+  const mount = side(0, 0, 0.02);
+  return { geo: mergeGeometries(parts), mount, span: Math.abs(c.x - mount[0]) };
 }

@@ -6,7 +6,7 @@ import { ringLoft, quadGeometry, roundedBox } from './carGeometry.js';
 import {
   bodyDetail, CUTS, COCKPIT, FRONT_WING, REAR_WING, TYRE_WIDTH, monocoqueShell, monoAt, sidepod, engineCover, cockpit, halo,
   floorCentre, floorEdge, diffuser, frontElements, wingElement, spanStations, flapPivot, nosePylons, rearElements, rearMount,
-  endplate, powerUnit, gearbox, rainLight, endplateLight, cameras, tyre, wheelParts, deflector, suspension,
+  endplate, powerUnit, gearbox, rainLight, endplateLight, cameras, tyre, wheelParts, brakeDuct, suspension,
 } from './carBody.js';
 import { MOBILE } from './quality.js';
 import { applyDecals } from './decals.js';
@@ -1071,17 +1071,17 @@ export class Car {
       upright.add(um);
       steer.add(upright);
       this.parts[`upright${id}`] = upright;
-      // wheel-wake deflector arcing over the front of the tyre; steers with the wheel
-      if (c.front) {
-        const def = new THREE.Mesh(deflector(c.r, c.w), carbon);
-        def.userData.lod = 0;
-        steer.add(def);
-      }
+      // brake duct inlet (and on the rear its winglets); steers with the wheel. 2026: no
+      // wheel arch over the front tyre
+      const duct = new THREE.Mesh(brakeDuct(c.r, c.w, sx, c.front, D), carbon);
+      duct.userData.lod = 0;
+      steer.add(duct);
       // suspension (wishbones, push / pull rod, track rod / toe link) on the sprung body
-      const susp = suspension(c, D);
-      this.mesh(this.part(`suspension${id}`, this.body, susp.mount, { carbon: false }), susp.geo, carbon, 1);
+      const susp = suspension(c, this.shape, D);
+      const corner = this.part(`suspension${id}`, this.body, susp.mount, { carbon: false });
+      this.mesh(corner, susp.geo, carbon, 1);
       steer.rotation.order = 'YZX'; // steer and toe, then camber in the wheel's own frame
-      this.wheels.push({ steer, spin, radius: c.r, front: c.front, sx, toe: 0, camber: 0, drop: 0 });
+      this.wheels.push({ steer, spin, radius: c.r, front: c.front, sx, toe: 0, camber: 0, drop: 0, corner, span: susp.span });
     });
   }
 
@@ -1173,6 +1173,7 @@ export class Car {
     this.body.rotation.x = bodyPitch;
     this.body.rotation.z = bodyRoll;
     this.body.position.y = state.heave;
+    this.followWheels();
     this.setTilt(pitch - bodyPitch, roll - bodyRoll);
     // touching down, pitch and roll go back to the road's frame, which can differ from the
     // pose the car flew in by however badly it landed: ease the difference out over LANDING_BLEND
@@ -1187,6 +1188,22 @@ export class Car {
       // a world-space correction in front of the group's own rotation, fading to nothing
       this.group.quaternion.premultiply(TARGET.identity().slerp(l.from, left));
       if (left === 0) this.landing = null;
+    }
+  }
+
+  /**
+   * Keep each corner's suspension on its wheel as the body pitches, rolls and heaves on its
+   * springs (and a damaged corner sags): the corner turns about its inner mount so the ball
+   * joints rise and fall with the hub, as seen from the body.
+   */
+  followWheels() {
+    const b = this.body;
+    b.updateMatrix();
+    INV_BODY.copy(b.matrix).invert();
+    for (const w of this.wheels) {
+      HUB.copy(w.steer.position).applyMatrix4(INV_BODY);
+      const dy = HUB.y - w.radius;
+      w.corner.rotation.z = w.sx * Math.atan2(dy, w.span);
     }
   }
 
@@ -1210,7 +1227,7 @@ const CORNERS = ['FL', 'FR', 'RL', 'RR'];
 // the body's cosmetic tilt on its suspension, as physics.js caps it (pitch, roll in rad)
 const SUSPENSION_TILT = { pitch: 0.035, roll: 0.04 };
 const CG_HEIGHT = 0.29; // m above the road: the centre of mass (PARAMS.cgHeight in physics.js)
-const PIVOT = new THREE.Vector3(); // scratch
+const PIVOT = new THREE.Vector3(), HUB = new THREE.Vector3(), INV_BODY = new THREE.Matrix4(); // scratch
 const LANDING_BLEND = 0.1; // s to settle from the pose the car flew in onto the road's frame
 const LAST_AIR = new THREE.Quaternion(), TARGET = new THREE.Quaternion(); // scratch
 const LOD_NEAR = 60, LOD_MID = 150, LOD_FAR = 1200; // m from the camera (AI cars, see setLod)
