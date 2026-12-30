@@ -12,6 +12,8 @@
 //   on the game's track, src/car.js WHEELS), the front wing FRONT_WING_SPAN across its
 //   endplates, and no beam wing (no node of that name, nothing of the rear wing between the
 //   swan neck and the endplates below the main plane)
+// - the rear wing (stage 2): three elements (main plane and two flaps, each clear of the one
+//   before), the code car's span (±0.51 m), and the endplates ending a little under the main plane
 // - triangles and file size within budget
 // - the source model isn't in the repo (only the built file may be)
 //
@@ -31,7 +33,10 @@ const BUDGET = { bytes: 1.5e6, triangles: 72000 };
 // the 2026 shape: overall width (m, without the wheels), front wing span over the endplates
 // (src/damage.js PARTS: endplates at ±0.94), and the height under which the rear wing has
 // nothing between its swan neck and endplates (the beam wing's place, under the main plane)
-const LIMITS = { width: 1.9, frontWingSpan: 1.88, beamTop: 0.52 };
+// and the rear wing: elements across the section rwSection out (main plane and two flaps), its
+// half-span (src/carBody.js REAR_WING span 0.5 + the plate, damage.js PARTS ±0.51), and how
+// high its endplates end (a little under the main plane, whose underside is ~0.81 m up)
+const LIMITS = { width: 1.9, frontWingSpan: 1.88, beamTop: 0.52, rwSection: 0.2, rearElements: 3, rearWingHalf: 0.51, endplateFoot: 0.74 };
 const EXTRA_NODES = ['cockpit', 'headrest']; // not parts: they ride on the survival cell
 const ALLOWED_EXT = ['KHR_mesh_quantization', 'KHR_texture_transform', 'KHR_materials_clearcoat', 'EXT_texture_webp'];
 // the parts the file covers in stage 1 (stage 3 adds the rest)
@@ -102,9 +107,16 @@ function localMatrix(n) {
     tx, ty, tz, 1,
   ];
 }
-function positions(node, parent = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], out = []) {
+function positions(node, parent = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], out = [], tris = null) {
   const m = mul(parent, localMatrix(node));
   for (const p of node.mesh !== undefined ? json.meshes[node.mesh].primitives : []) {
+    const first = out.length;
+    if (tris && p.indices !== undefined) {
+      const ia = json.accessors[p.indices], ib = json.bufferViews[ia.bufferView];
+      const [isz, iget] = COMPONENTS[ia.componentType];
+      const iv = new DataView(bin.buffer, bin.byteOffset + (ib.byteOffset ?? 0) + (ia.byteOffset ?? 0), ia.count * isz);
+      for (let i = 0; i < ia.count; i += 3) tris.push([0, 1, 2].map((k) => first + iv[iget]((i + k) * isz, true)));
+    }
     const a = json.accessors[p.attributes.POSITION], bv = json.bufferViews[a.bufferView];
     const [size, get, norm] = COMPONENTS[a.componentType];
     const stride = bv.byteStride ?? size * 3, off = (bv.byteOffset ?? 0) + (a.byteOffset ?? 0);
@@ -114,8 +126,31 @@ function positions(node, parent = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 
       out.push([0, 1, 2].map((r) => m[r] * v[0] + m[r + 4] * v[1] + m[r + 8] * v[2] + m[r + 12]));
     }
   }
-  for (const c of node.children ?? []) positions(json.nodes[c], m, out);
+  for (const c of node.children ?? []) positions(json.nodes[c], m, out, tris);
   return out;
+}
+/**
+ * The loose parts of a node's mesh (triangles joined by shared corners, welded by position: a
+ * uv seam splits vertices without splitting the surface), as lists of vertex positions.
+ */
+function looseParts(node) {
+  const tris = [], pts = positions(node, undefined, [], tris);
+  const key = (p) => p.map((c) => Math.round(c * 1e5)).join(',');
+  const weld = new Map(), id = pts.map((p) => {
+    const k = key(p);
+    if (!weld.has(k)) weld.set(k, weld.size);
+    return weld.get(k);
+  });
+  const up = [...weld.keys()].map((_, i) => i);
+  const find = (i) => (up[i] === i ? i : (up[i] = find(up[i])));
+  for (const t of tris) for (let k = 1; k < 3; k++) up[find(id[t[k]])] = find(id[t[0]]);
+  const parts = new Map();
+  pts.forEach((p, i) => {
+    const r = find(id[i]);
+    if (!parts.has(r)) parts.set(r, []);
+    parts.get(r).push(p);
+  });
+  return [...parts.values()];
 }
 const halfWidth = (pts) => Math.max(...pts.map((p) => Math.abs(p[0])));
 const body = top.filter((n) => !n.name.startsWith('wheel')).flatMap((n) => positions(n));
@@ -128,6 +163,21 @@ check('no beam wing node', !names.some((n) => /beam/i.test(n)));
 const rw = positions(top.find((n) => n.name === 'rearWing') ?? {});
 const beam = rw.filter(([x, y]) => Math.abs(x) > 0.1 && Math.abs(x) < 0.38 && y < LIMITS.beamTop);
 check('no beam wing geometry', rw.length > 0 && beam.length === 0, `${beam.length} rear wing vertices in the beam wing's place`);
+// three elements: the loose parts of the rear wing that span the section RW_SECTION out from
+// the centre line, on the left (the main plane is one with the endplates; each flap is its own)
+const rwNode = top.find((n) => n.name === 'rearWing') ?? {};
+const elements = looseParts(rwNode).filter((pts) => {
+  const xs = pts.map((p) => p[0]);
+  return Math.min(...xs) < LIMITS.rwSection && Math.max(...xs) > LIMITS.rwSection;
+});
+check('rear wing has three elements', elements.length === LIMITS.rearElements, `${elements.length}`);
+// stacked up and back, each clear of the one before (the slot)
+const rise = elements.map((pts) => Math.max(...pts.map((p) => p[1]))).sort((a, b) => a - b);
+check('rear wing elements stacked', rise.every((y, i) => i === 0 || y > rise[i - 1] + 0.01), rise.map((y) => y.toFixed(3)).join(' < '));
+const rwHalf = [halfWidth(rw.filter((p) => p[0] > 0)), halfWidth(rw.filter((p) => p[0] < 0))];
+check('rear wing span', rwHalf.every((h) => Math.abs(h - LIMITS.rearWingHalf) <= 0.006), rwHalf.map((h) => h.toFixed(3)).join(' / '));
+const foot = Math.min(...rw.filter((p) => Math.abs(p[0]) > 0.3).map((p) => p[1]));
+check('rear endplates end just under the main plane', foot >= LIMITS.endplateFoot - 0.005 && foot < LIMITS.endplateFoot + 0.05, `${foot.toFixed(3)} m up`);
 
 // triangles and size
 let tris = 0;
@@ -142,7 +192,8 @@ try {
 } catch { /* not a git checkout */ }
 check('source model not committed', tracked === '', tracked);
 
-console.log(`body ${width.toFixed(3)} m wide without the wheels, front wing span ${fwSpan.toFixed(3)} m`);
+console.log(`body ${width.toFixed(3)} m wide without the wheels, front wing span ${fwSpan.toFixed(3)} m, rear wing span `
+  + `${(rwHalf[0] + rwHalf[1]).toFixed(3)} m with ${elements.length} elements, its endplates ending ${foot.toFixed(3)} m up`);
 console.log(`${file.replace(root + '/', '')}: ${size} bytes, ${tris} triangles, ${json.meshes.length} meshes, `
   + `${json.meshes.reduce((s, m) => s + m.primitives.length, 0)} primitives, ${json.materials.length} materials, ${json.images?.length ?? 0} images`);
 console.log(`${passed} passed, ${failed} failed`);
