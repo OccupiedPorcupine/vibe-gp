@@ -21,6 +21,10 @@
 #    suspensionFL/FR/RL/RR, wheelFL/FR/RL/RR (pivot at the hub), plus cockpit/headrest detail.
 #    Each node's glTF extras say which livery part paints it ({"livery": "sidepod"} etc.);
 #  - drops the 2025 front-wheel winglets (no wheel arches or winglets in 2026);
+#  - reshapes it towards 2026: the beam wing goes (a two-element rear wing: main plane and flap),
+#    the front wing loses its endplate winglets and comes in to a 1.88 m span, and the floor and
+#    the lower bodywork are narrowed, the floor edge by 7.5 cm a side, tapering to nothing by
+#    0.45 m up (sidepods, nose, engine cover and floor tunnels stay the 2025 car's);
 #  - drops the tyres (--keep-tyres keeps them): the game's own show the compound on the sidewall;
 #  - strips the McLaren livery: painted parts get a neutral grey and lose their colour,
 #    roughness and metalness maps (those carry the sponsor shapes). Mechanical parts (tyres,
@@ -106,6 +110,96 @@ parts = {}  # node name -> (object, livery key or None)
 
 # the 2025 front-wheel winglets go (2026: no wheel arches or winglets)
 bpy.data.objects.remove(O['front_wheel_windlet'], do_unlink=True)
+
+# ---- the 2026 reshape (stage 2 of #364): by script, on the source mesh before it is cut ----
+# Source x is the car frame's x (the car's left) and its z is height above the ground less
+# SRC['ground'], so these work in source coordinates.
+def height(v):
+    return v.z - SRC['ground']
+
+def smoothstep(a, b, t):
+    t = min(1.0, max(0.0, (t - a) / (b - a)))
+    return t * t * (3 - 2 * t)
+
+def islands(bm):
+    """The mesh's loose parts: lists of faces joined by edges."""
+    bm.faces.ensure_lookup_table()
+    seen, out = set(), []
+    for f in bm.faces:
+        if f.index in seen:
+            continue
+        seen.add(f.index)
+        stack, comp = [f], []
+        while stack:
+            g = stack.pop()
+            comp.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h.index not in seen:
+                        seen.add(h.index)
+                        stack.append(h)
+        out.append(comp)
+    return out
+
+def drop_islands(o, pred):
+    """Delete the loose parts of o whose bounds (x0, x1, y0, y1: |x| and height) pred accepts."""
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    gone = []
+    for comp in islands(bm):
+        vs = {v for f in comp for v in f.verts}
+        ax = [abs(v.co.x) for v in vs]; hy = [height(v.co) for v in vs]
+        if pred(min(ax), max(ax), min(hy), max(hy)):
+            gone.extend(comp)
+    bmesh.ops.delete(bm, geom=gone, context='FACES')
+    bm.to_mesh(o.data); bm.free(); o.data.update()
+    return len(gone)
+
+def move_x(o, f):
+    for v in o.data.vertices:
+        v.co.x = f(v.co)
+    o.data.update()
+
+# Rear wing: no beam wing in 2026. Its two elements are the loose parts between the swan neck
+# (|x| < 0.09) and the endplates (|x| > 0.47), below the main plane. What stays is a two-element
+# wing: the main plane with its endplates, and the flap, on the swan neck.
+RESHAPE = {}
+RESHAPE['beamWingFaces'] = drop_islands(O['rear_wing'], lambda x0, x1, y0, y1: x0 > 0.02 and x1 < 0.45 and y1 < 0.52)
+
+# Front wing: the 2026 span, FW_SPAN wide over the endplates' outer faces. The 2025 winglets
+# on the endplates' outer faces go; then the wing is pulled in: the centre section under the
+# nose (|x| < FW_KEEP) stays, the elements outboard of it are squeezed and the endplates
+# (|x| > FW_PLATE) are moved in whole, so they keep their thickness.
+FW_SPAN = 1.88  # m: as src/damage.js PARTS puts the endplates (±0.94), inside the 1.9 m car
+FW_KEEP, FW_PLATE = 0.25, 0.97
+RESHAPE['frontWingletFaces'] = drop_islands(O['front_wing'], lambda x0, x1, y0, y1: x0 > 1.0 and x1 > 1.03)
+fw_out = max(abs(v.co.x) for v in O['front_wing'].data.vertices)
+fw_shift = FW_SPAN / 2 - fw_out
+fw_scale = (FW_PLATE + fw_shift - FW_KEEP) / (FW_PLATE - FW_KEEP)
+def front_wing_x(c):
+    a = abs(c.x)
+    if a <= FW_KEEP:
+        return c.x
+    a = FW_KEEP + (a - FW_KEEP) * fw_scale if a < FW_PLATE else a + fw_shift
+    return math.copysign(a, c.x)
+move_x(O['front_wing'], front_wing_x)
+RESHAPE['frontWingSpan'] = round(2 * max(abs(v.co.x) for v in O['front_wing'].data.vertices), 4)
+
+# Floor and lower bodywork: narrower, most at the floor and none from LOW_TOP up, so the floor
+# edge comes in FLOOR_IN and the sidepods' lower flanks tuck in over it (a deeper undercut).
+# One smooth function of position over the whole body mesh, so the parts it is later cut
+# into still meet. The tub and the gearbox (|x| < LOW_KEEP) stay as they are.
+FLOOR_IN, LOW_KEEP, LOW_BASE, LOW_TOP = 0.075, 0.25, 0.12, 0.45
+body_out = max(abs(v.co.x) for v in O['main_body'].data.vertices if height(v.co) < LOW_BASE + 0.05)
+low_scale = (body_out - FLOOR_IN - LOW_KEEP) / (body_out - LOW_KEEP)
+def lower_body_x(c):
+    a = abs(c.x)
+    if a <= LOW_KEEP:
+        return c.x
+    s = low_scale + (1 - low_scale) * smoothstep(LOW_BASE, LOW_TOP, height(c))
+    return math.copysign(LOW_KEEP + (a - LOW_KEEP) * s, c.x)
+move_x(O['main_body'], lower_body_x)
+RESHAPE['floorWidth'] = round(2 * max(abs(v.co.x) for v in O['main_body'].data.vertices if height(v.co) < LOW_BASE + 0.05), 4)
+print('reshape', RESHAPE)
 
 # wheels: one object per corner (tyre, rim, cover, nut, screws)
 for src, ax in (('front_tire', 'F'), ('rear_tire', 'R')):
@@ -383,7 +477,7 @@ except TypeError:
                               export_extras=True, export_image_format=fmt)
 
 rep = {'before': before, 'after': after, 'parts': {k: tri_count(v[0]) for k, v in parts.items()},
-       'livery': {k: v[1] for k, v in parts.items()}, 'textures': sorted(tex_report), 'imageFormat': fmt,
+       'reshape': RESHAPE, 'livery': {k: v[1] for k, v in parts.items()}, 'textures': sorted(tex_report), 'imageFormat': fmt,
        'materials': sorted({s.material.name for ob, _ in parts.values() for s in ob.material_slots if s.material})}
 print('REPORT', json.dumps(rep))
 if REPORT:
