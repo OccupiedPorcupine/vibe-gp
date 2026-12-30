@@ -156,7 +156,7 @@ function commonMaterials() {
   if (common) return common;
   const light = new THREE.MeshStandardNodeMaterial();
   light.colorNode = color(0x300000);
-  light.emissiveNode = color(0xff2a2a).mul(mix(float(1.6), float(2.4), bloomBoost)); // (with bloom the glow carries it: peak 2.4, over its 1.45 threshold)
+  light.emissiveNode = color(0xff2a2a).mul(mix(float(1.6), float(1.7), bloomBoost)); // (with bloom the glow carries it: peak 1.7, over its 1.45 threshold; much higher and ACES turns the red salmon)
   // AI mirrors: never rendered, so plain dark glass instead of a render target each
   const glass = new THREE.MeshStandardNodeMaterial({ color: 0x1a1d22, roughness: 0.15, metalness: 0.6 });
   common = {
