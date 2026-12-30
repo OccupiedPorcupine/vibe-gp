@@ -273,7 +273,7 @@ async function start() {
   const skyU = uniform(0);
   function setSun(def) {
     const s = def ? sunFor(def) : { dir: SUN_DIR, elevation: 54.5 };
-    const key = s.dir.map((v) => v.toFixed(4)).join();
+    const key = s.dir.map((v) => v.toFixed(4)).join() + (def?.dusk ? 'd' : '');
     sunDirU.value.set(...s.dir);
     const k = Math.min(1, Math.max(0, (s.elevation - 15) / 40)); // 0 at 15 degrees, 1 from 55
     ATMOSPHERE.day.key.dir = s.dir;
@@ -282,8 +282,10 @@ async function start() {
     if (key !== sunKey) {
       sunKey = key;
       ATMOSPHERE.day.env?.dispose?.();
-      if (!RAIN_AUTO) ATMOSPHERE.day.env = dayEnv();
-      else {
+      if (!RAIN_AUTO || def?.dusk) {
+        ATMOSPHERE.day.env = dayEnv(); // (a dusk race swaps its own environment, updateDusk: no crossfade there)
+        ATMOSPHERE.day.envMix = null;
+      } else {
         // ?rain=auto: bake the sky twice, clear and overcast, and crossfade between them by the weather (a rebake mid-race
         // is a 300-700 ms frame; the blend is free). The overcast one is what ?rain=1 bakes.
         const c = cloudCover.value;
@@ -953,6 +955,7 @@ async function start() {
     setAtmosphere(!!def.night);
     if (def.dusk) {
       duskDef = def;
+      scene.environmentNode = null; // (the dusk environment is scene.environment, swapped by updateDusk)
       scene.backgroundNode = twilightSkyNode(sunDirU, MOON_DIR, nightU, sunsetU);
       duskEnvKey = '';
       updateDusk(0);
@@ -1270,7 +1273,7 @@ async function start() {
     sun.target.position.set(p.x, py, p.z);
     setShadeCentre(p.x, p.z);
     applyWeather(paused || menu.visible ? 0 : dt);
-    if (duskDef) updateDusk(raceFraction());
+    if (duskDef) updateDusk((import.meta.env.DEV ? window.__duskFrac : undefined) ?? raceFraction()); // (dev: window.__duskFrac pins the dusk clock for shots)
     floods.update(camera.position, track?.floodStrength);
 
     boxMarker.update(dt, pitStop, !menu.visible && !driving);
