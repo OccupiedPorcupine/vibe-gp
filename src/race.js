@@ -1,4 +1,5 @@
 // Lap timing based on distance along the track centreline.
+import { bloomBoost } from './materials.js';
 import { SectorBoard, SectorClock, sectorBounds } from './sectors.js';
 
 export class LapTimer {
@@ -130,7 +131,8 @@ export class StartLights {
     this.lamps.forEach((lamp, i) => {
       // the lamps run right to left from the driver's seat: fill from the driver's left
       lamp.emissive.setHex(green ? GREEN : i >= 5 - reds ? RED : 0x000000);
-      lamp.emissiveIntensity = green ? 0.7 : 0.5; // any brighter and the tone mapping bleaches them
+      // any brighter and the tone mapping bleaches them, unless the bloom pass carries the glow: then peak 2 (over its 1.45 threshold)
+      lamp.emissiveIntensity = bloomBoost.value ? 2 : green ? 0.7 : 0.5;
     });
   }
 }
