@@ -1,20 +1,21 @@
 // Open-wheel race car built from hand-made geometry.
 // Local frame: +Z forward, +Y up, +X is the car's left. Origin on the ground under the car's centre.
 import * as THREE from 'three/webgpu';
+import { roundedSection, tubeGeometry, sphereGeometry } from './geometry.js';
+import { ringLoft, quadGeometry, roundedBox } from './carGeometry.js';
 import {
-  roundedSection, boxGeometry, tubeGeometry, sphereGeometry,
-} from './geometry.js';
-import {
-  ringLoft, sectionsToRings, podSection, airfoilRing, plateGeometry, arcStrip, latheShell, discFacing,
-  tyreGeometry, quadGeometry,
-} from './carGeometry.js';
+  bodyDetail, CUTS, COCKPIT, FRONT_WING, REAR_WING, TYRE_WIDTH, monocoqueShell, monoAt, sidepod, engineCover, cockpit, halo,
+  floorCentre, floorEdge, diffuser, frontElements, wingElement, spanStations, flapPivot, nosePylons, rearElements, rearMount,
+  endplate, endplateTrim, powerUnit, gearbox, rainLight, endplateLight, cameras, tyre, wheelParts, brakeDuct, suspension,
+} from './carBody.js';
+import { MOBILE } from './quality.js';
 import { applyDecals } from './decals.js';
 import { withRaceNumber } from './teams/livery.js';
 import { racerOf } from './drivers.js';
 import {
-  liveryMaterial, paintMaterial, carbonMaterial, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
+  liveryMaterial, paintMaterial, carbonMaterial, carbonColor, CARBON_FINISH, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
 } from './materials.js';
-import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry, mix, float } from 'three/tsl';
+import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry, positionLocal, fract, mix, float } from 'three/tsl';
 import { DAMAGE } from './damage.js';
 import { VOL, airGlow } from './beams.js';
 import { SteeringWheel } from './wheel.js';
@@ -56,17 +57,8 @@ export const WHEELS = [
   { x: CAR_DIMS.rearAxle, y: -CAR_DIMS.track, r: CAR_DIMS.rearRadius, w: CAR_DIMS.rearWidth, front: false },
 ];
 
-// Front wing: each half hinges off the centre section where it would bend in a hit.
-// span: the wing's half-span to the endplate's inner face. The endplate's outer face
-// (span + 0.015 = 0.94) sits 1 cm inside the front tyre's outer face (track +
-// frontWidth / 2 = 0.95), as on a 2026 car: the FIA 2026 rules keep the front wing
-// within Y = 900 mm (C3.10, RV-FWEP-OFP), about 1 cm inside the front tyre's outer face
-// (rim's inboard face at Y <= 603, C10.10.1; 315 mm tyre mounting width, 280 mm tyre).
-// The 2022-25 rules let it reach Y = 975, flush with or past the tyres (span was 0.975).
-const FRONT_WING = { span: 0.925, hinge: 0.3, pivotY: 0.1, pivotZ: 2.62, centreY: 0.13 };
 const ENDPLATE_OFF = 0.4; // wing damage at which that side's endplate is knocked off
 const MAX_DEBRIS = 24; // pieces of debris per car at most (the oldest go first)
-const REAR_WING_PIVOT = [0, 0.95, -2.45]; // where the rear wing sits on its swan necks
 const FLOOR_EDGE_OFF = 0.6; // floor damage at which the floor-edge wing tears off
 const SMOKE = { count: 36, life: 1.6, at: [0, 0.5, -2.35] }; // engine smoke puffs (car frame emitter)
 
@@ -118,12 +110,12 @@ export const DEFAULT_SHAPE = {
   engineCover: [
     [-0.16, 0.2, 0.18, 0.95],
     [-0.28, 0.27, 0.3, 0.9],
-    [-0.6, 0.3, 0.42, 0.82],
-    [-1.0, 0.26, 0.44, 0.72],
-    [-1.4, 0.2, 0.38, 0.62],
-    [-1.8, 0.14, 0.3, 0.52],
-    [-2.2, 0.1, 0.22, 0.44],
-    [-2.45, 0.08, 0.14, 0.38],
+    [-0.6, 0.3, 0.4, 0.81],
+    [-1.0, 0.26, 0.42, 0.7],
+    [-1.4, 0.2, 0.36, 0.6],
+    [-1.8, 0.14, 0.28, 0.51],
+    [-2.2, 0.1, 0.2, 0.43],
+    [-2.45, 0.08, 0.13, 0.38],
   ],
   engineCoverPower: 2.6,
   // airbox mouth above the driver's head: centre y, size, z of its face
@@ -131,8 +123,10 @@ export const DEFAULT_SHAPE = {
   // shark fin plate outline in (z, y); null for no fin
   fin: [[-0.85, 0.93], [-1.6, 0.96], [-2.25, 0.93], [-2.33, 0.85], [-2.2, 0.5], [-1.8, 0.62], [-1.4, 0.76], [-1.0, 0.88]],
   // wing endplate outlines in (z, y)
-  frontEndplate: [[2.98, 0.04], [2.3, 0.04], [2.28, 0.26], [2.34, 0.36], [2.5, 0.35], [2.74, 0.2], [2.98, 0.12]],
-  rearEndplate: [[-2.2, 0.86], [-2.22, 1.07], [-2.45, 1.12], [-2.72, 1.08], [-2.74, 0.8], [-2.6, 0.6], [-2.4, 0.64]],
+  // (2026: a lower front endplate, its top falling away towards the front; a slim rear one,
+  // square at the top, its lower front cut away)
+  frontEndplate: [[2.99, 0.04], [2.36, 0.04], [2.33, 0.12], [2.33, 0.3], [2.36, 0.38], [2.43, 0.405], [2.52, 0.39], [2.7, 0.26], [2.88, 0.15], [2.99, 0.11]],
+  rearEndplate: [[-2.2, 0.92], [-2.2, 1.105], [-2.215, 1.12], [-2.725, 1.12], [-2.74, 1.105], [-2.74, 0.72], [-2.68, 0.675], [-2.5, 0.68], [-2.36, 0.72], [-2.25, 0.82]],
   // front wing: how much the outboard flaps rise towards the endplates (1 = default)
   frontWingSweep: 1,
   // rear wing element heights and chords
@@ -140,9 +134,6 @@ export const DEFAULT_SHAPE = {
 };
 
 /** Car.update state for a car standing still at the origin, with no physics behind it. */
-/** Cockpit opening (an ellipse in x, z, cut through the chassis top) and its tub's floor. */
-const COCKPIT = { a: 0.2, b: 0.42, z: 0.1, rim: 0.7, floor: 0.42 };
-
 export const PARKED = { position: { x: 0, z: 0 }, height: 0, yaw: 0, steerAngle: 0, speed: 0, pitch: 0, roll: 0, heave: 0 };
 
 /**
@@ -176,6 +167,17 @@ function commonMaterials() {
     brake: simpleMaterial(0x1a1a1c, 0.7, 0.2),
     light,
     glass,
+    // radiator core: fine horizontal fins (by car-frame height; its geometry is built in place)
+    radiator: (() => {
+      const m = new THREE.MeshStandardNodeMaterial();
+      const fin = fract(positionLocal.y.mul(220));
+      m.colorNode = mix(color(0x1c1e22), color(0x5a5e66), smoothstep(0.25, 0.45, fin).mul(smoothstep(0.95, 0.75, fin)));
+      m.roughnessNode = float(0.45);
+      m.metalnessNode = float(0.7);
+      return m;
+    })(),
+    metal: simpleMaterial(0x4a4d52, 0.45, 0.75), // power unit castings, uprights
+    exhaust: simpleMaterial(0x6e5d4c, 0.35, 0.85), // heat-tinted titanium tailpipe
   };
   for (const m of Object.values(common)) {
     if (!m) continue; // (lightGlow: null with ?vol=0)
@@ -231,6 +233,7 @@ export class Car {
     this.seat = seat;
     this.ai = ai;
     this.common = commonMaterials();
+    this.D = bodyDetail(MOBILE); // how finely the bodywork is built: High or Low (src/quality.js)
     this.shape = { ...DEFAULT_SHAPE, ...(team.shape ?? {}) };
     this.group = new THREE.Group(); // world transform (position + yaw, on the road's slope)
     // the whole car's rotation in the air, wheels and all, about its centre of mass (setTilt)
@@ -261,7 +264,11 @@ export class Car {
     // often all the same colour)
     const plain = new Map();
     const paint = (hex, part) => {
-      if (hex == null) return carbon;
+      if (hex == null) {
+        // bare carbon, with that part's sponsor decals over it if it has any
+        if ((team.sponsors ?? []).some((s) => s.part === part)) return liveryMaterial(decorate(carbonColor(), part), CARBON_FINISH);
+        return carbon;
+      }
       if ((team.sponsors ?? []).some((s) => s.part === part)) return liveryMaterial(decorate(tint(hex), part), team.finish);
       if (!plain.has(hex)) {
         const m = liveryMaterial(tint(hex), team.finish);
@@ -275,31 +282,25 @@ export class Car {
       frontMain: paint(W.frontMain, 'frontMain'), frontFlaps: paint(W.frontFlaps), frontTop: paint(W.frontTopFlap),
       frontEndplate: paint(W.frontEndplate, 'frontEndplate'), rearMain: paint(W.rearMain, 'rearMain'),
       rearFlap: paint(W.rearFlap, 'rearFlap'), rearEndplate: paint(W.rearEndplate, 'rearEndplate'),
+      // the rear endplates' edge trim, in the team's accent (its wheel rim colour), or light
+      // grey where that is the endplate's own colour
+      endplateTrim: paint(team.colors.wheelRing != null && team.colors.wheelRing !== W.rearEndplate ? team.colors.wheelRing : 0xd8d8d8),
     };
     this.mirrorPaint = liveryMaterial(tint(team.colors.mirror ?? 0x111111), team.finish);
     this.mirrorPaint.side = THREE.DoubleSide;
 
     const tub = livery('monocoque');
-    // the cockpit opening is a real hole in the chassis top (the tub below is built in cockpit())
+    // the cockpit opening is a real hole in the chassis top (the tub below is built in buildCockpit())
     const p = positionGeometry;
     tub.maskNode = p.x.div(COCKPIT.a).pow2().add(p.z.sub(COCKPIT.z).div(COCKPIT.b).pow2()).greaterThan(1)
       .or(p.y.lessThan(COCKPIT.floor + 0.05));
-    this.add(this.body, this.monocoque(), tub);
-    const sidepodMat = livery('sidepod');
-    // index 0 = left (+x), 1 = right, like the damage model; each crumples on its own
-    this.sidepods = [1, -1].map((side) => [this.add(this.body, this.sidepod(side), sidepodMat)]);
-    this.add(this.body, this.engineCover(), livery('engine'));
-    const fin = this.sharkFin();
-    if (fin) this.add(this.body, fin, livery('fin'));
-    this.intakes(black);
-    this.floor(carbon);
-    this.frontWing(carbon, wings);
-    this.rearWing(carbon, wings);
-    this.cockpit(black, carbon, paintMaterial(helmetColor(team, seat)), paint(team.colors.tcam));
-    this.add(this.body, this.halo(), paint(team.colors.halo));
-
-    this.wheels = [];
-    this.buildWheels(carbon, wheelCoverMaterial(team.colors.wheelCover, team.colors.wheelRing));
+    this.mats = {
+      tub, carbon, black, wings, sidepod: livery('sidepod'), engine: livery('engine'),
+      fin: this.shape.fin ? livery('fin') : null,
+      halo: paint(team.colors.halo), tcam: paint(team.colors.tcam), helmet: paintMaterial(helmetColor(team, seat)),
+    };
+    this.parts = {}; // component id -> its group (see buildParts)
+    this.buildParts();
 
     this.group.traverse((o) => {
       if (o.isMesh) {
@@ -311,13 +312,15 @@ export class Car {
 
     this.buildSmoke();
 
+    this.setDebrisBoxes();
+
     // pit crew props: a pristine spare wing, and a copy of the removed one (made per stop)
     this.spareWing = this.wingProp();
     this.oldWing = null;
     this.oldWingStop = -1;
 
+    this.mergeStatic();
     if (ai) {
-      this.mergeStatic();
       this.buildLod();
       this.buildShadowProxy(); // after the LOD, which would put it on layer 0
     }
@@ -404,9 +407,12 @@ export class Car {
       o.getWorldScale(s);
       const r = o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z);
       const tyre = this.tyreMats.includes(o.material);
-      // the furthest level at which this mesh is still drawn
-      this.lodMeshes.push({ o, upTo: tyre || r >= 0.4 ? 2 : r >= 0.2 ? 1 : 0 });
+      // the levels at which this mesh is drawn: from (0 unless set) up to upTo; a mesh can
+      // say (userData.lod: up to, -1 for never (hidden inside the car); lodFrom: from, the far tyres)
+      const upTo = o.userData.lod ?? (tyre || r >= 0.4 ? 2 : r >= 0.2 ? 1 : 0);
+      this.lodMeshes.push({ o, upTo, from: o.userData.lodFrom ?? 0 });
     });
+    this.setLodLevel(0, true);
   }
 
   /** Pick the AI car's level of detail for a camera `dist` metres away. */
@@ -419,8 +425,8 @@ export class Car {
   setLodLevel(level, force = false) {
     if (level === this.lodLevel && !force) return;
     this.lodLevel = level;
-    for (const { o, upTo } of this.lodMeshes) {
-      if (level <= upTo) o.layers.enable(0);
+    for (const { o, upTo, from } of this.lodMeshes) {
+      if (level <= upTo && level >= from) o.layers.enable(0);
       else o.layers.disable(0);
     }
     for (const m of [this.shadowProxy, this.shadowWheels]) {
@@ -430,11 +436,11 @@ export class Car {
   }
 
   /**
-   * Fewer draw calls for AI cars: the meshes fixed to the body (everything but the parts
-   * that move, bend or break off) are merged into one mesh per material. A car is ~95
-   * meshes; with ten AI cars that's ~1000 draws in each of the main, shadow and mirror
-   * passes. A mesh's transform is baked into its geometry only when its material doesn't
-   * depend on local position or normal (livery patterns and decals do).
+   * Fewer draw calls: within each part (see part()), its meshes are merged into one per
+   * material, so a part stays one group that damage can move, but costs a draw call or two.
+   * Every part's meshes are built in the car frame, so nothing needs its transform baked
+   * in. Meshes the car's code holds on to (the helmet, the mirror glass, the tyres) stay as
+   * they are.
    */
   mergeStatic() {
     // anything the damage / pit crew code holds on to stays a mesh of its own
@@ -445,29 +451,35 @@ export class Car {
       if (Array.isArray(v)) return v.forEach((x) => walk(x, depth + 1));
       if (Object.getPrototypeOf(v) === Object.prototype) for (const x of Object.values(v)) walk(x, depth + 1);
     };
-    for (const [k, v] of Object.entries(this)) if (k !== 'group' && k !== 'body' && k !== 'debris') walk(v, 0);
-    const byMat = new Map();
-    for (const m of [...this.body.children]) {
-      if (!m.isMesh || keep.has(m) || !m.visible) continue; // (hidden: merged in, it would show)
-      const g = m.geometry;
-      if (!g.index || Object.keys(g.attributes).sort().join() !== 'normal,position,uv') continue;
-      m.updateMatrix();
-      const identity = m.matrix.equals(IDENTITY);
-      if (!identity && !m.material.userData.flat) continue;
-      if (!byMat.has(m.material)) byMat.set(m.material, []);
-      byMat.get(m.material).push(m);
-    }
-    for (const [mat, list] of byMat) {
-      if (list.length < 2) continue;
-      const geos = list.map((m) => (m.matrix.equals(IDENTITY) ? m.geometry : m.geometry.clone().applyMatrix4(m.matrix)));
-      const merged = new THREE.Mesh(mergeGeometries(geos), mat);
-      merged.castShadow = merged.receiveShadow = true;
-      for (const [k, m] of list.entries()) {
-        this.body.remove(m);
-        if (geos[k] !== m.geometry) geos[k].dispose();
-        m.geometry.dispose();
+    for (const [k, v] of Object.entries(this)) if (k !== 'group' && k !== 'body' && k !== 'debris' && k !== 'parts') walk(v, 0);
+    // within each part (and each wheel's steering and spinning groups): one mesh per material
+    const holders = [this.body];
+    for (const p of Object.values(this.parts)) holders.push(p.userData.part.startsWith('wheel') ? p : p.children[0]);
+    for (const w of this.wheels) holders.push(w.spin);
+    for (const h of holders) {
+      const byMat = new Map();
+      for (const m of h.children) {
+        if (!m.isMesh || keep.has(m) || !m.visible) continue; // (hidden: merged in, it would show)
+        const g = m.geometry;
+        if (!g.index || Object.keys(g.attributes).sort().join() !== 'normal,position,uv') continue;
+        m.updateMatrix();
+        if (!m.matrix.equals(IDENTITY) && !m.material.userData.flat) continue;
+        if (!byMat.has(m.material)) byMat.set(m.material, []);
+        byMat.get(m.material).push(m);
       }
-      this.body.add(merged);
+      for (const [mat, list] of byMat) {
+        if (list.length < 2) continue;
+        const geos = list.map((m) => (m.matrix.equals(IDENTITY) ? m.geometry : m.geometry.clone().applyMatrix4(m.matrix)));
+        const merged = new THREE.Mesh(mergeGeometries(geos), mat);
+        merged.castShadow = merged.receiveShadow = true;
+        merged.userData = { ...list[0].userData };
+        for (const [k, m] of list.entries()) {
+          h.remove(m);
+          if (geos[k] !== m.geometry) geos[k].dispose();
+          m.geometry.dispose();
+        }
+        h.add(merged);
+      }
     }
   }
 
@@ -479,124 +491,201 @@ export class Car {
     return m;
   }
 
-  monocoque() {
-    // long, low nose that meets the front wing mainplane, rising to the survival cell
-    // and tapering into the gearbox / rear crash structure
-    const S = this.shape;
-    return ringLoft(sectionsToRings(S.monocoque.map(([z, w, h, y]) => (
-      { z, pts: roundedSection(w, h, 32, S.monocoquePower, y, S.monocoqueFlat) }
-    ))));
+  /**
+   * A component of the car: a group named `id`, its origin (the pivot that damage bends,
+   * swings or throws it about) at `mount`, its real mounting point in the car body frame.
+   * Its contents go in its one child, offset by -mount, so they're built in the car body
+   * frame like the rest of the car (the liveries and decals paint by that position). With
+   * every part posed as built, each part's frame is the car's. parent: another part (it's
+   * carried with it: the front wing on the nose) or a plain group (body, tilt).
+   * userData: { part: id, parent: the parent part's id, carbon: carbon-fibre bodywork that
+   * shatters rather than bends (#353) }.
+   */
+  part(id, parent, mount = [0, 0, 0], { carbon = true } = {}) {
+    const pivot = new THREE.Group();
+    pivot.name = id;
+    pivot.position.set(...mount);
+    const inner = new THREE.Group();
+    inner.position.set(-mount[0], -mount[1], -mount[2]);
+    pivot.add(inner);
+    pivot.userData = { part: id, parent: parent.userData?.part ?? null, carbon };
+    (parent.userData?.part ? parent.children[0] : parent).add(pivot);
+    this.parts[id] = pivot;
+    return pivot;
   }
 
-  sidepod(side) {
-    // inlet, undercut beneath, top surface falling to the floor at the rear
-    const S = this.shape;
-    return ringLoft(sectionsToRings(
-      S.sidepod.map(([z, w, h, y, x, u]) => ({ z, pts: podSection(w, h, 28, S.sidepodPower, x * side, y, side, u) })),
-    ));
+  /**
+   * A mesh in a part (built in the car body frame). lod: the furthest level of detail it is
+   * drawn at on an AI car (buildLod; without it, by its size).
+   */
+  mesh(part, geo, mat, lod) {
+    const m = new THREE.Mesh(geo, mat);
+    if (lod !== undefined) m.userData.lod = lod;
+    part.children[0].add(m);
+    return m;
   }
 
-  engineCover() {
-    // roll-hoop airbox above/behind the driver, flowing into the engine cover spine
-    const S = this.shape;
-    return ringLoft(sectionsToRings(S.engineCover.map(([z, w, h, y]) => (
-      { z, pts: roundedSection(w, h, 24, S.engineCoverPower, y) }
-    ))));
-  }
+  /**
+   * Build every component (see part()). The ids, by where each is carried:
+   *   body:  survivalCell (+ halo), nose (+ noseCams, frontWing), sidepodL/R, radiatorL/R,
+   *          engineCover (+ tcam), powerUnit, gearbox (+ rainLight, rearWingMount), floor
+   *          (+ floorEdgeL/R, diffuser), mirrorL/R, suspensionFL/FR/RL/RR
+   *   frontWing: the centre (neutral) section; frontWingL/R its halves (main plane and
+   *          first flap), each carrying frontFlapL/R (the active-aero flaps) and
+   *          frontEndplateL/R
+   *   rearWingMount (swan necks) -> rearWing (main plane) -> rearFlap (active aero),
+   *          rearEndplateL/R
+   *   tilt (unsprung): wheelFL/FR/RL/RR (tyre, rim, cover, brake disc spin; the brake drum
+   *          and uprightFL/FR/RL/RR steer with it)
+   */
+  buildParts() {
+    const S = this.shape, D = this.D, M = this.mats, b = this.body;
+    const { black } = this.common;
 
-  sharkFin() {
-    return this.shape.fin ? plateGeometry(this.shape.fin, 0.012, 'x') : null;
-  }
+    // survival cell: the chassis from the front bulkhead to the firewall, the cockpit, the
+    // driver and the halo; it never breaks
+    const cell = this.part('survivalCell', b, [0, 0.4, 0.6], { carbon: false });
+    this.mesh(cell, monocoqueShell(S, CUTS.nose, CUTS.firewall, D, { capEnd: false }), M.tub);
+    this.buildCockpit(cell);
+    this.mesh(this.part('halo', cell, [0, 0.6, -0.42], { carbon: false }), halo(D), M.halo, 1);
 
-  /** Dark openings: sidepod letterbox inlets and the airbox mouth. */
-  intakes(black) {
-    const { sidepodInlet: I, airbox: A } = this.shape;
-    for (const side of [-1, 1]) {
-      const ring = (z, k) => podSection(I.w * k, I.h * k, 20, I.power, I.x * side, I.y, side, 0).map(([x, y]) => [x, y, z]);
-      this.sidepods[side > 0 ? 0 : 1].push(this.add(this.body, ringLoft([ring(I.z, 1), ring(I.z - 0.032, 0.9)]), black));
+    // nose (the front crash structure) carrying the front wing
+    const [, , noseH, noseY] = monoAt(S, CUTS.nose);
+    const nose = this.part('nose', b, [0, noseY - noseH * 0.3, CUTS.nose]);
+    this.mesh(nose, monocoqueShell(S, S.monocoque[0][0], CUTS.nose, D, { tip: true, capEnd: true }), M.tub);
+    const cams = cameras(S, D);
+    this.mesh(this.part('noseCams', nose, [0, noseY, 2.3]), cams.pods, M.carbon);
+    this.buildFrontWing(nose);
+
+    // sidepods and the radiators inside them (index 0 = left (+x), 1 = right, as damage.js)
+    for (const [k, side] of [['L', 1], ['R', -1]]) {
+      const pod = sidepod(S, side, D);
+      const shell = this.part(`sidepod${k}`, b, pod.mount);
+      this.mesh(shell, pod.shell, M.sidepod);
+      this.mesh(shell, pod.duct, black, 2);
+      this.mesh(this.part(`radiator${k}`, b, pod.mount, { carbon: false }), pod.radiator, this.common.radiator, 0);
     }
-    const mouth = (z, k) => roundedSection(A.w * k, A.h * k, 16, A.power, A.y).map(([x, y]) => [x, y, z]);
-    this.add(this.body, ringLoft([mouth(A.z, 1), mouth(A.z - 0.048, 0.85)]), black);
-  }
 
-  floor(carbon) {
-    const b = this.body;
-    // plan-view outline: narrow at the leading edge, full width between the wheels,
-    // necking in ahead of the rear tyres into the diffuser
-    const half = [
-      [0.3, 1.25], [0.6, 1.12], [0.8, 0.95], [0.85, 0.5], [0.85, -0.6], [0.78, -0.95],
-      [0.62, -1.2], [0.55, -1.32], [0.52, -2.3],
-    ];
-    const outline = [...half, ...half.map(([x, z]) => [-x, z]).reverse()];
-    this.add(b, plateGeometry(outline, 0.02, 'y', 0.075), carbon);
-    this.floorEdges = [];
-    for (const s of [1, -1]) {
-      // floor-edge wing curling up along the outer edge (tears off when the floor is damaged)
-      this.floorEdges.push(this.add(b, plateGeometry([[0.9, 0.065], [-0.6, 0.065], [-0.62, 0.115], [0.9, 0.095]], 0.01, 'x', s * 0.845), carbon));
-      // fences under the leading edge of the floor
-      for (const x of [0.36, 0.46, 0.56]) {
-        this.add(b, plateGeometry([[1.18, 0.075], [0.55, 0.075], [0.55, 0.025], [1.08, 0.035]], 0.008, 'x', s * x), carbon);
-      }
-      // diffuser side walls
-      this.add(b, plateGeometry([[-1.3, 0.065], [-2.42, 0.065], [-2.42, 0.34], [-1.3, 0.09]], 0.012, 'x', s * 0.52), carbon);
+    // engine cover and airbox (with the engine bay's lower skin), the T-cam on the airbox
+    const ec = engineCover(S, D);
+    const cover = this.part('engineCover', b, [0, 0.62, CUTS.firewall]);
+    this.mesh(cover, ec.shell, M.engine);
+    this.mesh(cover, ec.skin, M.tub, 1);
+    this.mesh(cover, ec.dark, black, 1);
+    if (ec.fin) this.mesh(cover, ec.fin, M.fin, 1);
+    this.mesh(this.part('tcam', cover, [0, 1.05, -0.33]), cams.tcam, M.tcam);
+    // power unit: hidden under the cover (#353 shows it when the cover comes off)
+    const pu = this.part('powerUnit', b, [0, 0.3, -0.86], { carbon: false });
+    this.mesh(pu, powerUnit(D), this.common.metal);
+    pu.visible = false;
+
+    // gearbox and rear crash structure, the rain light and the rear wing on its swan necks
+    const gb = gearbox(S, D);
+    const box = this.part('gearbox', b, [0, 0.3, CUTS.gearbox], { carbon: false });
+    this.mesh(box, gb.casing, M.tub);
+    this.mesh(box, gb.pipe, this.common.exhaust, 0);
+    this.mesh(box, gb.bore, black, 0);
+    const rain = this.part('rainLight', box, [0, S.monocoque.at(-1)[3], S.monocoque.at(-1)[0]], { carbon: false });
+    this.mesh(rain, rainLight(S), this.common.light);
+    // ... and its glow in the air (src/beams.js): a soft sprite on every car, one shared material
+    if (this.common.lightGlow) {
+      const glow = new THREE.Sprite(this.common.lightGlow);
+      const [rz, , , ry] = S.monocoque.at(-1);
+      glow.position.set(0, ry, rz - 0.06);
+      rain.children[0].add(glow);
     }
-    // diffuser roof ramping up towards the rear, with strakes
-    const roof = plateGeometry([[-0.52, -0.56], [0.52, -0.56], [0.52, 0.56], [-0.52, 0.56]], 0.012, 'y');
-    this.add(b, roof, carbon, [0, 0.2, -1.86], [0.21, 0, 0]);
-    for (const x of [-0.26, 0, 0.26]) {
-      this.add(b, plateGeometry([[-1.4, 0.07], [-2.4, 0.07], [-2.4, 0.3], [-1.4, 0.1]], 0.008, 'x', x), carbon);
-    }
-  }
+    this.buildRearWing(box);
 
-  /** Multi-element wing skinned across span stations. elem(x) -> { z, y, chord, thick, angle }. */
-  wingElement(xs, elem) {
-    return ringLoft(xs.map((x) => {
-      const e = elem(x);
-      return airfoilRing(x, e.z, e.y, e.chord, e.thick, e.angle);
-    }));
-  }
-
-  frontWing(carbon, wings) {
-    const F = FRONT_WING;
-    const span = F.span;
-    const fw = new THREE.Group();
-    this.body.add(fw);
-    this.frontWingGroup = fw;
-    // centre section (the neutral section under the nose) and two outer halves, each on
-    // a pivot at the hinge line so damage can bend it back and down
-    const centre = new THREE.Group();
-    fw.add(centre);
-    this.wingSides = [1, -1].map((sx) => {
-      const pivot = new THREE.Group();
-      pivot.position.set(sx * F.hinge, F.pivotY, F.pivotZ);
-      const inner = new THREE.Group();
-      inner.position.set(-sx * F.hinge, -F.pivotY, -F.pivotZ);
-      pivot.add(inner);
-      fw.add(pivot);
-      return { sx, pivot, inner, endplate: null, broken: false, endplateOff: false };
+    // floor: the centre plate, its two edges and the diffuser
+    const floor = this.part('floor', b, [0, 0.075, 0]);
+    this.mesh(floor, floorCentre(D), M.carbon, 1);
+    this.floorEdges = [1, -1].map((side) => {
+      const e = floorEdge(side, D);
+      const p = this.part(side > 0 ? 'floorEdgeL' : 'floorEdgeR', floor, e.mount);
+      this.mesh(p, e.geo, M.carbon, 1);
+      return p;
     });
-    const stations = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n);
-    const parts = [
-      [centre, stations(-F.hinge, F.hinge, 8)],
-      [this.wingSides[0].inner, stations(F.hinge, span, 10)],
-      [this.wingSides[1].inner, stations(-span, -F.hinge, 10)],
-    ];
-    // 0 inboard (neutral section under the nose) -> 1 at the endplate
-    const t = (x) => {
-      const k = Math.min(Math.max((Math.abs(x) - 0.22) / 0.7, 0), 1);
-      return k * k * (3 - 2 * k) * this.shape.frontWingSweep;
-    };
-    const els = [
-      [wings.frontMain, (x) => ({ z: 2.78, y: 0.08 + t(x) * 0.015, chord: 0.32, thick: 0.028, angle: 0.05 + t(x) * 0.05 })],
-      [wings.frontFlaps, (x) => ({ z: 2.6, y: 0.125 + t(x) * 0.04, chord: 0.18, thick: 0.02, angle: 0.18 + t(x) * 0.15 })],
-      [wings.frontFlaps, (x) => ({ z: 2.47 - t(x) * 0.01, y: 0.16 + t(x) * 0.07, chord: 0.14, thick: 0.018, angle: 0.3 + t(x) * 0.2 })],
-      [wings.frontTop, (x) => ({ z: 2.37 - t(x) * 0.02, y: 0.195 + t(x) * 0.1, chord: 0.11, thick: 0.016, angle: 0.42 + t(x) * 0.25 })],
-    ];
-    for (const [parent, xs] of parts) for (const [mat, fn] of els) this.add(parent, this.wingElement(xs, fn), mat);
-    const endplate = this.shape.frontEndplate;
-    for (const side of this.wingSides) {
-      side.endplate = this.add(side.inner, plateGeometry(endplate, 0.014, 'x', side.sx * (span + 0.008)), wings.frontEndplate);
+    this.mesh(this.part('diffuser', floor, [0, 0.075, -1.32]), diffuser(D), M.carbon, 1);
+
+    this.buildMirrors(M.carbon);
+    this.wheels = [];
+    this.buildWheels(M.carbon, wheelCoverMaterial(this.team.colors.wheelCover, this.team.colors.wheelRing));
+  }
+
+  /** The front wing (on the nose): centre section, two halves with their active flaps and endplates. */
+  buildFrontWing(nose) {
+    const F = FRONT_WING, D = this.D, W = this.mats.wings;
+    const fw = this.part('frontWing', nose, [0, F.centreY, F.pivotZ]);
+    this.frontWingGroup = fw;
+    const els = frontElements(this.shape.frontWingSweep);
+    const mats = [W.frontMain, W.frontFlaps, W.frontFlaps, W.frontTop];
+    // centre section (the neutral section under the nose) and the pylons joining it to the nose
+    const xc = spanStations(-F.hinge, F.hinge, Math.max(4, Math.round(D.span * 0.6)));
+    els.forEach((e, k) => this.mesh(fw, wingElement(xc, e, D), mats[k], 1));
+    this.mesh(fw, nosePylons(this.shape, D), this.mats.carbon, 1);
+    // each half on a pivot at the hinge line, so damage can bend it back and down
+    this.wingSides = [['L', 1], ['R', -1]].map(([k, sx]) => {
+      const half = this.part(`frontWing${k}`, fw, [sx * F.hinge, F.pivotY, F.pivotZ]);
+      const xs = spanStations(sx * F.hinge, sx * F.span, D.span);
+      // main plane and first flap fixed; the top two flaps open in straight-line mode
+      for (const k2 of [0, 1]) this.mesh(half, wingElement(xs, els[k2], D), mats[k2], 1);
+      const flap = this.part(`frontFlap${k}`, half, flapPivot(els[2], sx * (F.hinge + F.span) / 2));
+      for (const k2 of [2, 3]) this.mesh(flap, wingElement(xs, els[k2], D), mats[k2], 1);
+      const ep = this.part(`frontEndplate${k}`, half, [sx * F.span, 0.09, 2.7]);
+      this.mesh(ep, endplate(this.shape.frontEndplate, sx * (F.span + F.plate / 2), F.plate, D, F.curl), W.frontEndplate, 1);
+      return { sx, pivot: half, flap, endplate: ep, broken: false, endplateOff: false };
+    });
+  }
+
+  /** The rear wing on its swan necks (carried by the gearbox): main plane, active flap, endplates. No beam wing (2026). */
+  buildRearWing(gearboxPart) {
+    const R = REAR_WING, D = this.D, W = this.mats.wings, S = this.shape;
+    const mount = this.part('rearWingMount', gearboxPart, [0, 0.34, -2.38]);
+    this.mesh(mount, rearMount(D), this.mats.carbon, 1);
+    // the wing proper on a pivot at the top of the swan necks: damage folds it back and
+    // twists it, and a big hit snaps it off
+    const rw = this.part('rearWing', mount, R.pivot);
+    this.rearWingPivot = rw;
+    this.rearWingBroken = false;
+    const el = rearElements(S, D);
+    this.mesh(rw, el.main, W.rearMain);
+    this.rearFlap = this.part('rearFlap', rw, flapPivot(el.flapAt, 0));
+    this.mesh(this.rearFlap, el.flap, W.rearFlap);
+    for (const [k, s] of [['L', 1], ['R', -1]]) {
+      const ep = this.part(`rearEndplate${k}`, rw, [s * R.span, S.rearWing.mainY - 0.05, -2.45]);
+      this.mesh(ep, endplate(S.rearEndplate, s * (R.span + R.plate / 2), R.plate, D), W.rearEndplate, 1);
+      this.mesh(ep, endplateTrim(S.rearEndplate, s * (R.span + R.plate / 2), R.plate, D), W.endplateTrim, 1);
+      this.mesh(ep, endplateLight(S, s * (R.span + R.plate + 0.002)), this.common.light, 0);
     }
+  }
+
+  /**
+   * Active aero: 0 cornering mode, 1 straight-line mode (the front flaps and the rear flap
+   * opened flat). Visual only; the physics doesn't model it yet.
+   */
+  setActiveAero(open) {
+    for (const s of this.wingSides) s.flap.rotation.x = -0.26 * open;
+    this.rearFlap.rotation.x = -0.52 * open;
+  }
+
+  buildCockpit(cell) {
+    const ck = cockpit(this.D);
+    this.mesh(cell, ck.walls, this.common.tub, 1);
+    this.mesh(cell, ck.rim, this.mats.carbon, 0);
+    this.mesh(cell, ck.headrest, this.common.suit, 0);
+    // driver helmet: hidden in the driver view, whose eye is inside it (see setDriverView),
+    // with the driver's shoulders in the tub below
+    const n = this.D.low ? 0.6 : 1;
+    const at = (geo, pos) => geo.translate(...pos);
+    this.helmet = [
+      this.mesh(cell, at(sphereGeometry(0.13, Math.round(24 * n), Math.round(16 * n), [1, 1.05, 1.15]), [0, 0.76, -0.02]), this.mats.helmet),
+      this.mesh(cell, at(roundedBox(0.2, 0.06, 0.04, 0.012, 8), [0, 0.78, 0.12]), this.common.visor),
+      this.mesh(cell, at(sphereGeometry(0.16, Math.round(16 * n), Math.round(10 * n), [1.15, 0.75, 0.8]), [0, 0.58, -0.1]), this.common.suit),
+    ];
+    // the player's steering wheel, with shift lights and a dash display (AI cars get one
+    // when someone watches from their driver view: see ensureWheel)
+    this.carbon = this.mats.carbon;
+    if (!this.ai) this.ensureWheel();
   }
 
   /**
@@ -643,11 +732,11 @@ export class Car {
     for (let i = 0; i < 2; i++) {
       const sx = i === 0 ? 1 : -1;
       // sidepod: crushed in towards the chassis and down
+      // (about its inner foot on the chassis)
       const d = damage.sidepod[i];
-      for (const m of this.sidepods[i]) {
-        m.scale.set(1 - 0.3 * d, 1 - 0.15 * d, 1 - 0.05 * d);
-        m.rotation.z = sx * 0.06 * d;
-      }
+      const pod = this.parts[sx > 0 ? 'sidepodL' : 'sidepodR'];
+      pod.scale.set(1 - 0.3 * d, 1 - 0.15 * d, 1 - 0.05 * d);
+      pod.rotation.z = sx * 0.06 * d;
       // floor edge: tears off
       const edge = this.floorEdges[i];
       const off = damage.floor[i] >= FLOOR_EDGE_OFF;
@@ -731,11 +820,10 @@ export class Car {
 
   /** A copy of the current front wing (as damaged) on its own, centred on its origin. */
   wingProp() {
-    const F = FRONT_WING;
     const prop = new THREE.Group();
-    const wing = this.frontWingGroup.clone();
+    const wing = this.frontWingGroup.clone(); // (its pivot: at the origin, the wing is centred on it)
     wing.visible = true;
-    wing.position.set(0, -F.centreY, -F.pivotZ);
+    wing.position.set(0, 0, 0);
     prop.add(wing);
     prop.matrixAutoUpdate = false;
     prop.visible = false;
@@ -765,8 +853,24 @@ export class Car {
   }
 
   /**
-   * Throw a copy of `part` (a piece of the car that just broke off) onto the track, as a
-   * solid piece of debris (debris.js moves it and lets the cars hit it).
+   * Give each part that can break off its debris box (DEBRIS_BOXES, in the car frame at rest)
+   * in its own frame (userData.debris, copied with the part: makePiece reads it).
+   */
+  setDebrisBoxes() {
+    this.group.updateMatrixWorld(true);
+    const toPart = new THREE.Matrix4(), c = new THREE.Vector3();
+    for (const [id, box] of Object.entries(DEBRIS_BOXES)) {
+      const part = this.parts[id];
+      toPart.copy(part.matrixWorld).invert().multiply(this.group.matrixWorld);
+      part.userData.debris = { c: c.fromArray(box.c).applyMatrix4(toPart).toArray(), h: box.h };
+    }
+  }
+
+  /**
+   * Throw a copy of `part` (a piece of the car that just broke off: any entry of car.parts,
+   * or a group inside one) onto the track, as a solid piece of debris (debris.js moves it and
+   * lets the cars hit it). The copy is the part as it is on the car: its own meshes (merged
+   * per material), bent as it was, with the parts it carries.
    */
   spawnDebris(part, state, sx) {
     this.group.updateMatrixWorld(true);
@@ -842,76 +946,6 @@ export class Car {
     this.oldWing = null;
   }
 
-  rearWing(carbon, wings) {
-    const b = this.body;
-    // the wing proper (mainplane, flap, endplates) on a pivot at the top of the swan
-    // necks, so damage can fold it back and twist it, and a big hit snaps it off
-    const pivot = new THREE.Group();
-    pivot.position.set(...REAR_WING_PIVOT);
-    const rw = new THREE.Group();
-    rw.position.set(...REAR_WING_PIVOT.map((v) => -v));
-    pivot.add(rw);
-    b.add(pivot);
-    this.rearWingPivot = pivot;
-    this.rearWingBroken = false;
-    const span = 0.5;
-    const xs = Array.from({ length: 17 }, (_, i) => -span + (2 * span * i) / 16);
-    // rounded tips: the elements droop into the endplates
-    const droop = (x) => Math.max(0, (Math.abs(x) - 0.36) / 0.14) ** 2 * 0.07;
-    const R = this.shape.rearWing;
-    this.add(rw, this.wingElement(xs, (x) => ({ z: -2.4, y: R.mainY - droop(x), chord: R.mainChord, thick: 0.035, angle: 0.15 })), wings.rearMain);
-    this.add(rw, this.wingElement(xs, (x) => ({ z: -2.6, y: R.flapY - droop(x) * 0.6, chord: R.flapChord, thick: 0.022, angle: 0.6 })), wings.rearFlap);
-    const endplate = this.shape.rearEndplate;
-    for (const s of [-1, 1]) this.add(rw, plateGeometry(endplate, 0.015, 'x', s * (span + 0.008)), wings.rearEndplate);
-    // swan-neck pylons hooking over the mainplane from the crash structure
-    const neck = [[-2.32, 0.34], [-2.44, 0.34], [-2.52, 0.62], [-2.5, 0.99], [-2.36, 0.99], [-2.4, 0.95], [-2.44, 0.62]];
-    for (const x of [-0.06, 0.06]) this.add(b, plateGeometry(neck, 0.014, 'x', x), carbon);
-    // two-element beam wing between the diffuser walls
-    const bx = Array.from({ length: 9 }, (_, i) => -0.5 + i / 8);
-    this.add(b, this.wingElement(bx, () => ({ z: -2.44, y: 0.33, chord: 0.15, thick: 0.02, angle: 0.2 })), carbon);
-    this.add(b, this.wingElement(bx, () => ({ z: -2.56, y: 0.41, chord: 0.11, thick: 0.016, angle: 0.5 })), carbon);
-    // FIA rain light on the crash structure
-    this.add(b, boxGeometry(0.09, 0.045, 0.02), this.common.light, [0, 0.31, -2.51]);
-    // ... and its glow in the air (src/beams.js): a soft sprite, on every car, one shared material
-    if (this.common.lightGlow) {
-      const glow = new THREE.Sprite(this.common.lightGlow);
-      glow.position.set(0, 0.31, -2.56);
-      b.add(glow);
-    }
-  }
-
-  cockpit(black, carbon, helmetMat, tcamMat) {
-    const b = this.body;
-    const C = COCKPIT;
-    // cockpit opening: a hole in the chassis top (see the monocoque's mask) with a tub
-    // below it: padded walls and a floor, and a carbon rim around the edge
-    const opening = Array.from({ length: 32 }, (_, i) => {
-      const a = (i / 32) * Math.PI * 2;
-      return [Math.cos(a) * C.a, C.z + Math.sin(a) * C.b];
-    });
-    const walls = ringLoft([C.rim + 0.01, C.floor].map((y) => opening.map(([x, z]) => [x, y, z])), { caps: false });
-    this.add(b, walls, this.common.tub);
-    this.add(b, plateGeometry(opening, 0.01, 'y', C.floor), this.common.tub);
-    const rim = opening.map(([x, z]) => [x * 1.04, C.rim, (z - C.z) * 1.02 + C.z]);
-    this.add(b, tubeGeometry([...rim, rim[0]], 0.016, 6), carbon);
-    // T-cam on top of the airbox (yellow / black identifies the driver)
-    this.add(b, boxGeometry(0.11, 0.03, 0.07), tcamMat, [0, 1.07, -0.33]);
-    // driver helmet
-    const helmet = sphereGeometry(0.13, 20, 14, [1, 1.05, 1.15]);
-    // hidden in the driver view, whose eye is inside it (see setDriverView), with the
-    // driver's shoulders in the tub below
-    this.helmet = [
-      this.add(b, helmet, helmetMat, [0, 0.76, -0.02]),
-      this.add(b, boxGeometry(0.2, 0.06, 0.04), this.common.visor, [0, 0.78, 0.12]),
-      this.add(b, sphereGeometry(0.16, 16, 10, [1.15, 0.75, 0.8]), this.common.suit, [0, 0.58, -0.1]),
-    ];
-    // the player's steering wheel, with shift lights and a dash display (AI cars get one
-    // when someone watches from their driver view: see ensureWheel)
-    this.carbon = carbon;
-    if (!this.ai) this.ensureWheel();
-    this.buildMirrors(carbon);
-  }
-
   /**
    * Rear-view mirrors. Each glass face shows a render target filled by a small
    * camera sitting at the glass and looking backwards (see renderMirrors).
@@ -922,8 +956,9 @@ export class Car {
     // index 0 = left (+x), 1 = right; each mirror (stalk, housing, glass, camera) is one
     // group so a hit can knock it off
     for (const s of [1, -1]) {
-      const b = new THREE.Group();
-      this.body.add(b);
+      // the part's pivot is the stalk's root on the chassis shoulder
+      const part = this.part(s > 0 ? 'mirrorL' : 'mirrorR', this.body, [s * 0.3, 0.64, M.z + 0.07]);
+      const b = part.children[0];
       const [x, y, z] = [s * M.x, M.y, M.z];
       // swept carbon stalk from the chassis shoulder up to the housing
       this.add(b, tubeGeometry([[s * 0.3, 0.64, z + 0.07], [s * (M.x - 0.03), y - 0.035, z + 0.05]], 0.011, 6), carbon);
@@ -941,7 +976,7 @@ export class Car {
         glass.position.set(x, y, z - 0.0005);
         glass.rotation.y = Math.PI;
         b.add(glass);
-        this.mirrors.push({ target: null, camera: null, glass, group: b, broken: false });
+        this.mirrors.push({ target: null, camera: null, glass, group: part, broken: false });
         continue;
       }
       const target = new THREE.RenderTarget(M.res[0], M.res[1], { type: THREE.HalfFloatType, samples: 4 });
@@ -972,7 +1007,7 @@ export class Car {
       cam.rotation.set(M.pitch, -s * M.yaw, 0, 'YXZ');
       b.add(cam);
 
-      this.mirrors.push({ target, camera: cam, glass, group: b, broken: false });
+      this.mirrors.push({ target, camera: cam, glass, group: part, broken: false });
     }
   }
 
@@ -1002,78 +1037,77 @@ export class Car {
     renderer.setRenderTarget(prev);
   }
 
-  halo() {
-    const y = 0.88;
-    const loop = [
-      [-0.3, 0.6, -0.4], [-0.32, 0.78, -0.25], [-0.3, y, -0.02], [-0.2, y + 0.02, 0.22],
-      [0, y + 0.03, 0.32], [0.2, y + 0.02, 0.22], [0.3, y, -0.02], [0.32, 0.78, -0.25], [0.3, 0.6, -0.4],
-    ];
-    const hoop = tubeGeometry(loop, 0.028, 10);
-    // the centre pillar is slim and blends into the hoop, as on the real titanium halo:
-    // from the driver's seat it's a thin line down the middle of the view
-    const pillar = tubeGeometry([[0, y + 0.025, 0.31], [0, 0.8, 0.46], [0, 0.6, 0.6]], 0.013, 10);
-    return mergeGeometries([hoop, pillar]);
-  }
-
   buildWheels(carbon, coverMat) {
-    const d = CAR_DIMS;
+    const d = CAR_DIMS, D = this.D;
     // one tyre material per axle: the sidewall lettering is laid out relative to the radius
     // (the sidewall lettering texture is shared by every tyre, so it is not disposed with the car)
     const tyreMats = this.ai ? aiTyreMaterials() : { front: tyreMaterial(d.frontRadius), rear: tyreMaterial(d.rearRadius) };
     this.tyreMats = Object.values(tyreMats);
     this.tyreMeshes = [];
     this.compound = null;
-    const rimMat = this.common.rim;
-    const brakeMat = this.common.brake;
+    const { rim: rimMat, brake: brakeMat, metal } = this.common;
+    // wheel centres as the physics has them (CAR_DIMS); the tyres drawn at their 2026 widths
     const corners = [
-      { x: d.track, z: d.frontAxle, r: d.frontRadius, w: d.frontWidth, front: true },
-      { x: -d.track, z: d.frontAxle, r: d.frontRadius, w: d.frontWidth, front: true },
-      { x: d.track, z: d.rearAxle, r: d.rearRadius, w: d.rearWidth, front: false },
-      { x: -d.track, z: d.rearAxle, r: d.rearRadius, w: d.rearWidth, front: false },
+      { x: d.track, z: d.frontAxle, r: d.frontRadius, w: TYRE_WIDTH.front, front: true },
+      { x: -d.track, z: d.frontAxle, r: d.frontRadius, w: TYRE_WIDTH.front, front: true },
+      { x: d.track, z: d.rearAxle, r: d.rearRadius, w: TYRE_WIDTH.rear, front: false },
+      { x: -d.track, z: d.rearAxle, r: d.rearRadius, w: TYRE_WIDTH.rear, front: false },
     ];
-    for (const c of corners) {
+    corners.forEach((c, i) => {
+      const id = CORNERS[i];
+      // the wheel: steers (and toes and cambers when bent) about the hub; its spin group turns
       const steer = new THREE.Group();
+      steer.name = `wheel${id}`;
+      steer.userData = { part: `wheel${id}`, parent: null, carbon: false };
       steer.position.set(c.x, c.r, c.z);
       this.tilt.add(steer); // unsprung: wheels don't pitch/roll with the body (but do in the air)
+      this.parts[`wheel${id}`] = steer;
       const spin = new THREE.Group();
       steer.add(spin);
-      const tyre = new THREE.Mesh(tyreGeometry(c.r, c.w, 0.63, 96), c.front ? tyreMats.front : tyreMats.rear);
-      this.tyreMeshes.push(tyre);
-      spin.add(tyre);
-      // 18" rim: barrel just inside the tyre bead, flat aero cover on the outer face,
-      // brake assembly visible on the inner face
       const sx = Math.sign(c.x);
-      const hw = c.w / 2;
-      const rr = c.r * 0.63;
-      spin.add(new THREE.Mesh(latheShell([[-hw * 0.96, rr], [-hw * 0.9, rr * 0.97], [hw * 0.9, rr * 0.97], [hw * 0.96, rr]], 36), rimMat));
-      spin.add(new THREE.Mesh(discFacing(rr * 0.99, sx * hw * 0.93, sx, 40), coverMat));
-      spin.add(new THREE.Mesh(discFacing(rr * 0.99, -sx * hw * 0.9, -sx, 24), brakeMat));
-      // centre nut stays put relative to the spinning cover
-      spin.add(new THREE.Mesh(discFacing(rr * 0.12, sx * hw * 0.95, sx, 12), rimMat));
-      if (c.front) {
-        // wheel-wake deflector arcing over the front of the tyre; steers with the wheel
-        steer.add(new THREE.Mesh(arcStrip(c.r + 0.035, c.w * 0.8, 0.008, 0.45, 1.35), carbon));
-      }
-
-      // suspension, all mounted to the sprung body
-      const inner = sx * (c.front ? 0.17 : 0.2);
-      const hub = c.x - sx * c.w * 0.45;
-      const tube = (pts, r = 0.016) => this.add(this.body, tubeGeometry(pts, r, 6), carbon);
-      for (const [yIn, yOut] of [[c.front ? 0.5 : 0.46, c.r + 0.12], [0.26, c.r - 0.1]]) {
-        tube([[inner, yIn, c.z + 0.2], [hub, yOut, c.z], [inner, yIn, c.z - 0.2]], 0.017);
-      }
-      if (c.front) {
-        // push rod (lower outboard -> top of chassis) and track rod
-        tube([[hub, c.r - 0.08, c.z], [sx * 0.11, 0.56, c.z + 0.06]], 0.014);
-        tube([[sx * 0.16, 0.34, c.z + 0.12], [hub, c.r - 0.02, c.z + 0.12]], 0.012);
-      } else {
-        // pull rod (upper outboard -> bottom of gearbox) and toe link
-        tube([[hub, c.r + 0.1, c.z], [sx * 0.15, 0.17, c.z + 0.14]], 0.014);
-        tube([[sx * 0.19, 0.3, c.z - 0.16], [hub, c.r - 0.04, c.z - 0.14]], 0.012);
-      }
+      const mat = c.front ? tyreMats.front : tyreMats.rear;
+      const ty = tyre(c.r, c.w, D);
+      const near = new THREE.Mesh(ty.near, mat);
+      spin.add(near);
+      this.tyreMeshes.push(near);
+      if (this.ai) {
+        // a coarse, closed tyre for the far levels of detail (buildLod)
+        const far = new THREE.Mesh(ty.far, mat);
+        near.userData.lod = 0;
+        far.userData.lodFrom = 1;
+        spin.add(far);
+        this.tyreMeshes.push(far);
+      } else ty.far.dispose();
+      // 18" rim: barrel just inside the tyre bead, flat aero cover on the outer face; the
+      // brake disc inside the brake duct drum on the inner face
+      const wp = wheelParts(c.r, c.w, sx, D);
+      const rim = new THREE.Mesh(wp.rim, rimMat), cover = new THREE.Mesh(wp.cover, coverMat);
+      const disc = new THREE.Mesh(wp.disc, brakeMat), drum = new THREE.Mesh(wp.drum, carbon);
+      rim.userData.lod = drum.userData.lod = 0;
+      disc.userData.lod = -1; // inside the drum: never drawn on an AI car (shown on debris: spawnDebris)
+      cover.userData.lod = 1;
+      spin.add(rim, cover, disc);
+      steer.add(drum);
+      const upright = new THREE.Group();
+      upright.name = `upright${id}`;
+      upright.userData = { part: `upright${id}`, parent: `wheel${id}`, carbon: false };
+      const um = new THREE.Mesh(wp.upright, metal);
+      um.userData.lod = -1; // inside the rim and drum, as the disc
+      upright.add(um);
+      steer.add(upright);
+      this.parts[`upright${id}`] = upright;
+      // brake duct inlet (and on the rear its winglets); steers with the wheel. 2026: no
+      // wheel arch over the front tyre
+      const duct = new THREE.Mesh(brakeDuct(c.r, c.w, sx, c.front, D), carbon);
+      duct.userData.lod = 0;
+      steer.add(duct);
+      // suspension (wishbones, push / pull rod, track rod / toe link) on the sprung body
+      const susp = suspension(c, this.shape, D);
+      const corner = this.part(`suspension${id}`, this.body, susp.mount, { carbon: false });
+      this.mesh(corner, susp.geo, carbon, 1);
       steer.rotation.order = 'YZX'; // steer and toe, then camber in the wheel's own frame
-      this.wheels.push({ steer, spin, radius: c.r, front: c.front, sx, toe: 0, camber: 0, drop: 0 });
-    }
+      this.wheels.push({ steer, spin, radius: c.r, front: c.front, sx, toe: 0, camber: 0, drop: 0, corner, span: susp.span });
+    });
   }
 
   /**
@@ -1164,6 +1198,7 @@ export class Car {
     this.body.rotation.x = bodyPitch;
     this.body.rotation.z = bodyRoll;
     this.body.position.y = state.heave;
+    this.followWheels();
     this.setTilt(pitch - bodyPitch, roll - bodyRoll);
     // touching down, pitch and roll go back to the road's frame, which can differ from the
     // pose the car flew in by however badly it landed: ease the difference out over LANDING_BLEND
@@ -1178,6 +1213,22 @@ export class Car {
       // a world-space correction in front of the group's own rotation, fading to nothing
       this.group.quaternion.premultiply(TARGET.identity().slerp(l.from, left));
       if (left === 0) this.landing = null;
+    }
+  }
+
+  /**
+   * Keep each corner's suspension on its wheel as the body pitches, rolls and heaves on its
+   * springs (and a damaged corner sags): the corner turns about its inner mount so the ball
+   * joints rise and fall with the hub, as seen from the body.
+   */
+  followWheels() {
+    const b = this.body;
+    b.updateMatrix();
+    INV_BODY.copy(b.matrix).invert();
+    for (const w of this.wheels) {
+      HUB.copy(w.steer.position).applyMatrix4(INV_BODY);
+      const dy = HUB.y - w.radius;
+      w.corner.rotation.z = w.sx * Math.atan2(dy, w.span);
     }
   }
 
@@ -1197,10 +1248,11 @@ export class Car {
 }
 
 const IDENTITY = new THREE.Matrix4();
+const CORNERS = ['FL', 'FR', 'RL', 'RR'];
 // the body's cosmetic tilt on its suspension, as physics.js caps it (pitch, roll in rad)
 const SUSPENSION_TILT = { pitch: 0.035, roll: 0.04 };
 const CG_HEIGHT = 0.29; // m above the road: the centre of mass (PARAMS.cgHeight in physics.js)
-const PIVOT = new THREE.Vector3(); // scratch
+const PIVOT = new THREE.Vector3(), HUB = new THREE.Vector3(), INV_BODY = new THREE.Matrix4(); // scratch
 const LANDING_BLEND = 0.1; // s to settle from the pose the car flew in onto the road's frame
 const LAST_AIR = new THREE.Quaternion(), TARGET = new THREE.Quaternion(); // scratch
 const LOD_NEAR = 60, LOD_MID = 150, LOD_FAR = 1200; // m from the camera (AI cars, see setLod)
@@ -1290,7 +1342,7 @@ function shadowProxyGeometry(shape, parts) {
     box(x0, x1, 0.05, 0.24, 2.32, 2.95);
     box(sx > 0 ? F.span - 0.01 : -F.span - 0.01, sx > 0 ? F.span + 0.01 : -F.span + 0.01, 0.04, 0.35, 2.3, 2.97); // endplate
   }
-  if (parts.rearWing) box(-0.52, 0.52, shape.rearWing.mainY - 0.06, shape.rearWing.flapY + 0.07, -2.74, -2.22);
+  if (parts.rearWing) box(-REAR_WING.span - 0.02, REAR_WING.span + 0.02, shape.rearWing.mainY - 0.06, shape.rearWing.flapY + 0.07, -2.74, -2.22);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.computeVertexNormals();
@@ -1331,6 +1383,31 @@ function mergeGeometries(geos) {
   return out;
 }
 
+/**
+ * The collision box of each part that can break off and be thrown as debris (makePiece,
+ * debris.js), in the car frame (x left, y up, z forward) with the car at rest: c its centre,
+ * h its half sizes along the car, across and up. Fixed data, so debris (and the races) don't
+ * change when the art does: these are the boxes the car model before the 2026 rebuild gave
+ * (Box3 of its meshes; the Red Bull and Racing Bulls rear wings were 1 cm shorter). The
+ * smallest sizes makePiece allows still apply (a floor edge is 6 cm across, not 1).
+ */
+const DEBRIS_BOXES = (() => {
+  const left = {
+    frontWingL: { c: [0.62, 0.2, 2.63], h: [0.35, 0.32, 0.16] },
+    frontEndplateL: { c: [0.933, 0.2, 2.63], h: [0.35, 0.007, 0.16] },
+    floorEdgeL: { c: [0.845, 0.09, 0.14], h: [0.76, 0.005, 0.025] },
+    mirrorL: { c: [0.4304, 0.6953, 0.67], h: [0.058, 0.134, 0.0643] },
+    wheelFL: { c: [0.8, 0.3558, 1.7514], h: [0.3435, 0.15, 0.3579] },
+    wheelRL: { c: [0.8, 0.36, -1.65], h: [0.3622, 0.2, 0.3622] },
+  };
+  const out = { rearWing: { c: [0, 0.86, -2.47], h: [0.27, 0.5155, 0.26] } };
+  for (const [id, b] of Object.entries(left)) {
+    out[id] = b;
+    out[id.slice(0, -1) + 'R'] = { c: [-b.c[0], b.c[1], b.c[2]], h: b.h };
+  }
+  return out;
+})();
+
 const _box = new THREE.Box3(), _size = new THREE.Vector3(), _centre = new THREE.Vector3();
 const _yaw = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _tiltInv = new THREE.Quaternion();
 
@@ -1338,21 +1415,30 @@ const _yaw = new THREE.Quaternion(), _up = new THREE.Vector3(0, 1, 0), _tiltInv 
  * A piece of debris for car.pieces (moved and hit in debris.js): `part` (a world-space copy,
  * posed where it broke off) is wrapped in a holder at its centre, so it tumbles about its
  * middle and its collision box is centred on it. v, spin: Vector3s (m/s, rad/s); owner: the
- * physics of the car it came off. Its size is measured in the car's frame, as it sat on the
- * car (that's how it lies once it comes to rest): hx along the car, hy across, hz up; yaw0 is
- * the car's heading, which the box turns with as well as the holder's own (yaw: another
- * heading instead, for a piece that wasn't on the car).
+ * physics of the car it came off. Its size is in the car's frame, as it sat on the car (that's
+ * how it lies once it comes to rest): hx along the car, hy across, hz up; yaw0 is the car's
+ * heading, which the box turns with as well as the holder's own (yaw: another heading instead,
+ * for a piece that wasn't on the car). A car part brings its box (userData.debris: see
+ * DEBRIS_BOXES); anything else (a braking board) is measured off its mesh.
  */
 function makePiece(part, v, spin, owner, yaw = owner.yaw ?? 0) {
-  // measure it turned back to the car's heading 0, about its own origin
-  part.quaternion.premultiply(_yaw.setFromAxisAngle(_up, -yaw));
-  part.updateMatrixWorld(true);
-  _box.setFromObject(part);
-  _box.getCenter(_centre);
-  _box.getSize(_size);
-  part.quaternion.premultiply(_yaw.setFromAxisAngle(_up, yaw));
-  // its centre, turned back with it
-  _centre.sub(part.position).applyAxisAngle(_up, yaw).add(part.position);
+  const box = part.userData.debris;
+  if (box) {
+    // the part's own box: its centre in the part's frame, its half sizes in the car's
+    part.updateMatrix(); // (the copy has no parent: this is its world matrix)
+    _centre.fromArray(box.c).applyMatrix4(part.matrix);
+    _size.set(box.h[1] * 2, box.h[2] * 2, box.h[0] * 2);
+  } else {
+    // measure it turned back to the car's heading 0, about its own origin
+    part.quaternion.premultiply(_yaw.setFromAxisAngle(_up, -yaw));
+    part.updateMatrixWorld(true);
+    _box.setFromObject(part);
+    _box.getCenter(_centre);
+    _box.getSize(_size);
+    part.quaternion.premultiply(_yaw.setFromAxisAngle(_up, yaw));
+    // its centre, turned back with it
+    _centre.sub(part.position).applyAxisAngle(_up, yaw).add(part.position);
+  }
   const obj = new THREE.Group();
   obj.position.copy(_centre);
   part.position.sub(_centre);
