@@ -8,7 +8,7 @@
 //    (not while paused).
 //  - Dev hook (window.__game.weather): set(0..1) holds the weather at that level at once (rain, wet and sky all snap to it,
 //    for shots); set(null) goes back to the schedule. Level 1 is exactly what ?rain=1 draws. ?wlevel=0..1 does the same from load.
-import { RAIN_AUTO } from './materials.js';
+import { RAIN, RAIN_AUTO } from './materials.js';
 
 const KEYS = [[0, 0], [45, 0], [80, 0.35], [140, 0.35], [175, 1], [265, 1], [305, 0.15], [365, 0], [420, 0]];
 const WET_UP = 1 / 25, WET_DOWN = 1 / 80, SKY_UP = 1 / 30, SKY_DOWN = 1 / 45; // per second
@@ -20,7 +20,8 @@ export class Weather {
   constructor(auto = RAIN_AUTO, seed = +(new URLSearchParams(location.search).get('wseed') ?? 1) || 1) {
     this.auto = auto;
     this.time = 0;
-    this.rain = auto ? 0 : 1; this.wet = this.rain; this.sky = this.rain;
+    // (no ?rain: everything 0, the dry game; ?rain=1: heavy all race)
+    this.rain = auto ? 0 : RAIN ? 1 : 0; this.wet = this.rain; this.sky = this.rain;
     this.forced = null;
     const r = rng(seed), keys = [];
     let t = 0;

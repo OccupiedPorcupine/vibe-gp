@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { uniform } from 'three/tsl';
+import { uniform, mix, pmremTexture } from 'three/tsl';
 import { Track } from './track.js';
 import { TRACKS } from './tracks/index.js';
 import { Car, MIRROR_LAYER, SHADOW_LAYER, PARKED, setLodScale } from './car.js';
@@ -12,7 +12,7 @@ import { LapTimer, StartLights, formatTime } from './race.js';
 import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
 import { setHorizon } from './horizon.js';
-import { RAIN, wetSpec, wetness, rainI, cloudCover, skyNode, nightSkyNode, twilightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
+import { RAIN, RAIN_AUTO, wetSpec, wetness, rainI, cloudCover, skyNode, nightSkyNode, twilightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
 import { setFloodMask, nightU, floodU, setGlow, FloodlightPool } from './night.js';
 import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR } from './land.js';
 import { sunFor, RACE_HOURS, nightAmount, sunsetGlow } from './sun.js';
@@ -269,7 +269,8 @@ async function start() {
   // the circuit's sun (src/sun.js): its direction for the sky, haze, environment and the key light,
   // the light a little warmer and dimmer the lower the sun. Night races keep the default sun
   // (their key is the floodlight). The day environment is rebuilt only when the sun moved.
-  let sunKey = '', envSkyKey = 0;
+  let sunKey = '';
+  const skyU = uniform(0);
   function setSun(def) {
     const s = def ? sunFor(def) : { dir: SUN_DIR, elevation: 54.5 };
     const key = s.dir.map((v) => v.toFixed(4)).join();
@@ -281,8 +282,20 @@ async function start() {
     if (key !== sunKey) {
       sunKey = key;
       ATMOSPHERE.day.env?.dispose?.();
-      envSkyKey = Math.round(weather.sky * 5);
-      ATMOSPHERE.day.env = dayEnv();
+      if (!RAIN_AUTO) ATMOSPHERE.day.env = dayEnv();
+      else {
+        // ?rain=auto: bake the sky twice, clear and overcast, and crossfade between them by the weather (a rebake mid-race
+        // is a 300-700 ms frame; the blend is free). The overcast one is what ?rain=1 bakes.
+        const c = cloudCover.value;
+        cloudCover.value = CLOUD0;
+        ATMOSPHERE.day.env = dayEnv();
+        cloudCover.value = 1;
+        const wet = dayEnv();
+        cloudCover.value = c;
+        ATMOSPHERE.day.envWet?.dispose?.();
+        ATMOSPHERE.day.envWet = wet;
+        ATMOSPHERE.day.envMix = mix(pmremTexture(ATMOSPHERE.day.env), pmremTexture(wet), skyU);
+      }
     }
   }
 
@@ -332,7 +345,7 @@ async function start() {
     sun.shadow.normalBias = 0.02 * grazing;
     sun.shadow.bias = -0.0005 * grazing;
     if (Math.abs(n - gradeAt) > 0.004) { gradeAt = n; applyGrade(); } // the grade follows the dusk (a twilight race starts on the day look)
-    const key = `${Math.round(n * 8)}:${Math.round(el / 4)}:${Math.round(weather.sky * 5)}`;
+    const key = `${Math.round(n * 8)}:${Math.round(el / 4)}`; // (not the weather: a rebake is a 300+ ms frame, so the dusk environment doesn't follow the sky)
     if (key !== duskEnvKey) {
       duskEnvKey = key;
       scene.environment?.dispose?.();
@@ -351,14 +364,7 @@ async function start() {
     if (!atmoNight) {
       scene.environmentIntensity = 1 - 0.3 * weather.sky;
       if (!duskDef) {
-        // the day environment is baked from the sky (its clouds), so it is rebuilt as the sky changes: at most 5 steps from clear to heavy
-        const ek = Math.round(weather.sky * 5);
-        if (ek !== envSkyKey) {
-          envSkyKey = ek;
-          ATMOSPHERE.day.env?.dispose?.();
-          ATMOSPHERE.day.env = dayEnv();
-          scene.environment = ATMOSPHERE.day.env;
-        }
+        skyU.value = weather.sky; // (the day environment crossfades clear to overcast, see setSun)
         sun.intensity = ATMOSPHERE.day.key.intensity * lightK();
         haze.density.value = 0.00042 * hazeK();
       }
@@ -372,6 +378,7 @@ async function start() {
     if (night && !a.env) a.env = envOf(nightSkyNode(MOON_DIR, { stars: false, ridges: false }));
     scene.backgroundNode = a.sky;
     scene.environment = a.env;
+    scene.environmentNode = !night && a.envMix ? a.envMix : null; // (?rain=auto: the clear/overcast crossfade)
     scene.environmentIntensity = a.envIntensity;
     haze.density.value = a.haze;
     // the haze is densest at the circuit's lowest ground (heights are from the start line)
