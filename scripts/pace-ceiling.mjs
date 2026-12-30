@@ -16,7 +16,7 @@ const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { CarPhysics, FUEL } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
-const { Race, AIDriver, LEVELS, teamPace } = await import('../src/ai.js');
+const { Race, AIDriver, LEVELS, teamPace, racingLine } = await import('../src/ai.js');
 const { idealLap, idealSplit, SPLIT_CLASSES } = await import('./ideal-lap.mjs');
 
 const dt = 1 / 120;
@@ -38,7 +38,7 @@ function lap(P, seed, knobs) {
   const drv = new AIDriver(e, race.line, { pace: knobs.pace, margin: knobs.brake, look: knobs.look, reaction: 0.1, seed });
   drv.style = { ...drv.style, mistakes: 0 };
   e.driver = drv;
-  const traces = [new Float32Array(P.N), new Float32Array(P.N)];
+  const traces = [new Float32Array(P.N), new Float32Array(P.N)], extra = [{ lat: new Float32Array(P.N), sf: new Float32Array(P.N), sr: new Float32Array(P.N) }, { lat: new Float32Array(P.N), sf: new Float32Array(P.N), sr: new Float32Array(P.N) }];
   const marks = [];
   let lastLap = 0;
   const cap = Math.max(600, (3 * P.length) / 15);
@@ -47,19 +47,19 @@ function lap(P, seed, knobs) {
     race.stepAI(false, dt);
     if (e.lap !== lastLap) { lastLap = e.lap; marks.push(race.time); if (marks.length === 3) break; }
     const k = marks.length - 1;
-    if (k >= 0 && k < 2) traces[k][player.trackIndex] = player.speed;
+    if (k >= 0 && k < 2) { const ti = player.trackIndex; traces[k][ti] = player.speed; extra[k].lat[ti] = player.lateral; extra[k].sf[ti] = Math.max(player.wheels[0].slide, player.wheels[1].slide); extra[k].sr[ti] = Math.max(player.wheels[2].slide, player.wheels[3].slide); }
   }
   const laps = [marks[1] - marks[0], marks[2] - marks[1]].map((x) => (Number.isFinite(x) ? x : null));
   const best = laps[1] !== null && (laps[0] === null || laps[1] <= laps[0]) ? 1 : 0;
-  return { time: laps[best], trace: traces[best] };
+  return { time: laps[best], trace: traces[best], extra: extra[best], line: race.line };
 }
 
 const median = (xs) => { const a = xs.filter((x) => x != null).sort((p, q) => p - q); return a.length ? a[Math.floor(a.length / 2)] : null; };
 const out = [];
 if (process.env.ZONE) { // ZONE=track:from-to: the ceiling lap's speed against the ideal lap's through a stretch, every 10 m
   const [id, rng] = process.env.ZONE.split(':'), [a, b] = rng.split('-').map(Number);
-  const P = new TrackPath(TRACKS.find((t) => t.id === id)), ideal = idealLap(P), r = lap(P, 1, { pace: 1, brake: 1, look: LEVELS.expert.look });
-  for (let m = a; m <= b; m += 10) { const i = P.wrap(Math.round(m / P.ds)); console.log(m, ideal.cls[i], 'ideal', (ideal.v[i] * 3.6).toFixed(0), 'ai', (r.trace[i] * 3.6).toFixed(0), 'plan', (r.plan?.[i] * 3.6 || 0).toFixed(0)); }
+  const P = new TrackPath(TRACKS.find((t) => t.id === id)), ideal = idealLap(P), r = lap(P, 1, { pace: 1, brake: +(process.env.CEIL_BRAKE ?? 1), look: LEVELS.expert.look }), pl = racingLine(P);
+  for (let m = a; m <= b; m += 10) { const i = P.wrap(Math.round(m / P.ds)); console.log(m, ideal.cls[i], 'off', (r.extra.lat[i] - r.line.latAt(m)).toFixed(1), 'slide f/r', r.extra.sf[i].toFixed(2), r.extra.sr[i].toFixed(2), 'ideal', (ideal.v[i] * 3.6).toFixed(0), 'ai', (r.trace[i] * 3.6).toFixed(0), 'plan', (pl.vAt(m) * 3.6).toFixed(0)); }
   process.exit(0);
 }
 const LV = ['easy', 'normal', 'hard', 'expert'];
