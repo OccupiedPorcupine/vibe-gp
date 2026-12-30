@@ -17,6 +17,7 @@ import {
 } from './materials.js';
 import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry, positionLocal, fract, mix, float } from 'three/tsl';
 import { DAMAGE } from './damage.js';
+import { VOL, airGlow } from './beams.js';
 import { SteeringWheel } from './wheel.js';
 
 /** Layer holding the mirror glass: the main camera must enable it, mirror cameras don't. */
@@ -145,12 +146,18 @@ const SHARED = new Set();
 let common = null;
 function commonMaterials() {
   if (common) return common;
+  const lightGlow = VOL ? airGlow(0.5, 0.55) : null;
+  if (lightGlow) {
+    lightGlow.tint.value.set(0xff2a2a);
+    lightGlow.level.value = 1;
+  }
   const light = new THREE.MeshStandardNodeMaterial();
   light.colorNode = color(0x300000);
   light.emissiveNode = color(0xff2a2a).mul(mix(float(1.6), float(1.7), bloomBoost)); // (with bloom the glow carries it: peak 1.7, over its 1.45 threshold; much higher and ACES turns the red salmon)
   // AI mirrors: never rendered, so plain dark glass instead of a render target each
   const glass = new THREE.MeshStandardNodeMaterial({ color: 0x1a1d22, roughness: 0.15, metalness: 0.6 });
   common = {
+    lightGlow: lightGlow?.material ?? null,
     carbon: carbonMaterial(),
     black: simpleMaterial(0x0b0b0c, 0.5),
     visor: simpleMaterial(0x111111, 0.1, 0.6),
@@ -173,6 +180,7 @@ function commonMaterials() {
     exhaust: simpleMaterial(0x6e5d4c, 0.35, 0.85), // heat-tinted titanium tailpipe
   };
   for (const m of Object.values(common)) {
+    if (!m) continue; // (lightGlow: null with ?vol=0)
     SHARED.add(m);
     m.userData.flat = true; // doesn't depend on local position / normal (see mergeStatic)
   }
@@ -577,7 +585,15 @@ export class Car {
     this.mesh(box, gb.casing, M.tub);
     this.mesh(box, gb.pipe, this.common.exhaust, 0);
     this.mesh(box, gb.bore, black, 0);
-    this.mesh(this.part('rainLight', box, [0, S.monocoque.at(-1)[3], S.monocoque.at(-1)[0]], { carbon: false }), rainLight(S), this.common.light);
+    const rain = this.part('rainLight', box, [0, S.monocoque.at(-1)[3], S.monocoque.at(-1)[0]], { carbon: false });
+    this.mesh(rain, rainLight(S), this.common.light);
+    // ... and its glow in the air (src/beams.js): a soft sprite on every car, one shared material
+    if (this.common.lightGlow) {
+      const glow = new THREE.Sprite(this.common.lightGlow);
+      const [rz, , , ry] = S.monocoque.at(-1);
+      glow.position.set(0, ry, rz - 0.06);
+      rain.children[0].add(glow);
+    }
     this.buildRearWing(box);
 
     // floor: the centre plate, its two edges and the diffuser

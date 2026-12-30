@@ -12,6 +12,7 @@ import {
   materialColor, instancedBufferAttribute, color, mix, sin,
 } from 'three/tsl';
 import { boxGeometry, ribbonGeometry } from './geometry.js';
+import { buildBeams } from './beams.js';
 import { WALL_HEIGHT } from './barriers.js';
 import { PIT, WALL_THICKNESS } from './trackPath.js';
 import { VERGE } from './terrain.js';
@@ -214,7 +215,9 @@ export function buildFloodlights(P, field, stands, group, spacing = SPACING, mas
     // the face sits on the bank's track-facing side, which points forward and down
     const nx = fx * Math.cos(0.87), ny = -Math.sin(0.87), nz = fz * Math.cos(0.87);
     face.setMatrixAt(k, m.compose(p.set(hx + nx * 0.27, hy + ny * 0.27, hz + nz * 0.27), q, s.set(1, 1, 1)));
-    heads.push(new THREE.Vector3(hx + nx * 0.6, hy + ny * 0.6, hz + nz * 0.6));
+    const head = new THREE.Vector3(hx + nx * 0.6, hy + ny * 0.6, hz + nz * 0.6);
+    head.dir = new THREE.Vector3(nx, ny, nz).normalize(); // the face's normal (down the bank's tilt): the beams' axis, src/beams.js
+    heads.push(head);
   });
   for (const im of [mast, arm, bank]) im.castShadow = true;
   group.add(mast, arm, bank, face);
@@ -235,6 +238,7 @@ export function buildFloodlights(P, field, stands, group, spacing = SPACING, mas
   sprites.frustumCulled = false;
   sprites.renderOrder = 10;
   group.add(sprites);
+  buildBeams(heads, group);
   return heads;
 }
 
