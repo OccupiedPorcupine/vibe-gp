@@ -71,7 +71,7 @@ await new Promise((done) => {
   let next = 0, running = 0;
   const launch = () => {
     if (next >= jobs.length && running === 0) return done();
-    while (running < Math.max(1, cpus().length - 2) && next < jobs.length) {
+    while (running < +(process.env.JOBS ?? Math.max(1, cpus().length - 2)) && next < jobs.length) {
       const [id, seed] = jobs[next++];
       running++;
       let out = '';
