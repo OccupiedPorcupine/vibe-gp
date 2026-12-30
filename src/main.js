@@ -12,7 +12,7 @@ import { LapTimer, StartLights, formatTime } from './race.js';
 import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
 import { setHorizon } from './horizon.js';
-import { skyNode, nightSkyNode, twilightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
+import { RAIN, cloudCover, skyNode, nightSkyNode, twilightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
 import { setFloodMask, nightU, floodU, setGlow, FloodlightPool } from './night.js';
 import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR } from './land.js';
 import { sunFor, RACE_HOURS, nightAmount, sunsetGlow } from './sun.js';
@@ -42,6 +42,9 @@ import { volBackend } from './beams.js';
 // Night races: the key light is the floodlights, nearly overhead (short shadows under the
 // car, the way an evenly floodlit circuit looks), and a moon low in the sky.
 const FLOOD_DIR = [0.12, 1, 0.18];
+// ?rain=1 (#139): a grey day: the key light at 45%, the haze 2.2x thicker (about 1 km of sight), a full cloud sheet
+const RAIN_LIGHT = RAIN ? 0.45 : 1, RAIN_HAZE = RAIN ? 2.2 : 1;
+if (RAIN) cloudCover.value = 1;
 const MOON_DIR = [-0.5, 0.35, -0.6];
 const FLOOD_DIR_N = (() => { const l = Math.hypot(...FLOOD_DIR); return FLOOD_DIR.map((v) => v / l); })();
 
@@ -162,11 +165,11 @@ async function start() {
     day: {
       sky: skyNode(sunDirU),
       env: null, // setSun
-      envIntensity: 1.0,
+      envIntensity: RAIN ? 0.7 : 1.0,
       // aerial perspective (hazeNode): haze in the colour of the sky behind, thinning with
       // height; ~35% at 1 km, ~57% at 2 km, and all haze before the end of the terrain
-      haze: 0.00042,
-      key: { dir: SUN_DIR, color: 0xfff2dd, intensity: 2.2 },
+      haze: 0.00042 * RAIN_HAZE,
+      key: { dir: SUN_DIR, color: 0xfff2dd, intensity: 2.2 * RAIN_LIGHT },
       exposure: 1.0,
     },
     night: {
@@ -310,7 +313,7 @@ async function start() {
     const len = Math.hypot(...dir);
     keyDir = dir.map((v) => v / len);
     sun.color.copy(mixc(nk.color, mixc(0xff9a55, 0xfff2dd, k), ws));
-    sun.intensity = 2.2 * (0.78 + 0.22 * k) * ws + nk.intensity * n * (1 - ws);
+    sun.intensity = 2.2 * RAIN_LIGHT * (0.78 + 0.22 * k) * ws + nk.intensity * n * (1 - ws);
     // grazing sun: bigger shadow biases so the long shadows neither acne nor float off their casters
     const grazing = Math.min(4, Math.max(1, 0.5 / Math.max(Math.sin(el * Math.PI / 180), 0.12)));
     sun.shadow.normalBias = 0.02 * grazing;
@@ -504,7 +507,8 @@ async function start() {
   let gradeName = 'day';
   const applyGrade = (def) => {
     if (def) gradeName = new URLSearchParams(location.search).get('gradeset') ?? def.grade ?? (def.night ? 'night' : 'day'); // (?gradeset=desert: try a preset)
-    if (duskDef && gradeName === 'night') post?.blendGrade('day', 'night', nightU.value, settings.get('grade') / 100);
+    if (RAIN && gradeName === 'day') gradeName = 'rain'; // (?rain=1: a day race gets the rain grade)
+    if (duskDef && gradeName === 'night') post?.blendGrade(RAIN ? 'rain' : 'day', 'night', nightU.value, settings.get('grade') / 100);
     else post?.setGrade(gradeName, settings.get('grade') / 100);
   };
   applyGrade();
