@@ -19,6 +19,12 @@ const PIT_BUILDINGS = {
   },
 };
 
+PIT_BUILDINGS.albertpark = {
+  tiers: [{ to: 11, setback: 0 }],
+  src: 'osm w993669986 "Pavilion" at the start line (building:levels=3, no height tag; about 50 x 49 m)',
+  guess: 'the 11 m (3 levels at about 3.6 m); the Pavilion is far shorter than the 264 m garage block, so the height is applied along the whole block',
+};
+
 export function pitBuildingSpec(id) {
   return PIT_BUILDINGS[id] ?? GENERIC_PIT;
 }

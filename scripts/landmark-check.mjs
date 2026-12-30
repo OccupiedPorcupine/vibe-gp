@@ -145,6 +145,15 @@ for (let def of defs) {
       }
       continue;
     }
+    if (it.kind === 'skyline') {
+      // far towers: no corridor cut-back (they stand far off), so none may in fact reach the corridor; every one must be placed
+      const mine = plan.parts.filter((p) => p.skyline === it);
+      const near = mine.filter((p) => densify(p.ring, 5).some(([x, z]) => plan.corridor.probe(x, z))).length;
+      if (mine.length !== it.towers.length) fail(it.name, `${it.towers.length - mine.length} of ${it.towers.length} towers not placed`);
+      else if (near) fail(it.name, `${near} towers reach the corridor`);
+      else rows.push([it.name, 'ok', `${mine.length} towers, ${Math.max(...it.towers.map((t) => t[0]))} m the tallest, none near the corridor`]);
+      continue;
+    }
     const parts = plan.parts.filter((p) => p.it === it), dropped = plan.dropped.filter((d) => d.name === it.name);
     for (const d of dropped) fail(it.name, `left out: ${d.why}`);
     if (!parts.length && !dropped.length) {
