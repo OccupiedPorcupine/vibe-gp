@@ -3,6 +3,7 @@
 // as a share of the ceiling lap, to check that a change to the controller keeps every level's pace share.
 //
 //   taskpolicy -c utility node scripts/pace-ceiling.mjs [--track a,b,...] [--seeds 2] [--json file]
+//   ZONE=silverstone:600-1100 prints the ceiling lap's speed against the ideal lap's every 10 m; CEIL_BRAKE=1.1 changes the ceiling's brake share
 //
 // Per track: ideal lap, ceiling lap, gap (ceiling / ideal - 1), the gap's split by class, and per level lap / ceiling lap
 // (Easy, Normal, Hard, Expert). The tracks default to a spread of nine; the lap is the best of two timed laps from a standing
@@ -55,6 +56,12 @@ function lap(P, seed, knobs) {
 
 const median = (xs) => { const a = xs.filter((x) => x != null).sort((p, q) => p - q); return a.length ? a[Math.floor(a.length / 2)] : null; };
 const out = [];
+if (process.env.ZONE) { // ZONE=track:from-to: the ceiling lap's speed against the ideal lap's through a stretch, every 10 m
+  const [id, rng] = process.env.ZONE.split(':'), [a, b] = rng.split('-').map(Number);
+  const P = new TrackPath(TRACKS.find((t) => t.id === id)), ideal = idealLap(P), r = lap(P, 1, { pace: 1, brake: 1, look: LEVELS.expert.look });
+  for (let m = a; m <= b; m += 10) { const i = P.wrap(Math.round(m / P.ds)); console.log(m, ideal.cls[i], 'ideal', (ideal.v[i] * 3.6).toFixed(0), 'ai', (r.trace[i] * 3.6).toFixed(0), 'plan', (r.plan?.[i] * 3.6 || 0).toFixed(0)); }
+  process.exit(0);
+}
 const LV = ['easy', 'normal', 'hard', 'expert'];
 console.log(`track        ideal    ceiling  gap     ${SPLIT_CLASSES.map((c) => c.padEnd(8)).join('')}| level lap / ceiling lap: ${LV.join(' ')}`);
 for (const id of opt.tracks) {
@@ -63,7 +70,7 @@ for (const id of opt.tracks) {
   const P = new TrackPath(def);
   const ideal = idealLap(P);
   const seeds = Array.from({ length: opt.seeds }, (_, k) => k + 1);
-  const ceil = seeds.map((seed) => lap(P, seed, { pace: 1, brake: 1, look: LEVELS.expert.look }));
+  const ceil = seeds.map((seed) => lap(P, seed, { pace: 1, brake: +(process.env.CEIL_BRAKE ?? 1), look: LEVELS.expert.look }));
   const ct = median(ceil.map((r) => r.time));
   const split = Object.fromEntries(SPLIT_CLASSES.map((c) => [c, median(ceil.map((r) => (r.time ? idealSplit(P, ideal, r.trace, r.time - ideal.time)[c] : null)))]));
   const levels = Object.fromEntries(LV.map((lv) => [lv, median(seeds.map((seed) => lap(P, seed, { pace: teamPace(0, lv), brake: LEVELS[lv].brake, look: LEVELS[lv].look }).time)) / ct]));
