@@ -189,7 +189,7 @@ export function kerbMaterial(stripes, [a, b] = [0xd81e1e, 0xf2f2f2]) {
  * strip of dusty compacted run-off, no mowing stripes), 'dunes' (coastal grass with sand
  * blow-outs) or 'city' (park grass worn into dusty, paved patches).
  */
-export function grassMaterial(ground = 'grass') {
+export function grassMaterial(ground = 'grass', forestFloor = false) {
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld.xz;
   const g = attribute('grass', 'vec4');
@@ -252,7 +252,7 @@ export function grassMaterial(ground = 'grass') {
   c = c.mul(tuft.add(1.0));
   // desert: the ripples also shade the sand the land raster paints over the ground
   const detail = ground === 'desert' && !MOBILE ? sandRipples(p, mid, smoothstep(130.0, 15.0, dist)).sub(0.5).mul(0.3).add(1.0) : float(1);
-  const land = landBlend(c, mix(float(0.97), float(0.9), mown), detail, true);
+  const land = landBlend(c, mix(float(0.97), float(0.9), mown), detail, forestFloor);
   m.colorNode = land.color;
   m.roughnessNode = land.rough;
   m.metalnessNode = float(0.0);
@@ -286,10 +286,11 @@ export function landBlend(base, baseRough, detail = float(1), forest = false) {
     let f = mix(color(0x5a4630), color(0x735a3a), lit);
     f = mix(f, color(0x3e5a22), smoothstep(0.48, 0.64, damp).mul(0.85)); // moss
     f = mix(f, color(0x30251a), smoothstep(0.4, 0.2, soilN).mul(0.55)); // bare dark soil
-    f = mix(f, color(0x8a7048), pebbles(p, 0.5, float(1)).mul(0.6)); // fallen leaves and needles
+    const leaves = pebbles(p, 0.5, float(1));
+    f = mix(f, color(0x8a7048), leaves.mul(0.6)); // fallen leaves and needles
     rgb = mix(rgb, f.mul(0.85).mul(t), wood.mul(0.9)); // (rgb is premultiplied by the coverage t)
     rough = mix(rough, float(0.95), wood);
-    floorH = tnoise(p, 2.2).a.mul(0.5).add(pebbles(p, 0.5, float(1)).mul(0.5)).mul(wood);
+    floorH = tnoise(p, 2.2).a.mul(0.5).add(leaves.mul(0.5)).mul(wood);
   }
   // the texture is premultiplied (no-land texels are transparent black), so its filtered
   // and mipmapped colour is already weighted by coverage: add it, don't mix it in again
