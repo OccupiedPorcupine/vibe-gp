@@ -79,11 +79,19 @@ try {
 }
 process.exit(code);
 
+/** Prints the page's warnings about the car model file (src/carAsset.js: a failed load, a missing part). */
+function relayCarModel(page) {
+  page.on('console', (m) => {
+    if (m.text().startsWith('car model')) console.log(`  [${m.type()}] ${m.text()}`);
+  });
+}
+
 /** The studio backdrop: one page per view (full resolution each), then the six as a grid. */
 async function studio(qual, qp) {
   const views = [...SHOT_ORDER.map((v) => [v, `shot-${v}`]), ['grid', 'shots']];
   for (const [name, view] of views) {
     const page = await browser.newPage({ viewport: { width: W, height: H } });
+    if (name === 'front34') relayCarModel(page);
     await page.goto(`${base}/studio.html?team=${TEAM}&view=${view}&w=${W}&h=${H}&${qp}${GL}${CARQ}`);
     await page.waitForFunction(() => window.__studio?.ready, null, { timeout: 120000 });
     const st = await page.evaluate(() => window.__studio);
@@ -109,6 +117,7 @@ async function trackSpot(qual, qp) {
   const page = await browser.newPage({ viewport: { width: W, height: H } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  relayCarModel(page);
   await page.goto(`${base}/?track=${TRACK}&team=${TEAM}&ai=0&laps=1&${qp}${GL}${CARQ}`);
   await page.waitForFunction(() => {
     const el = document.getElementById('loading');
