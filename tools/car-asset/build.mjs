@@ -39,8 +39,9 @@ try {
       author: 'shunqi',
       license: 'CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)',
       changes: 'moved to the Vibe GP car frame and dimensions, wheels rescaled to 2026 tyre sizes, tyres removed, cut into parts, '
-        + 'livery removed, 2025 front-wheel winglets and the normal maps removed, reshaped towards 2026 (beam wing and front '
-        + 'wing endplate winglets removed, front wing narrowed to 1.88 m, floor and lower bodywork narrowed), decimated, textures reduced: '
+        + 'livery removed, 2025 front-wheel winglets and the normal maps removed, reshaped towards 2026 (beam wing removed, '
+        + 'rear wing made three-element by splitting the flap, its endplates trimmed and the wing narrowed to 1.02 m, front wing endplate '
+        + 'winglets removed, front wing narrowed to 1.88 m, floor and lower bodywork narrowed), decimated, textures reduced: '
         + 'tools/car-asset/build_car_glb.py',
     },
   }));

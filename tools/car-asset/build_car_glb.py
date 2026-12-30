@@ -21,8 +21,9 @@
 #    suspensionFL/FR/RL/RR, wheelFL/FR/RL/RR (pivot at the hub), plus cockpit/headrest detail.
 #    Each node's glTF extras say which livery part paints it ({"livery": "sidepod"} etc.);
 #  - drops the 2025 front-wheel winglets (no wheel arches or winglets in 2026);
-#  - reshapes it towards 2026: the beam wing goes (a two-element rear wing: main plane and flap),
-#    the front wing loses its endplate winglets and comes in to a 1.88 m span, and the floor and
+#  - reshapes it towards 2026: a three-element rear wing (the flap split in two, slotted) with no
+#    beam wing, its endplates trimmed to just under the main plane and moved in to a 1.02 m span;
+#    the front wing loses its endplate winglets and comes in to a 1.88 m span; and the floor and
 #    the lower bodywork are narrowed, the floor edge by 7.5 cm a side, tapering to nothing by
 #    0.45 m up (sidepods, nose, engine cover and floor tunnels stay the 2025 car's);
 #  - drops the tyres (--keep-tyres keeps them): the game's own show the compound on the sidewall;
@@ -159,11 +160,81 @@ def move_x(o, f):
         v.co.x = f(v.co)
     o.data.update()
 
-# Rear wing: no beam wing in 2026. Its two elements are the loose parts between the swan neck
-# (|x| < 0.09) and the endplates (|x| > 0.47), below the main plane. What stays is a two-element
-# wing: the main plane with its endplates, and the flap, on the swan neck.
+# Rear wing: the 2026 layout, a three-element wing (main plane and two flaps) with no beam wing,
+# on the code car's span.
+# - The beam wing goes: its two elements are the loose parts between the swan neck (|x| < 0.09)
+#   and the endplates (|x| > 0.4), under the main plane.
 RESHAPE = {}
 RESHAPE['beamWingFaces'] = drop_islands(O['rear_wing'], lambda x0, x1, y0, y1: x0 > 0.02 and x1 < 0.45 and y1 < 0.52)
+
+# - The endplates' lower extension (they sweep down and in to where the beam wing was) is cut off
+#   RW_PLATE_FOOT up, a little under the main plane (its underside is ~0.806 m up), and the cut
+#   capped. Only out where the endplates are (|x| > 0.3): the swan neck stays whole.
+RW_PLATE_FOOT = 0.74
+def trim_endplates(o):
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    geom = [f for f in bm.faces if all(abs(v.co.x) > 0.3 for v in f.verts)]
+    geom = list({e for f in geom for e in f.edges}) + list({v for f in geom for v in f.verts}) + geom
+    z0 = RW_PLATE_FOOT + SRC['ground']
+    res = bmesh.ops.bisect_plane(bm, geom=geom, plane_co=(0, 0, z0), plane_no=(0, 0, 1), clear_inner=True)
+    cut = [e for e in res['geom_cut'] if isinstance(e, bmesh.types.BMEdge)]
+    before = len(bm.faces)
+    bmesh.ops.holes_fill(bm, edges=cut, sides=0)
+    bm.to_mesh(o.data); bm.free(); o.data.update()
+    return len(cut), len(o.data.polygons) - before
+RESHAPE['endplateCutEdges'], RESHAPE['endplateCaps'] = trim_endplates(O['rear_wing'])
+
+# - The 2025 single upper flap becomes two, with a slot between each element: the flap is
+#   copied twice in its own section plane. The first copy
+#   is shrunk about the leading edge to RW_FLAP1 of the chord, the second about the trailing edge
+#   to RW_FLAP2 and lifted RW_SLOT off the first on the pressure (upper) side, where they overlap.
+RW_FLAP1, RW_FLAP2, RW_SLOT = 0.56, 0.52, 0.018
+def split_flap(o):
+    me = o.data
+    mats = [sl.material.name if sl.material else '' for sl in o.material_slots]
+    bm = bmesh.new(); bm.from_mesh(me)
+    flap = []
+    for comp in islands(bm):
+        vs = {v for f in comp for v in f.verts}
+        # the flap: across the centre line, above the main plane (not the DRS actuator, and not
+        # the tip pieces joining it to the endplates: they stay, as the endplates' tops)
+        if mats[comp[0].material_index] != 'drs_puller' and min(height(v.co) for v in vs) > 0.84 \
+                and min(abs(v.co.x) for v in vs) < 0.05:
+            flap.extend(comp)
+    vs = list({v for f in flap for v in f.verts})
+    # the section plane is source (y, z): y aft (the nose is -y), z up
+    le = min(vs, key=lambda v: v.co.y).co.copy(); te = max(vs, key=lambda v: v.co.y).co.copy()
+    chord = Vector((0, te.y - le.y, te.z - le.z))
+    up = Vector((0, -chord.z, chord.y)).normalized()
+    if up.z < 0:
+        up = -up
+    def copy(scale, about, lift):
+        dup = bmesh.ops.duplicate(bm, geom=flap)
+        for v in (g for g in dup['geom'] if isinstance(g, bmesh.types.BMVert)):
+            v.co.y = about.y + (v.co.y - about.y) * scale + lift * up.y
+            v.co.z = about.z + (v.co.z - about.z) * scale + lift * up.z
+    copy(RW_FLAP1, le, 0.0)
+    copy(RW_FLAP2, te, RW_SLOT)
+    bmesh.ops.delete(bm, geom=flap, context='FACES')
+    bm.to_mesh(me); bm.free(); me.update()
+    return len(flap)
+RESHAPE['flapFaces'] = split_flap(O['rear_wing'])
+
+# - The span comes in to the code car's (src/carBody.js REAR_WING: span 0.5 + the plate) and
+#   src/damage.js PARTS' (±0.51): the swan neck stays, the elements are squeezed, the endplates
+#   (|x| > RW_PLATE) moved in whole, so they keep their thickness.
+RW_HALF, RW_KEEP, RW_PLATE = 0.51, 0.09, 0.52
+rw_out = max(abs(v.co.x) for v in O['rear_wing'].data.vertices)
+rw_shift = RW_HALF - rw_out
+rw_scale = (RW_PLATE + rw_shift - RW_KEEP) / (RW_PLATE - RW_KEEP)
+def rear_wing_x(c):
+    a = abs(c.x)
+    if a <= RW_KEEP:
+        return c.x
+    a = RW_KEEP + (a - RW_KEEP) * rw_scale if a < RW_PLATE else a + rw_shift
+    return math.copysign(a, c.x)
+move_x(O['rear_wing'], rear_wing_x)
+RESHAPE['rearWingSpan'] = round(2 * max(abs(v.co.x) for v in O['rear_wing'].data.vertices), 4)
 
 # Front wing: the 2026 span, FW_SPAN wide over the endplates' outer faces. The 2025 winglets
 # on the endplates' outer faces go; then the wing is pulled in: the centre section under the
