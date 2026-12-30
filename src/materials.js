@@ -619,9 +619,9 @@ export function wallMaterial(hex, roughness = 0.85) {
   const p = positionWorld, near = smoothstep(90.0, 20.0, length(cameraPosition.sub(positionWorld)));
   const across = wallAlong();
   const blotch = tnoise(p.xz, 0.12).r.mul(0.6).add(tnoise(p.xz, 0.7).g.mul(0.4));
-  const streak = smoothstep(0.5, 0.72, tnoise(vec2(across.mul(1.3), p.y.mul(0.12)), 1.0).g);
+  const streak = smoothstep(0.6, 0.78, tnoise(vec2(across.mul(1.3), p.y.mul(0.12)), 1.0).g); // sparse runs: a curtain on a big flat face otherwise
   const fine = tnoise(vec2(across.mul(3.0), p.y.mul(3.0)), 0.3).a;
-  m.colorNode = mix(color(hex).mul(blotch.sub(0.5).mul(0.3).add(1.0)), color(hex).mul(0.62), streak.mul(0.35).mul(near.mul(0.6).add(0.4)));
+  m.colorNode = mix(color(hex).mul(blotch.sub(0.5).mul(0.3).add(1.0)), color(hex).mul(0.62), streak.mul(0.28).mul(near.mul(0.6).add(0.4)));
   m.roughnessNode = float(roughness).add(fine.sub(0.5).mul(0.1));
   m.metalnessNode = float(0.0);
   m.normalNode = bumpMap(fine.mul(near), 0.04);
