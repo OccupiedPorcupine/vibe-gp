@@ -119,6 +119,10 @@ import { KERB_WIDTH } from './trackPath.js';
 
 const TILE = 350; // as the city's tiles
 const CLEAR = 1.0; // parts keep this far back from the walls (m), as the buildings do
+/** The height of the road (or pit lane) at a corridor probe. */
+export function groundAt(P, pr) {
+  return pr.i >= 0 ? P.py[pr.i] : P.pit.py[pr.j];
+}
 /** A canopy's underside above the ground at u (0..1 across its axis; the V's spine low). */
 export function canopyUnder(it, u) {
   const h0 = it.h0 ?? 13, h1 = it.h1 ?? 22;
@@ -261,11 +265,10 @@ export function planLandmarks(P, def, land = null, low = false) {
       if (it.kind === 'link') {
         // over the road, never in it: the underside clears LINK_CLEAR m above the road at every corridor point it covers
         const under = (base ?? 0) + (it.h0 ?? 0);
-        const low = densify(ring, 1).map(([x, z]) => corridor.probe(x, z)).filter((pr) => pr && under - P.py[pr.i] < LINK_CLEAR);
-        const pit = densify(ring, 1).some(([x, z]) => corridor.probe(x, z)?.i < 0);
+        // (the pit lane and its garage block count as road: the lane's own height is the ground there)
+        const low = densify(ring, 1).map(([x, z]) => corridor.probe(x, z)).filter((pr) => pr && under - groundAt(P, pr) < LINK_CLEAR);
         if (base === null) out.dropped.push({ name: it.name, why: 'a link needs a numeric or road base' });
-        else if (low.length) out.dropped.push({ name: it.name, why: `its underside is under ${LINK_CLEAR} m above the road where it crosses` });
-        else if (pit) out.dropped.push({ name: it.name, why: 'it crosses the pit lane' });
+        else if (low.length) out.dropped.push({ name: it.name, why: `its underside is under ${LINK_CLEAR} m above the road or pit lane where it crosses` });
         else out.parts.push({ it, kind: 'link', x: cx, z: cz, ring, outline: ring, under, base });
       } else {
         // a block: cut back off the corridor where it reaches it
