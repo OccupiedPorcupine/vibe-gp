@@ -12,7 +12,7 @@ import { LapTimer, StartLights, formatTime } from './race.js';
 import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
 import { setHorizon } from './horizon.js';
-import { RAIN, wetSpec, cloudCover, skyNode, nightSkyNode, twilightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
+import { RAIN, wetSpec, wetness, rainI, cloudCover, skyNode, nightSkyNode, twilightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
 import { setFloodMask, nightU, floodU, setGlow, FloodlightPool } from './night.js';
 import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR } from './land.js';
 import { sunFor, RACE_HOURS, nightAmount, sunsetGlow } from './sun.js';
@@ -40,13 +40,18 @@ import { createPost } from './post.js';
 import { volBackend } from './beams.js';
 import { buildRain } from './rain.js';
 import { Spray } from './spray.js';
+import { Weather } from './weather.js';
+import { mixPreset } from './grade.js';
 
 // Night races: the key light is the floodlights, nearly overhead (short shadows under the
 // car, the way an evenly floodlit circuit looks), and a moon low in the sky.
 const FLOOD_DIR = [0.12, 1, 0.18];
 // ?rain=1 (#139): a grey day: the key light at 45%, the haze 2.2x thicker (about 1 km of sight), a full cloud sheet
-const RAIN_LIGHT = RAIN ? 0.45 : 1, RAIN_HAZE = RAIN ? 2.2 : 1;
-if (RAIN) cloudCover.value = 1;
+// ?rain=auto (#139): the rain comes and goes (src/weather.js); `sky` 0..1 dims the day, thickens the haze and clouds it over (1 = ?rain=1)
+const weather = new Weather();
+const CLOUD0 = cloudCover.value;
+const lightK = () => 1 - 0.55 * weather.sky, hazeK = () => 1 + 1.2 * weather.sky;
+if (RAIN) cloudCover.value = CLOUD0 + (1 - CLOUD0) * weather.sky;
 const MOON_DIR = [-0.5, 0.35, -0.6];
 const FLOOD_DIR_N = (() => { const l = Math.hypot(...FLOOD_DIR); return FLOOD_DIR.map((v) => v / l); })();
 
@@ -167,11 +172,11 @@ async function start() {
     day: {
       sky: skyNode(sunDirU),
       env: null, // setSun
-      envIntensity: RAIN ? 0.7 : 1.0,
+      envIntensity: 1.0 - 0.3 * weather.sky,
       // aerial perspective (hazeNode): haze in the colour of the sky behind, thinning with
       // height; ~35% at 1 km, ~57% at 2 km, and all haze before the end of the terrain
-      haze: 0.00042 * RAIN_HAZE,
-      key: { dir: SUN_DIR, color: 0xfff2dd, intensity: 2.2 * RAIN_LIGHT },
+      haze: 0.00042 * hazeK(),
+      key: { dir: SUN_DIR, color: 0xfff2dd, intensity: 2.2 * lightK() },
       exposure: 1.0,
     },
     night: {
@@ -308,7 +313,8 @@ async function start() {
     wetSpec.value = 0.35 + 0.65 * n;
     sunsetU.value = sunsetGlow(el);
     floodU.value = Math.min(1, Math.max(0, (n - 0.2) / 0.55)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (n - 0.2) / 0.55)));
-    haze.density.value = ATMOSPHERE.day.haze + (ATMOSPHERE.night.haze - ATMOSPHERE.day.haze) * n;
+    const dayHaze = 0.00042 * hazeK();
+    haze.density.value = dayHaze + (ATMOSPHERE.night.haze - dayHaze) * n;
     shadeDay.value = 1 - n;
     // one directional light: the sun while it is up (warm and low near the horizon), the
     // floodlight key as it goes down, the two crossing in intensity
@@ -319,7 +325,7 @@ async function start() {
     const len = Math.hypot(...dir);
     keyDir = dir.map((v) => v / len);
     sun.color.copy(mixc(nk.color, mixc(0xff9a55, 0xfff2dd, k), ws));
-    sun.intensity = 2.2 * RAIN_LIGHT * (0.78 + 0.22 * k) * ws + nk.intensity * n * (1 - ws);
+    sun.intensity = 2.2 * lightK() * (0.78 + 0.22 * k) * ws + nk.intensity * n * (1 - ws);
     // grazing sun: bigger shadow biases so the long shadows neither acne nor float off their casters
     const grazing = Math.min(4, Math.max(1, 0.5 / Math.max(Math.sin(el * Math.PI / 180), 0.12)));
     sun.shadow.normalBias = 0.02 * grazing;
@@ -333,7 +339,26 @@ async function start() {
     }
   }
 
+  let atmoNight = false;
+  /** ?rain=auto: step the weather and drive the visual uniforms (nothing in the physics or the AI reads them). */
+  function applyWeather(dt) {
+    if (!RAIN) return;
+    weather.update(dt);
+    wetness.value = weather.wet;
+    rainI.value = weather.rain;
+    cloudCover.value = CLOUD0 + (1 - CLOUD0) * weather.sky;
+    if (!atmoNight) {
+      scene.environmentIntensity = 1 - 0.3 * weather.sky;
+      if (!duskDef) {
+        sun.intensity = 2.2 * lightK();
+        haze.density.value = 0.00042 * hazeK();
+      }
+    }
+    if (Math.abs(weather.sky - gradeSky) > 0.004) applyGrade();
+  }
+
   function setAtmosphere(night) {
+    atmoNight = night;
     const a = night ? ATMOSPHERE.night : ATMOSPHERE.day;
     if (night && !a.env) a.env = envOf(nightSkyNode(MOON_DIR, { stars: false, ridges: false }));
     scene.backgroundNode = a.sky;
@@ -511,12 +536,13 @@ async function start() {
   };
   applyGlow();
   // the colour grade (High; src/grade.js): the circuit's look (def.grade, or day / night), mixed in by Settings > Grade
-  let gradeName = 'day';
+  let gradeName = 'day', gradeSky = -1;
   const applyGrade = (def) => {
     if (def) gradeName = new URLSearchParams(location.search).get('gradeset') ?? def.grade ?? (def.night ? 'night' : 'day'); // (?gradeset=desert: try a preset)
-    if (RAIN && gradeName !== 'night') gradeName = 'rain'; // (?rain=1: any day-time look, desert or broadcast too, gets the rain grade)
-    if (duskDef && gradeName === 'night') post?.blendGrade(RAIN ? 'rain' : 'day', 'night', nightU.value, settings.get('grade') / 100);
-    else post?.setGrade(gradeName, settings.get('grade') / 100);
+    gradeSky = weather.sky;
+    // (?rain=: any day-time look, desert or broadcast too, fades to the rain grade as the sky clouds over; 1 = fully)
+    if (duskDef && gradeName === 'night') post?.blendGrade(RAIN ? mixPreset('day', 'rain', weather.sky) : 'day', 'night', nightU.value, settings.get('grade') / 100);
+    else post?.setGrade(RAIN && gradeName !== 'night' ? mixPreset(gradeName, 'rain', weather.sky) : gradeName, settings.get('grade') / 100);
   };
   applyGrade();
   hud.setMapMode(settings.get('map'));
@@ -1227,6 +1253,7 @@ async function start() {
     sun.position.set(p.x + keyDir[0] * 100, py + keyDir[1] * 100, p.z + keyDir[2] * 100);
     sun.target.position.set(p.x, py, p.z);
     setShadeCentre(p.x, p.z);
+    applyWeather(paused || menu.visible ? 0 : dt);
     if (duskDef) updateDusk(raceFraction());
     floods.update(camera.position, track?.floodStrength);
 
@@ -1238,7 +1265,7 @@ async function start() {
     hud.updateFlag(race, driving ? watching : watching ? null : race?.player);
     sound.update(viewed, { camera, mode: camMode, racing: !menu.visible && !paused });
     if (import.meta.env.DEV) {
-      window.__game = { quality, shapes, rig, freecam, monitor, race, physics, timer, startLights, track, pitStop, crews, loadTrack, TRACKS, menu, car, setTeam, TEAMS, scene, sun, floods, renderer, sound, camera, post, spray };
+      window.__game = { quality, shapes, rig, freecam, monitor, race, physics, timer, startLights, track, pitStop, crews, loadTrack, TRACKS, menu, car, setTeam, TEAMS, scene, sun, floods, renderer, sound, camera, post, spray, weather };
       // automated screenshots can pin the camera: window.__fixedCam = { x, y, z, tx, ty, tz[, fov] }
       const fc = window.__fixedCam;
       if (fc) {
@@ -1250,7 +1277,7 @@ async function start() {
         }
       }
     }
-    spray?.update(race ? race.entries.map((e) => e.physics) : [physics], camera.position); // (after any pinned camera)
+    spray?.update(race ? race.entries.map((e) => e.physics) : [physics], camera.position, weather.wet); // (after any pinned camera)
     // the incident monitor's and director mode's pictures first (reusing last frame's shadow
     // map), then the view
     if (menu.visible && director.on) director.toggle(false);
