@@ -73,12 +73,12 @@
 //       // a geodesic dome (a ball of radius r, its centre `cy` m above the base, cut off at the base: a 3/4 sphere when cy = r / 2),
 //       // thin struts only (frequency 3) on High, see-through; on Low a plain half-ball solid. No skin, no lamps
 //       { name, kind: 'geodesic', at: [x, y], r: 38, cy: 24, base, color: 0xdfe3e6 },
-//       // a truss bridge: a deck `w` m wide along the polyline `pts` (map metres), `clear` m over the water (the deck's underside at
-//       // `clear`; ramps down to the ground at `grade` over land), on piers every `pier` m; High adds Warren truss walls over the water
+//       // a truss bridge: a deck `w` m wide along the polyline `pts` (map metres), `clear` m over the water in the middle of each wet run
+//       // (`edge` m, default 12, at its ends); ramps down to the ground at `grade` over land, on piers every `pier` m; High adds Warren truss walls over the water
 //       // (and 30 m beyond), their top chord rising to `peak` m over the deck mid-span. Far (one shared tile), not kept out of the corridor
 //       // but checked clear of it. Low: deck and piers only
-//       // (`over: [[from, to], ...]` gives the metres along the line that are over water and `level` the water / ground level, for a bridge
-//       // beyond the generated land's own water)
+//       // (inside the generated land's range, 880 m of the lap, the land's own water says where it is wet; beyond it `over: [[from, to], ...]`
+//       // gives the metres along the line that are over water and `level` the water / ground level there)
 //       { name, kind: 'truss', pts: [[x, y], ...], w: 23.1, clear: 36.6, grade: 0.05, pier: 60, peak: 40, color: 0x7d8a8d },
 //       // a tower crane on a footprint's top (`on`), its jib toward map bearing `yaw` (degrees)
 //       { name, kind: 'crane', at, on: 'footprint name', h: 24, jib: 42, yaw: 90 },
@@ -859,7 +859,7 @@ function buildGeodesic(pl, p, base, low) {
  * the ground (+3 m) at `grade` over land, never under the ground. Slab 1.4 m thick, piers where it stands over 6 m up, and (High) Warren
  * truss walls on both sides over the water and 30 m past it.
  */
-function buildTruss(pl, p, field, land, low) {
+function buildTruss(pl, p, field, land, low, P) {
   const it = p.it, W = it.w ?? 23.1, clear = it.clear ?? 36.6, grade = it.grade ?? 0.05, col = hex(it.color ?? 0x7d8a8d), STEP = 6, T = 1.4;
   const dense = [];
   for (let k = 0; k + 1 < p.line.length; k++) {
@@ -868,19 +868,32 @@ function buildTruss(pl, p, field, land, low) {
   }
   dense.push(p.line[p.line.length - 1]);
   const n = dense.length, g = [], wet = [], target = [];
-  // (`over`: metres along the line where it is over water, `level` the water / ground level: for a bridge past the generated land's range)
+  // Over water: inside the generated land's range (RANGE m of the lap) the land's own water says; beyond it `over` (metres along the line
+  // that are over water, from the source named in the item) and `level` (the water / ground level out there).
+  const RANGE = 880;
   let acc = 0;
   dense.forEach(([x, z], i) => {
     if (i) acc += Math.hypot(x - dense[i - 1][0], z - dense[i - 1][1]);
-    const wt = it.over ? null : land?.waterAt(x, z), isWet = it.over ? it.over.some(([a, b]) => acc >= a && acc <= b) : wt?.w > 0.5;
-    const gy = it.over ? it.level ?? 0 : field.sample(x, z).y;
-    g.push(isWet ? wt?.level ?? gy : gy); wet.push(isWet);
-    target.push(isWet ? g[i] + clear : gy + 3);
+    const inRange = !it.over || Math.abs(P.query(x, z).lateral) < RANGE;
+    const wt = inRange ? land?.waterAt(x, z) : null;
+    const isWet = inRange ? wt?.w > 0.5 : it.over.some(([a, b]) => acc >= a && acc <= b);
+    const gy = inRange ? field.sample(x, z).y : it.level ?? 0;
+    g.push(isWet ? (wt?.level ?? it.level ?? gy) : gy); wet.push(isWet);
+    target.push(isWet ? g[i] + clear : gy + 1.4);
   });
+  // the clearance is the navigable span's: the middle of each wet run; its ends are lower (EDGE m over the water)
+  const EDGE = it.edge ?? 12;
+  for (let i = 0; i < n;) {
+    if (!wet[i]) { i++; continue; }
+    let j = i;
+    while (j + 1 < n && wet[j + 1]) j++;
+    for (let k = i; k <= j; k++) target[k] = g[k] + EDGE + (clear - EDGE) * Math.sin((Math.PI * (k - i + 0.5)) / (j - i + 1)) ** 2;
+    i = j + 1;
+  }
   const h = target.map((_, i) => {
     let best = -Infinity;
     for (let j = 0; j < n; j++) best = Math.max(best, target[j] - grade * Math.abs(i - j) * STEP);
-    return Math.max(best, g[i] + 3);
+    return Math.max(best, g[i] + 1.4);
   });
   const frame = dense.map(([x, z], i) => {
     const a = dense[Math.max(0, i - 1)], b = dense[Math.min(n - 1, i + 1)], [tx, tz] = dir(a, b);
@@ -1115,7 +1128,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
       const base = baseAt(p.it, p.x, p.z);
       buildTower(tile(facade, p.x, p.z), pl, p, Math.min(base, field.sample(p.x, p.z).y) - 1, base, MOBILE);
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
-    else if (p.kind === 'truss') buildTruss(pl, p, field, land, MOBILE);
+    else if (p.kind === 'truss') buildTruss(pl, p, field, land, MOBILE, P);
     else if (p.kind === 'geodesic') buildGeodesic(pl, p, baseAt(p.it, p.x, p.z), MOBILE);
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'loft') buildLoft(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z), Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)), MOBILE);
