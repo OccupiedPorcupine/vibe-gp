@@ -31,7 +31,7 @@
 //       { name, kind: 'yachts', area: [[x, y], ...], quay: [30, 75], pier: [14, 40], seed: 1 },
 //       // a block: any outline (`pts`, map metres) as a windowed prism from the ground (or from `h0` above `base`) to `h` above
 //       // `base`, with a flat roof. Unlike a footprint it needs no generated building under it, and it is cut back off the
-//       // corridor where it reaches it (as a pontoon is). style: 'glass' | 'masonry' | 'frame'
+//       // corridor where it reaches it (as a pontoon is). style: 'glass' | 'masonry' | 'frame' | 'bronze' (glass tinted bronze: its panes lighter, less mirror-like)
 //       { name, kind: 'block', pts: [[x, y], ...], h: 47, base: 'road', color: 0xb9c4cc, style: 'glass',
 //         shell: { rows: 3, bay: 7, crown: 5, led: 0x35c9ff } },   // optional: a steel diagrid (diamond lattice) round the top
 //                              // `rows` bays tall, its crest waving up to `crown` m above the roof, LEDs in the nodes (night). High only.
@@ -54,6 +54,9 @@
 //       // (`low`: a cheaper profile, 8 sides, kept on Low: it is a skyline marker), built plain, unshadowed, one mesh for all
 //       // spires; a red aviation lamp on its top (#148)
 //       { name, kind: 'spire', at: [x, y], profile: [[18, 0], [5.5, 252], ...], low: [[14, 0], ...], base, color },
+//       // fountain jets: static arcs and plumes, semi-transparent, over a pond (`pts`, map metres), on a jittered grid every `spacing`
+//       // m; heights `h` [min, max] m, up to `lean` m out, `vertical` of them straight up (guesses, seeded); lit at night; High only
+//       { name, kind: 'jets', pts: [[x, y], ...], spacing: 18, h: [10, 42], lean: 14, vertical: 0.3, seed: 1 },
 //       // a sphere cut off at the ground (`d` across, `h` tall): its whole skin is a screen of LEDs, an abstract colour sweep
 //       // (day: dark; night: lit, kept dim enough not to flood the bloom). 32 x 14 panels on High, 16 x 7 on Low
 //       { name, kind: 'sphere', at: [x, y], d: 157, h: 112, base },
@@ -183,6 +186,21 @@ export function planLandmarks(P, def, land = null) {
       const cx = ring.reduce((a, q) => a + q[0], 0) / ring.length, cz = ring.reduce((a, q) => a + q[1], 0) / ring.length;
       if (clear(ring)) out.parts.push({ it, kind: 'loft', x: cx, z: cz, ring, outline: ring });
       else out.dropped.push({ name: it.name, why: 'its foot reaches into the corridor' });
+    } else if (it.kind === 'jets') {
+      const ring = it.pts.map(w), xs = ring.map((q) => q[0]), zs = ring.map((q) => q[1]), rand = rng(Math.floor((it.seed ?? 1) * 7919 + nameSeed(it.name) * 1e6));
+      const sp = it.spacing ?? 18, lean = it.lean ?? 12, jets = [];
+      for (let gx = Math.min(...xs) + sp / 2; gx < Math.max(...xs); gx += sp) {
+        for (let gz = Math.min(...zs) + sp / 2; gz < Math.max(...zs); gz += sp) {
+          const x = gx + (rand() - 0.5) * sp * 0.5, z = gz + (rand() - 0.5) * sp * 0.5;
+          const edge = Math.min(...ring.map((a, k) => segDist(x, z, a, ring[(k + 1) % ring.length])));
+          const vert = rand() < (it.vertical ?? 0.3), a = rand() * Math.PI * 2, h = it.h[0] + (it.h[1] - it.h[0]) * rand(), l = vert ? 0 : lean * (0.4 + 0.6 * rand());
+          if (!inPoly(ring, x, z) || edge < 2.5 + l * 0.2) continue;
+          const m = l + 8, reach = [[x - m, z - m], [x + m, z - m], [x + m, z + m], [x - m, z + m]]; // (the arc and 8 m more: cameras)
+          if (clear(reach)) jets.push({ x, z, h, dx: Math.cos(a) * l, dz: Math.sin(a) * l });
+        }
+      }
+      if (jets.length) out.parts.push({ it, kind: 'jets', x: ring.reduce((a, q) => a + q[0], 0) / ring.length, z: ring.reduce((a, q) => a + q[1], 0) / ring.length, jets, outline: jets.flatMap((j) => [[j.x - 1, j.z - 1], [j.x + 1, j.z - 1], [j.x + 1, j.z + 1], [j.x - 1, j.z + 1]]).filter((_, k) => k % 4 === 0) });
+      else out.dropped.push({ name: it.name, why: 'no jet clear of the corridor' });
     } else if (it.kind === 'spire') {
       const [x, z] = w(it.at), r = Math.max(...it.profile.map((q) => q[0])) + 0.5;
       const outline = circle(x, z, r, 16);
@@ -371,6 +389,17 @@ function skinMaterial() {
 }
 const SKIN_NIGHT = 0.55;
 
+/** Fountain plumes: soft white-blue water, see-through, fading towards the top (uv.y 0..1); lit at night (a fountain's own lights). */
+function plumeMaterial() {
+  const m = new THREE.MeshBasicNodeMaterial();
+  m.transparent = true;
+  m.depthWrite = false;
+  m.colorNode = mix(color(0xe8f2fa).mul(0.85), color(0x8fc4ff).mul(float(1.0).add(glowU.mul(0.4))), nightU);
+  m.opacityNode = float(0.4).mul(float(1).sub(uv().y.mul(0.55)));
+  m.userData.noFlood = m.userData.noTunnelShade = true;
+  return m;
+}
+
 // ---------------------------------------------------------------- geometry helpers
 
 /** Plain-part writer: each vertex coloured, uv = (roughness, metalness). */
@@ -498,7 +527,7 @@ function buildTower(F, pl, p, y0, base, low) {
   }
 }
 
-const STYLE_KIND = { masonry: 0, glass: 1, frame: 2 };
+const STYLE_KIND = { masonry: 0, glass: 1, frame: 2, bronze: 3 }; // (bronze: tinted glass, lighter and less mirror-like)
 
 /** A block or a link: a windowed prism over its outline, a flat roof and (a link, off the ground) a soffit. */
 function buildBlock(F, pl, p, base, groundY) {
@@ -506,7 +535,7 @@ function buildBlock(F, pl, p, base, groundY) {
   const kind = STYLE_KIND[it.style ?? 'glass'] ?? 1, top = base + it.h;
   const y0 = it.kind === 'link' ? p.under : Math.min(base, groundY) - 1.2;
   if (it.solid) solidPrism(pl, p.ring, y0, top, col);
-  else facadePrism(F, p.ring, y0, top, col, nameSeed(it.name), it.bay ?? (kind === 1 ? 1.6 : 3.2), kind);
+  else facadePrism(F, p.ring, y0, top, col, nameSeed(it.name), it.bay ?? (kind === 1 || kind === 3 ? 1.6 : 3.2), kind);
   cap(pl, p.ring, top, roof, [0.85, 0]);
   if (it.kind === 'link') for (const r of [p.ring, [...p.ring].reverse()]) cap(pl, r, y0, hex(0xb4afa6), [0.9, 0], true); // (both windings: whichever faces down shows)
 }
@@ -517,7 +546,7 @@ function buildBlock(F, pl, p, base, groundY) {
  */
 function buildLoft(F, pl, p, base, groundY, low) {
   const it = p.it, col = hex(it.color ?? 0xcfd6da), roof = hex(it.roofColor ?? 0x8f8a82);
-  const kind = STYLE_KIND[it.style ?? 'glass'] ?? 1, bay = it.bay ?? (kind === 1 ? 1.6 : 3.2);
+  const kind = STYLE_KIND[it.style ?? 'glass'] ?? 1, bay = it.bay ?? (kind === 1 || kind === 3 ? 1.6 : 3.2);
   const y0 = Math.min(base, groundY) - 1.2, top = base + it.h, S = Math.max(2, low ? Math.round((it.rings ?? 8) / 2) : it.rings ?? 8);
   const tip = it.tip ?? 0.2, curve = it.curve ?? 1.5, [lx, ly] = it.lean ?? [0, 0], seed = nameSeed(it.name);
   const rings = [], ys = [];
@@ -714,12 +743,25 @@ function buildLattice(pl, leds, p, base, low) {
   pl.bar([p.x, base + H - 1, p.z], [p.x, base + H + H * 0.06, p.z], leg * 0.5, color); // the mast
 }
 
+/** The fountain jets (the `jets` kind): each an arc (or a straight plume) of thin bars, thinning and fading as it rises. */
+function buildJets(B, p, field) {
+  const pl = new Plain(B), col = [1, 1, 1];
+  for (const j of p.jets) {
+    const y0 = field.sample(j.x, j.z).y, lean = Math.hypot(j.dx, j.dz), S = lean < 0.5 ? 3 : 6;
+    const at = (t) => [j.x + j.dx * t, y0 + (lean < 0.5 ? j.h * t : j.h * 4 * t * (1 - t)), j.z + j.dz * t];
+    for (let k = 0; k < S; k++) {
+      const t0 = k / S, t1 = (k + 1) / S;
+      pl.bar(at(t0), at(t1), 1.0 - 0.55 * t0, col, [0, Math.min(1, (at(t0)[1] - y0) / j.h)]);
+    }
+  }
+}
+
 /** The spire (the `spire` kind): a lathe over its profile (16 sides; Low: its `low` profile, 8 sides), a red lamp on top. */
 function buildSpire(B, lamps, p, base, low) {
   const it = p.it, prof = (low && it.low ? it.low : it.profile).map(([r, y]) => [r, base + y]), col = hex(it.color ?? 0xb9b4aa);
   new Plain(B).lathe(p.x, p.z, prof, low ? 8 : 16, col, [0.7, 0.1]);
   const top = prof[prof.length - 1][1];
-  new Plain(lamps).box(p.x, top - 0.6, p.z, 1, 0, 2, 2, 2, [1, 0, 0]); // (big enough to show from kilometres off)
+  new Plain(lamps).box(p.x, top - 2, p.z, 1, 0, 4.5, 4.5, 4.5, [1, 0, 0]); // (big enough for bloom to catch from kilometres off)
 }
 
 /** A dome on a drum, a lantern on top. */
@@ -876,7 +918,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
   if (!def.landmarks?.items?.length) return null;
   const plan = planLandmarks(P, def, land);
   for (const d of plan.dropped) console.warn(`landmarks ${def.id}: ${d.name} left out (${d.why})`);
-  const facade = new Map(), plain = new Map(), lamps = new Builder(), skins = new Builder(), spires = new Builder(), leds = new Map(); // (leds: LED colour -> builder)
+  const facade = new Map(), plain = new Map(), lamps = new Builder(), skins = new Builder(), spires = new Builder(), plumes = new Builder(), leds = new Map(); // (leds: LED colour -> builder)
   const tile = (map, x, z) => {
     const k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
     if (!map.has(k)) map.set(k, new Builder());
@@ -913,6 +955,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'loft') buildLoft(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z), Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)), MOBILE);
+    else if (p.kind === 'jets') { if (!MOBILE) buildJets(plumes, p, field); }
     else if (p.kind === 'spire') buildSpire(spires, lamps, p, baseAt(p.it, p.x, p.z), MOBILE);
     else if (p.kind === 'sphere') buildSphere(skins, p, baseAt(p.it, p.x, p.z), MOBILE);
     else if (p.kind === 'lattice') {
@@ -968,6 +1011,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
   add(lamps, lampMaterial(0xff2a18), false);
   add(skins, skinMaterial(), false);
   add(spires, plainMat, false);
+  add(plumes, plumeMaterial(), false);
   for (const [led, B] of leds) add(B, lampMaterial(led), false);
   if (import.meta.env?.DEV) console.info(`landmarks ${def.id}: ${plan.parts.length} parts, ${plan.yachts.length} yachts, ${plan.pontoons.length} pontoons, ${plan.dropped.length} left out`);
   return plan;
