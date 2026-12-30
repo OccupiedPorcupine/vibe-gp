@@ -487,7 +487,7 @@ const PALETTES = {
  * the plain vertex colour. At night some windows light up, never a bare frame's (#148: only
  * real light sources glow).
  */
-function cityFacadeMaterial() {
+export function cityFacadeMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const f = attribute('facade', 'vec3');
   const kind = f.x, seed = f.y, top = f.z;
