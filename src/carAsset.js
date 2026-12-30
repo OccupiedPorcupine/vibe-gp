@@ -115,6 +115,16 @@ function prepare(scene) {
   const m = new THREE.Matrix4();
   scene.traverse((o) => {
     if (!o.isMesh) return;
+    // the file's vertex data is quantized (KHR_mesh_quantization: integer positions, normals
+    // and uvs): all of it to plain floats, which the WebGPU backend's pipelines expect
+    const g = o.geometry;
+    for (const [name, a] of Object.entries(g.attributes)) {
+      if (a.array instanceof Float32Array && !a.normalized && !a.isInterleavedBufferAttribute) continue;
+      const f = new THREE.Float32BufferAttribute(a.count * a.itemSize, a.itemSize);
+      const get = [a.getX, a.getY, a.getZ, a.getW];
+      for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f.array[i * a.itemSize + c] = get[c].call(a, i);
+      g.setAttribute(name, f);
+    }
     o.updateMatrix();
     if (!o.matrix.equals(m.identity())) {
       const pos = o.geometry.attributes.position;
