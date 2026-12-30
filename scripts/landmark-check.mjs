@@ -49,7 +49,7 @@ for (let def of defs) {
   const { list, matchers, stats } = planBuildings(P, cdef, stands);
   const plan = planLandmarks(P, def, land);
   // margins: the outline is clear of the corridor widened by this much more (m)
-  const LEVELS = [0, 2, 5, 10];
+  const LEVELS = [0, 2, 5, 10, 15, 20, 30, 40, 60];
   const corrs = LEVELS.map((m) => new Corridor(P, 1.0 + m));
   const inStand = (x, z) => stands.some((f) => {
     const a = (x - f.ox) * f.ax + (z - f.oz) * f.az, d = (x - f.ox) * f.dx + (z - f.oz) * f.dz;
