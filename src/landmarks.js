@@ -29,6 +29,8 @@
 //       // moored yachts (and the pontoons they lie at) in the water of `area`, stern-to along the
 //       // city's piers and quays (def.city), lengths from `quay` / `pier` (m)
 //       { name, kind: 'yachts', area: [[x, y], ...], quay: [30, 75], pier: [14, 40], seed: 1 },
+//       // (`piers: [[x, y, x, y, ...], ...]` gives the piers inline, closed outlines or lines, in place of the city file's: for a
+//       // circuit with no city file. The quays still come from the city's coast, so such a marina is moored at its piers only)
 //       // a block: any outline (`pts`, map metres) as a windowed prism from the ground (or from `h0` above `base`) to `h` above
 //       // `base`, with a flat roof. Unlike a footprint it needs no generated building under it, and it is cut back off the
 //       // corridor where it reaches it (as a pontoon is). style: 'glass' | 'masonry' | 'frame' | 'bronze' (glass tinted bronze: its panes lighter, less mirror-like)
@@ -281,7 +283,7 @@ function planYachts(it, def, land, corridor, out) {
   });
   // pontoons: the city's piers in the area (outlines, or lines given a 3 m deck), mostly over water
   const piers = [];
-  for (const pts of lines(def.city?.piers)) {
+  for (const pts of lines(it.piers ?? def.city?.piers)) {
     let ring = pts;
     const closed = pts.length > 3 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 0.5;
     if (closed) ring = pts.slice(0, -1);
