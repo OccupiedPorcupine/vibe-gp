@@ -46,11 +46,11 @@ export { mix, abs, color };
  * yarrow) and violet (bellflower) specks, only on the rough meadow (not the mown run-off) and
  * only near the camera. Takes the ground colour `c` (a vec3), the meadow weight `rough`
  * (0..1) and the camera distance; returns the colour. The work is in a branch, so only
- * meadow pixels within ~60 m pay for it. `c` is read before the branch (a texture-derived
+ * meadow pixels within ~35 m pay for it. `c` is read before the branch (a texture-derived
  * node first used inside it would be a sample in non-uniform flow, which WGSL rejects).
  */
 export const alpineFlowers = (p, c, rough, dist) => {
-  const w = smoothstep(60.0, 15.0, dist).mul(rough);
+  const w = smoothstep(35.0, 10.0, dist).mul(rough);
   return Fn(() => {
     const c0 = c.toVar(), w0 = w.toVar();
     const out = c0.toVar();
