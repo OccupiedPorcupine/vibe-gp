@@ -21,7 +21,7 @@ import { BoxMarker } from './boxMarker.js';
 import { ShapeOverlay } from './shapeOverlay.js';
 import { PitStop } from './pitStop.js';
 import { PitCrews } from './pitCrew.js';
-import { COMPOUND_LIST } from './tyres.js';
+import { COMPOUND_LIST, COMPOUNDS } from './tyres.js';
 import { DAMAGE } from './damage.js';
 import { Sound } from './sound.js';
 import { Race, LEVELS as AI_LEVELS, AIDriver, Entry, racingLine, STYLES, raceLaps, marshalLift } from './ai.js';
@@ -426,7 +426,9 @@ async function start() {
     physics.abs = settings.get('abs');
     physics.damageOn = settings.get('damage');
   };
-  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiPick: 'AI TEAMS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', graphics: 'GRAPHICS', glow: 'GLOW', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
+  /** The compound the player starts on (Settings > Race > Starting tyres; medium by default). */
+  const startCompound = () => COMPOUNDS[settings.get('startTyre')] ?? COMPOUNDS.medium;
+  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiPick: 'AI TEAMS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', startTyre: 'STARTING TYRES', graphics: 'GRAPHICS', glow: 'GLOW', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
   settings.onChange = (id, on) => {
     if (id === 'glow') applyGlow();
     if (id === 'map') hud.setMapMode(on);
@@ -447,7 +449,7 @@ async function start() {
       }
     }
     // a new field (or none) means a fresh start from the grid
-    if (id === 'ai' || id === 'aiPick' || id === 'aiLevel' || id === 'laps') resetCar();
+    if (id === 'ai' || id === 'aiPick' || id === 'aiLevel' || id === 'laps' || id === 'startTyre') resetCar();
     if (id === 'chaos') race?.setChaos(raceOptions().chaos); // live, mid-race too
     // the graphics profile is read as the game starts (the scenery is built for it)
     if (id === 'graphics') setTimeout(() => location.reload(), 400);
@@ -813,6 +815,7 @@ async function start() {
     hud.setTrack(track.path, def);
     syncBox();
     buildRace();
+    physics.compound = startCompound();
     physics.reset(playerGrid());
     applySettings();
     // compile the new materials' shaders now, behind the loading screen, rather than in a
@@ -852,6 +855,7 @@ async function start() {
       race.reset();
     }
     for (const e of race?.ai ?? []) e.car.clearDebris();
+    physics.compound = startCompound(); // a reset fits a fresh set of it
     physics.reset(playerGrid());
     applySettings(); // reset() puts the aids back to their defaults
     const best = timer.best;
