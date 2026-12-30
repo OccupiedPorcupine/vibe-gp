@@ -131,11 +131,12 @@ export function concreteWallMaterial([ca, cb] = [0xc81414, 0xf5f5f5], seed = 0) 
     const jw = max(fwidth(along), 1e-4).mul(1.5).add(0.012);
     const joint = smoothstep(jw, 0.0, abs(fract(along.div(2.4)).sub(0.5).abs().sub(0.5)).mul(2.4)).mul(float(1).sub(inAd));
     const pitN = tnoise(face, 0.45).a;
-    const pit = smoothstep(0.56, 0.68, pitN).mul(near).mul(float(1).sub(inAd));
+    // sparser (threshold 0.62-0.74: at 0.56 the pits merged into camouflage blobs at 5-10 m) and gone beyond ~12 m; closer in they stay
+    const pit = smoothstep(0.62, 0.74, pitN).mul(smoothstep(14.0, 3.0, dist)).mul(float(1).sub(inAd));
     const scrape = smoothstep(0.55, 0.75, tnoise(vec2(along.div(7.0), h.mul(2.2)), 1.0).g).mul(smoothstep(0.15, 0.3, h)).mul(smoothstep(0.85, 0.6, h)).mul(near).mul(float(1).sub(inAd));
     const rain = tnoise(vec2(along.mul(2.5), h.mul(0.25)), 1.0).r.sub(0.5).mul(float(0.5).add(h.mul(-0.3))); // vertical stains
     c = c.mul(float(1).add(rain.mul(float(3.0).mul(float(1).sub(inAd)))));
-    c = mix(c, color(0x3a3835), joint.mul(0.45).add(pit.mul(0.35)));
+    c = mix(c, color(0x3a3835), joint.mul(0.45).add(pit.mul(0.3)));
     c = mix(c, color(0x1c1b1a), scrape.mul(0.4));
     m.roughnessNode = rough.sub(scrape.mul(0.12)).add(pit.mul(0.1));
     const bumpH = pitN.mul(0.25).add(pit.mul(-0.6)).add(joint.mul(-0.5)).mul(near);
