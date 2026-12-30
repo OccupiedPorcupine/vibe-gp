@@ -84,6 +84,12 @@
 //       // side (away from the bend's centre) climbs `rise` m, in a parabola (steepest at the outer edge: 2 rise / w), with a concrete wall under it down
 //       // to the ground, a low lip along the top, and its ends faired down to the ground over 40 m. Far (one shared tile)
 //       { name, kind: 'banking', lines: [[[x, y], ...], ...], w: 15.5, rise: 6.2, color: 0xa9a69f },
+//       // a canopy: a curved roof sheet over the outline `pts` (a stand's canopy), above the ground at its height h(u) with u = 0 at the map point `low`,
+//       // 1 at `high` (taken along the line between them): h0 + (h1 - h0) * u^curve, or with `v: true` (a stand that faces two ways: `low` and `high`
+//       // are its two fronts) h0 + (h1 - h0) * |2u - 1|^curve, low along the spine. The outline is cut into `bands` strips along u (12 on High, 6
+//       // on Low) by clipping its triangulation, so its edge stays exact; a strip piece, or a post, that reaches the corridor is dropped. The sheet is `t` m
+//       // thick (High: a top and an underside), with `posts` m between columns round the outline. Far (one shared tile)
+//       { name, kind: 'canopy', pts: [[x, y], ...], low: [x, y], high: [x, y], h0: 13, h1: 22, curve: 1.3, v: true, t: 0.5, posts: 30, color: 0xd9dcdf, underColor: 0xf2f2f0 },
 //       // a tower crane on a footprint's top (`on`), its jib toward map bearing `yaw` (degrees)
 //       { name, kind: 'crane', at, on: 'footprint name', h: 24, jib: 42, yaw: 90 },
 //     ],
@@ -109,12 +115,18 @@ import { MOBILE } from './quality.js';
 import { nightU, glowU } from './night.js';
 import { Builder, Corridor, hex, densify, inPoly, polyArea, clipHalf, rng, nameSeed, segDist, bbox } from './cityscape.js';
 import { OCC } from './terrainCore.js';
+import { KERB_WIDTH } from './trackPath.js';
 
 const TILE = 350; // as the city's tiles
 const CLEAR = 1.0; // parts keep this far back from the walls (m), as the buildings do
 /** The height of the road (or pit lane) at a corridor probe. */
 export function groundAt(P, pr) {
   return pr.i >= 0 ? P.py[pr.i] : P.pit.py[pr.j];
+}
+/** A canopy's underside above the ground at u (0..1 across its axis; the V's spine low). */
+export function canopyUnder(it, u) {
+  const h0 = it.h0 ?? 13, h1 = it.h1 ?? 22;
+  return h0 + (h1 - h0) * Math.pow(it.v ? Math.abs(2 * u - 1) : u, it.curve ?? 1.3) - (it.t ?? 0.5);
 }
 export const LINK_CLEAR = 6; // m: the least a link's underside may be above the road where it crosses the corridor (#188)
 const w = ([x, y]) => [x, -y]; // map -> world (x, z)
@@ -150,7 +162,7 @@ function dir(a, b) {
  * { pts, level }. dropped: [{ name, why }] parts left out (in the corridor, or nowhere to go).
  * `land` (src/land.js) has the water; without it no yachts. Pure data, so scripts can check it.
  */
-export function planLandmarks(P, def, land = null) {
+export function planLandmarks(P, def, land = null, low = false) {
   const items = def.landmarks?.items ?? [];
   const corridor = new Corridor(P, CLEAR);
   const clear = (outline) => densify(outline, 1).every(([x, z]) => !corridor.probe(x, z));
@@ -196,6 +208,48 @@ export function planLandmarks(P, def, land = null) {
           i = j + 1;
         }
       }
+    } else if (it.kind === 'canopy') {
+      const ring = it.pts.map(w);
+      if (polyArea(ring) < 0) ring.reverse();
+      const a = w(it.low), b = w(it.high), L = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / L, dz = (b[1] - a[1]) / L;
+      const u = ([x, z]) => Math.min(1, Math.max(0, ((x - a[0]) * dx + (z - a[1]) * dz) / L));
+      const SLICE = low ? 24 : 12;
+      let N = low ? 6 : it.bands ?? 12;
+      if (it.v && N % 2) N++; // (a band edge on the spine)
+      const hit = (q) => corridor.probe(q[0], q[1]);
+      const tris = THREE.ShapeUtils.triangulateShape(ring.map(([x, z]) => new THREE.Vector2(x, z)), []);
+      const pieces = [];
+      let least = Infinity; // the lowest underside over the corridor (m above the ground)
+      const roadLim = (i, side) => P.hwI[i] + KERB_WIDTH;
+      for (const [i0, i1, i2] of tris) {
+        const tri = [ring[i0], ring[i1], ring[i2]], us = tri.map(u), lo = Math.floor(Math.min(...us) * N), hi = Math.min(N - 1, Math.floor(Math.max(...us) * N));
+        for (let k = lo; k <= hi; k++) {
+          let q = clipHalf(tri, a[0], a[1], dx, dz, (k / N) * L);
+          if (q.length >= 3) q = clipHalf(q, a[0], a[1], -dx, -dz, -((k + 1) / N) * L);
+          if (q.length < 3 || Math.abs(polyArea(q)) < 0.05) continue;
+          // along the stand too, in SLICE m slices (the height depends on u alone, so it only lets the corridor take pieces off in small bites)
+          const ws = q.map((r) => (r[0] - a[0]) * -dz + (r[1] - a[1]) * dx), w0 = Math.floor(Math.min(...ws) / SLICE), w1 = Math.floor(Math.max(...ws) / SLICE);
+          for (let m = w0; m <= w1; m++) {
+            let r2 = clipHalf(q, a[0], a[1], -dz, dx, m * SLICE);
+            if (r2.length >= 3) r2 = clipHalf(r2, a[0], a[1], dz, -dx, -(m + 1) * SLICE);
+            if (r2.length < 3 || Math.abs(polyArea(r2)) < 0.05) continue;
+            const c = [r2.reduce((s2, r) => s2 + r[0], 0) / r2.length, r2.reduce((s2, r) => s2 + r[1], 0) / r2.length];
+            const smp = [...r2, c, ...r2.map((r, n2) => [(r[0] + r2[(n2 + 1) % r2.length][0]) / 2, (r[1] + r2[(n2 + 1) % r2.length][1]) / 2])];
+            // over the road surface (+ kerbs) or the pit lane: never. Over the run-off (the rest of the corridor): only as a link may, its underside at least LINK_CLEAR above it
+            if (smp.some((q2) => corridor.probe(q2[0], q2[1], roadLim, false) || corridor.probe(q2[0], q2[1], () => 0, true))) continue;
+            const over = smp.filter(hit);
+            if (over.length) {
+              const lowest = Math.min(...over.map((q2) => canopyUnder(it, u(q2))));
+              if (lowest < LINK_CLEAR) continue;
+              least = Math.min(least, lowest);
+            }
+            pieces.push(r2);
+          }
+        }
+      }
+      const posts = it.posts ? densify(ring, it.posts).filter(([x, z]) => ![[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([ox, oz]) => hit([x + ox, z + oz]))) : [];
+      if (pieces.length) out.parts.push({ it, kind: 'canopy', x: ring[0][0], z: ring[0][1], pieces, posts, u, least, far: true });
+      else out.dropped.push({ name: it.name, why: 'no piece clear of the corridor' });
     } else if (it.kind === 'skyline') {
       for (const [h, pts, col, id] of it.towers) {
         const ring = pts.map(w);
@@ -1169,6 +1223,32 @@ function buildBanking(pl, p, field, low) {
   }
 }
 
+/**
+ * The shell (the `canopy` kind): the planned strip pieces as a sheet at ground + h(u) per vertex (High also an underside t m lower, in the lighter
+ * colour), and a slim column at each post from the ground up to the underside.
+ */
+function buildCanopy(pl, p, field, low) {
+  const it = p.it, h0 = it.h0 ?? 13, h1 = it.h1 ?? 22, curve = it.curve ?? 1.3, T = it.t ?? 0.5, col = hex(it.color ?? 0xd9dcdf), under = hex(it.underColor ?? 0xf2f2f0);
+  const hOf = (u) => canopyUnder(it, u) + T;
+  const vert = ([x, z], dy = 0) => [x, field.sample(x, z).y + hOf(p.u([x, z])) + dy, z];
+  const nrm = (a, b, c) => { const u1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v1 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]]; const m = [u1[1] * v1[2] - u1[2] * v1[1], u1[2] * v1[0] - u1[0] * v1[2], u1[0] * v1[1] - u1[1] * v1[0]]; const l = Math.hypot(...m) || 1; return m.map((c2) => c2 / l); };
+  for (const q of p.pieces) {
+    const top = q.map((r) => vert(r));
+    for (let k = 1; k + 1 < top.length; k++) {
+      let n = nrm(top[0], top[k], top[k + 1]), tri = [top[0], top[k], top[k + 1]];
+      if (n[1] < 0) { tri = [top[0], top[k + 1], top[k]]; n = n.map((c2) => -c2); }
+      pl.tri(tri[0], tri[1], tri[2], n, col, [0.7, 0.1]);
+      if (low) continue;
+      const dn = tri.map((v) => [v[0], v[1] - T, v[2]]);
+      pl.tri(dn[0], dn[2], dn[1], n.map((c2) => -c2), under, [0.8, 0]);
+    }
+  }
+  for (const [x, z] of p.posts) {
+    const g = field.sample(x, z).y, y = g + hOf(p.u([x, z])) - T;
+    if (y - g > 2) pl.box(x, g, z, 1, 0, 0.7, y - g, 0.7, hex(0xb9bcbf), [0.6, 0.3]);
+  }
+}
+
 /** A tower crane on a roof: lattice mast (a slim box), slewing jib and counter-jib, cab, and its aviation lamp. */
 function buildCrane(pl, lamps, p, base) {
   const it = p.it, yel = hex(0xe0b020), grey = hex(0x8a8d90);
@@ -1189,7 +1269,7 @@ function buildCrane(pl, lamps, p, base) {
  */
 export function buildLandmarks(P, field, land, group, def, city) {
   if (!def.landmarks?.items?.length) return null;
-  const plan = planLandmarks(P, def, land);
+  const plan = planLandmarks(P, def, land, MOBILE);
   for (const d of plan.dropped) console.warn(`landmarks ${def.id}: ${d.name} left out (${d.why})`);
   const facade = new Map(), plain = new Map(), lamps = new Builder(), skins = new Builder(), spires = new Builder(), plumes = new Builder(), leds = new Map(); // (leds: LED colour -> builder)
   const tile = (map, x, z, far = false) => {
@@ -1237,6 +1317,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'truss') buildTruss(pl, p, field, land, MOBILE, P);
     else if (p.kind === 'banking') buildBanking(pl, p, field, MOBILE);
+    else if (p.kind === 'canopy') buildCanopy(pl, p, field, MOBILE);
     else if (p.kind === 'geodesic') buildGeodesic(pl, p, baseAt(p.it, p.x, p.z), MOBILE);
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'loft') buildLoft(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z), Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)), MOBILE);
