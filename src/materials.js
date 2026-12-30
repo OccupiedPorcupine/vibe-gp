@@ -384,12 +384,18 @@ export function wheelCoverMaterial(baseHex, ringHex) {
   return m;
 }
 
-export function carbonMaterial() {
-  const m = new THREE.MeshStandardNodeMaterial();
-  // tiny procedural weave
+/** Bare carbon's colour: a tiny procedural weave (as a node, to layer decals over). */
+export function carbonColor() {
   const w = uv().mul(140.0);
   const weave = step(0.5, fract(w.x.add(floor(w.y).mul(0.5))));
-  m.colorNode = mix(color(0x0d0d0f), color(0x1c1c20), weave);
+  return mix(color(0x0d0d0f), color(0x1c1c20), weave);
+}
+/** Bare carbon's finish, for liveryMaterial. */
+export const CARBON_FINISH = { roughness: 0.42, metalness: 0.1, clearcoat: 0.3 };
+
+export function carbonMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial();
+  m.colorNode = carbonColor();
   m.roughnessNode = float(0.42);
   m.metalnessNode = float(0.1);
   return m;

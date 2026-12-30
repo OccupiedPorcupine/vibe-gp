@@ -42,7 +42,7 @@ const RIM_FRAC = 0.65; // the 18-inch rim's bead radius as a share of the tyre's
  * pivot is where it would bend in a hit.
  */
 export const FRONT_WING = { curl: 0.02, span: 0.865, hinge: 0.3, pivotY: 0.1, pivotZ: 2.62, centreY: 0.13, plate: 0.012 };
-export const REAR_WING = { span: 0.5, pivot: [0, 0.95, -2.45], plate: 0.014 };
+export const REAR_WING = { span: 0.5, pivot: [0, 0.95, -2.45], plate: 0.01 };
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const smooth = (k) => {
@@ -496,6 +496,28 @@ function discFacingZ(r, z, seg, [cx, cy]) {
 export function rainLight(S) {
   const [z, , , y] = S.monocoque.at(-1);
   return roundedBox(0.09, 0.045, 0.018, 0.006, 8).translate(0, y, z - 0.008);
+}
+
+/**
+ * A rear endplate's edge trim: a rounded bead over its rim along the leading edge and the top
+ * (the trailing edge carries the LED strip), in a contrasting colour so the plate reads as a shape,
+ * not a dark blob.
+ */
+export function endplateTrim(outline, x, t, D) {
+  const pts = smoothOutline(outline, D.low ? 24 : 56);
+  const ys = pts.map((p) => p[1]);
+  const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const zBack = Math.min(...pts.map((p) => p[0]));
+  const on = pts.map((p) => p[1] > y0 + (y1 - y0) * 0.3 && p[0] > zBack + 0.03); // clear of the LED strip on the trailing edge
+  // the run of points on the trim, starting after a point off it
+  const start = on.findIndex((v, i) => v && !on[(i - 1 + on.length) % on.length]);
+  const run = [];
+  for (let k = 0; k < pts.length; k++) {
+    const i = (start + k) % pts.length;
+    if (!on[i]) break;
+    run.push([x, pts[i][1], pts[i][0]]);
+  }
+  return tubeGeometry(run, t / 2 + 0.0025, D.low ? 4 : 6);
 }
 
 /** LED strips on the trailing edges of the rear wing endplates (rain lights since 2024). */

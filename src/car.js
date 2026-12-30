@@ -6,14 +6,14 @@ import { ringLoft, quadGeometry, roundedBox } from './carGeometry.js';
 import {
   bodyDetail, CUTS, COCKPIT, FRONT_WING, REAR_WING, TYRE_WIDTH, monocoqueShell, monoAt, sidepod, engineCover, cockpit, halo,
   floorCentre, floorEdge, diffuser, frontElements, wingElement, spanStations, flapPivot, nosePylons, rearElements, rearMount,
-  endplate, powerUnit, gearbox, rainLight, endplateLight, cameras, tyre, wheelParts, brakeDuct, suspension,
+  endplate, endplateTrim, powerUnit, gearbox, rainLight, endplateLight, cameras, tyre, wheelParts, brakeDuct, suspension,
 } from './carBody.js';
 import { MOBILE } from './quality.js';
 import { applyDecals } from './decals.js';
 import { withRaceNumber } from './teams/livery.js';
 import { racerOf } from './drivers.js';
 import {
-  liveryMaterial, paintMaterial, carbonMaterial, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint,
+  liveryMaterial, paintMaterial, carbonMaterial, carbonColor, CARBON_FINISH, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint,
 } from './materials.js';
 import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry, positionLocal, fract, mix, float } from 'three/tsl';
 import { DAMAGE } from './damage.js';
@@ -122,9 +122,10 @@ export const DEFAULT_SHAPE = {
   // shark fin plate outline in (z, y); null for no fin
   fin: [[-0.85, 0.93], [-1.6, 0.96], [-2.25, 0.93], [-2.33, 0.85], [-2.2, 0.5], [-1.8, 0.62], [-1.4, 0.76], [-1.0, 0.88]],
   // wing endplate outlines in (z, y)
-  // (2026: a lower front endplate, its top falling away towards the front; a rounded rear one)
+  // (2026: a lower front endplate, its top falling away towards the front; a slim rear one,
+  // square at the top, its lower front cut away)
   frontEndplate: [[2.99, 0.04], [2.36, 0.04], [2.33, 0.12], [2.33, 0.3], [2.36, 0.38], [2.43, 0.405], [2.52, 0.39], [2.7, 0.26], [2.88, 0.15], [2.99, 0.11]],
-  rearEndplate: [[-2.19, 0.8], [-2.19, 1.0], [-2.24, 1.085], [-2.36, 1.125], [-2.6, 1.13], [-2.72, 1.095], [-2.77, 1.0], [-2.76, 0.86], [-2.66, 0.74], [-2.54, 0.66], [-2.4, 0.62], [-2.27, 0.66]],
+  rearEndplate: [[-2.2, 0.92], [-2.2, 1.105], [-2.215, 1.12], [-2.725, 1.12], [-2.74, 1.105], [-2.74, 0.72], [-2.68, 0.675], [-2.5, 0.68], [-2.36, 0.72], [-2.25, 0.82]],
   // front wing: how much the outboard flaps rise towards the endplates (1 = default)
   frontWingSweep: 1,
   // rear wing element heights and chords
@@ -255,7 +256,11 @@ export class Car {
     // often all the same colour)
     const plain = new Map();
     const paint = (hex, part) => {
-      if (hex == null) return carbon;
+      if (hex == null) {
+        // bare carbon, with that part's sponsor decals over it if it has any
+        if ((team.sponsors ?? []).some((s) => s.part === part)) return liveryMaterial(decorate(carbonColor(), part), CARBON_FINISH);
+        return carbon;
+      }
       if ((team.sponsors ?? []).some((s) => s.part === part)) return liveryMaterial(decorate(tint(hex), part), team.finish);
       if (!plain.has(hex)) {
         const m = liveryMaterial(tint(hex), team.finish);
@@ -269,6 +274,9 @@ export class Car {
       frontMain: paint(W.frontMain, 'frontMain'), frontFlaps: paint(W.frontFlaps), frontTop: paint(W.frontTopFlap),
       frontEndplate: paint(W.frontEndplate, 'frontEndplate'), rearMain: paint(W.rearMain, 'rearMain'),
       rearFlap: paint(W.rearFlap, 'rearFlap'), rearEndplate: paint(W.rearEndplate, 'rearEndplate'),
+      // the rear endplates' edge trim, in the team's accent (its wheel rim colour), or light
+      // grey where that is the endplate's own colour
+      endplateTrim: paint(team.colors.wheelRing != null && team.colors.wheelRing !== W.rearEndplate ? team.colors.wheelRing : 0xd8d8d8),
     };
     this.mirrorPaint = liveryMaterial(tint(team.colors.mirror ?? 0x111111), team.finish);
     this.mirrorPaint.side = THREE.DoubleSide;
@@ -630,6 +638,7 @@ export class Car {
     for (const [k, s] of [['L', 1], ['R', -1]]) {
       const ep = this.part(`rearEndplate${k}`, rw, [s * R.span, S.rearWing.mainY - 0.05, -2.45]);
       this.mesh(ep, endplate(S.rearEndplate, s * (R.span + R.plate / 2), R.plate, D), W.rearEndplate, 1);
+      this.mesh(ep, endplateTrim(S.rearEndplate, s * (R.span + R.plate / 2), R.plate, D), W.endplateTrim, 1);
       this.mesh(ep, endplateLight(S, s * (R.span + R.plate + 0.002)), this.common.light, 0);
     }
   }
