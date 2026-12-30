@@ -375,9 +375,17 @@ function plainMaterial() {
 }
 
 /** Real lamps (#148): dark by day, glowing at night. */
-function lampMaterial(hexCol) {
+export function lampMaterial(hexCol) {
   const m = new THREE.MeshBasicNodeMaterial();
   m.colorNode = mix(color(hexCol).mul(0.25), color(hexCol).mul(float(2.2).add(glowU.mul(1.2))), nightU);
+  m.userData.noFlood = m.userData.noTunnelShade = true;
+  return m;
+}
+
+/** A lamp whose colour comes from the vertices, so strips and dim screens can share one mesh (#148, #338). */
+export function lampVertexMaterial() {
+  const m = new THREE.MeshBasicNodeMaterial(), c = attribute('color', 'vec3');
+  m.colorNode = mix(c.mul(0.25), c.mul(float(2.2).add(glowU.mul(1.2))), nightU);
   m.userData.noFlood = m.userData.noTunnelShade = true;
   return m;
 }

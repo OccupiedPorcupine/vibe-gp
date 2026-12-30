@@ -138,7 +138,7 @@ function boxCanvas(team) {
  * offset from the lane centre at sample j. `lanePaint(pose, minX, minZ, maxX, maxZ)` builds a
  * marking on the lane about a pose (Track.lanePaint). Returns the textures made (for disposal).
  */
-export function buildGarageFronts(pit, group, front, lanePaint) {
+export function buildGarageFronts(pit, group, front, lanePaint, openIn = () => false) {
   const o = pit.outer; // garage side, as a sign on the lane's left normal
   const pitch = pit.garagePitch;
   const textures = [];
@@ -154,11 +154,15 @@ export function buildGarageFronts(pit, group, front, lanePaint) {
     const lat = front(p.j) - 0.1;
     grp.position.set(p.x + pit.leftX(p.j) * o * lat, p.y, p.z + pit.leftZ(p.j) * o * lat);
     grp.rotation.y = p.yaw; // local +X = lane's left, +Z = along the lane
-    const d = new THREE.Mesh(boxGeometry(0.2, 4.6, pitch * 0.72), team ? door : shutter);
-    d.position.set(0, 2.3, 0);
+    // (a team's garage is open: its opening is cut in the block's front face, src/pitInterior.js; a spare one is shuttered)
     const band = new THREE.Mesh(boxGeometry(0.2, boardH, boardW), spareBand);
     band.position.set(0, 5.6, 0);
-    grp.add(d, band);
+    grp.add(band);
+    if (!team || !openIn(k)) {
+      const d = new THREE.Mesh(boxGeometry(0.2, 4.6, pitch * 0.72), team ? door : shutter);
+      d.position.set(0, 2.3, 0);
+      grp.add(d);
+    }
     if (team) {
       // the board faces the lane (local -o X), just proud of the band
       const board = new THREE.Mesh(new THREE.PlaneGeometry(boardW, boardH));

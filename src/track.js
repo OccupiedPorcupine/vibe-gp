@@ -17,6 +17,7 @@ import { TrackPath, KERB_WIDTH, PIT, SAUSAGE, GRID_SLOTS, angleDiff } from './tr
 import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips } from './night.js';
 import { buildCityscape, buildCityWalls, buildTunnels, Builder, cityFacadeMaterial, hex } from './cityscape.js';
 import { pitBuildingSpec } from './pitBuilding.js';
+import { garageOpenings, buildGarageInteriors, buildPitStands, finishPitLamps, DOOR_H } from './pitInterior.js';
 import { buildLandmarks } from './landmarks.js';
 import { LandMap, buildWater } from './land.js';
 import { nextFrame } from './loading.js';
@@ -216,8 +217,8 @@ export class Track {
     yield [0.68, 'Raising the buildings'];
     // (other circuits: their real OpenStreetMap buildings, without the street-circuit narrowing)
     const osmBuildings = this.def.landOsm?.buildings ?? [];
-    const city = this.def.city ? buildCityscape(P, this.field, this.stands, g, this.def)
-      : osmBuildings.length ? buildCityscape(P, this.field, this.stands, g, { ...this.def, city: { buildings: osmBuildings, walls: [] } })
+    const city = this.def.city ? buildCityscape(P, this.field, this.stands, g, this.def, this.facadeMaterial())
+      : osmBuildings.length ? buildCityscape(P, this.field, this.stands, g, { ...this.def, city: { buildings: osmBuildings, walls: [] } }, this.facadeMaterial())
         : null;
     this.city = city;
     if (this.def.city) buildCityWalls(P, this.field, g, this.def);
@@ -778,8 +779,19 @@ export class Track {
     const back = Array.from({ length: count }, (_, k) => pit.garageDepthAt(j0 + k));
     const nIn = (j) => [-pit.leftX(j) * o, 0, -pit.leftZ(j) * o]; // facing the lane
     const concrete = simpleMaterial(0xd9d6cf, 0.85);
+    // the front face, with an opening cut in it for each team's garage (src/pitInterior.js): whole between them, a lintel over each
+    const openings = garageOpenings(pit, j0, j1);
+    const fr = (ja, jb, y0, y1) => ribbonGeometry(jb - ja + 1, (m) => { const j = ja + m, k = j - j0; return { a: at(j, front(j), y0), b: at(j, front(j), y1), na: nIn(j), uva: [k, y0 / height], uvb: [k, y1 / height] }; });
+    const frontFaces = [];
+    let from = j0;
+    for (const { ja, jb } of openings) {
+      if (ja - from >= 1) frontFaces.push(fr(from, ja, 0, height));
+      frontFaces.push(fr(ja, jb, DOOR_H, height));
+      from = jb;
+    }
+    if (j1 - from >= 1) frontFaces.push(fr(from, j1, 0, height));
     const faces = [
-      ribbonGeometry(count, (k) => { const j = j0 + k; return { a: at(j, front(j), 0), b: at(j, front(j), height), na: nIn(j), uva: [k, 0], uvb: [k, 1] }; }),
+      mergeGeometries(frontFaces), // one mesh, as before the openings (no extra draw calls)
       ribbonGeometry(count, (k) => { const j = j0 + k; return { a: at(j, front(j), height), b: at(j, front(j) + back[k], height), na: [0, 1, 0], uva: [k, 0], uvb: [k, 1] }; }),
       ribbonGeometry(count, (k) => { const j = j0 + k; const n = nIn(j); return { a: at(j, front(j) + back[k], 0), b: at(j, front(j) + back[k], height), na: [-n[0], 0, -n[2]], uva: [k, 0], uvb: [k, 1] }; }),
     ];
@@ -794,8 +806,17 @@ export class Track {
       g.add(m);
     }
     this.buildPitUpper(pit, at, front, back, j0, j1, height);
+    const pitLamps = new Builder();
+    buildGarageInteriors(pit, at, front, back, j0, openings, g, pitLamps);
+    this.pitStands = buildPitStands(this.path, pit, openings, g, pitLamps);
+    finishPitLamps(pitLamps, g);
     // each team's own garage (open, with its name board) and pit box; spare garages closed
-    this.textures = buildGarageFronts(pit, g, front, (pose, ...rect) => this.lanePaint(pose, ...rect));
+    this.textures = buildGarageFronts(pit, g, front, (pose, ...rect) => this.lanePaint(pose, ...rect), (k) => openings.some((o) => o.k === k));
+  }
+
+  /** The one windowed facade material of this track: the city's buildings, landmarks and the pit building's upper floors share it (and its draw calls). */
+  facadeMaterial() {
+    return (this.facadeMat ??= cityFacadeMaterial());
   }
 
   /**
@@ -825,7 +846,7 @@ export class Track {
       }
       yb = top;
     }
-    const m = this.mesh(B.geometry(), cityFacadeMaterial());
+    const m = this.mesh(B.geometry(), this.facadeMaterial());
     m.castShadow = true;
     this.group.add(m);
   }

@@ -7,7 +7,9 @@ globalThis.Path2D ??= class { constructor() {} addPath() {} moveTo() {} lineTo()
 const { TRACKS } = await import('../src/tracks/index.js');
 const { TrackPath } = await import('../src/trackPath.js');
 const { pitBuildingSpec, GENERIC_PIT } = await import('../src/pitBuilding.js');
-let bad = 0, n = 0;
+const THREE = await import('three/webgpu');
+const { buildPitStands, garageOpenings } = await import('../src/pitInterior.js');
+let bad = 0, n = 0, stands = 0;
 for (const def of TRACKS) {
   const P = new TrackPath(def);
   if (!P.pit || P.pit.garageEnd - P.pit.garageStart <= 0) { console.log(`${def.id.padEnd(14)} no garages`); continue; }
@@ -21,8 +23,24 @@ for (const def of TRACKS) {
     y = t.to;
   }
   n++;
+  // the pit-wall stands (#338 (b)): every vertex within the wall's footprint in plan (the wall's lateral offset +-0.3, 0.4 m more on the
+  // lane side for the roof), never on the track side
+  const grp = new THREE.Group();
+  const res = buildPitStands(P, pit, garageOpenings(pit, j0, j1), grp);
+  stands += res.built;
+  const wall = pit.side > 0 ? P.wallL : P.wallR;
+  let sw = '';
+  grp.traverse((o) => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position;
+    for (let v = 0; v < pos.count; v++) {
+      const x = pos.getX(v), z = pos.getZ(v), q = P.query(x, z), lat = Math.abs(q.lateral);
+      if (lat < wall[q.i] - 0.3 - 0.02 || lat > wall[q.i] + 0.3 + 0.4 + 0.02) { sw = `a stand vertex at lateral ${lat.toFixed(2)} (wall ${wall[q.i].toFixed(2)})`; break; }
+    }
+  });
+  if (sw && !why) why = sw;
   if (why) bad++;
-  console.log(`${def.id.padEnd(14)} ${spec === GENERIC_PIT ? 'generic' : 'osm    '} top ${y} m, depth ${depth.toFixed(1)} m, garages ${(pit.garageEnd - pit.garageStart).toFixed(0)} m ${why ? 'FAIL ' + why : 'ok'}`);
+  console.log(`${def.id.padEnd(14)} ${spec === GENERIC_PIT ? 'generic' : 'osm    '} top ${y} m, depth ${depth.toFixed(1)} m, garages ${(pit.garageEnd - pit.garageStart).toFixed(0)} m, stands ${res.built}/${res.built + res.skipped} ${why ? 'FAIL ' + why : 'ok'}`);
 }
-console.log(bad ? `${bad} FAIL` : `pit-building: all ok (${n} circuits with garages)`);
+console.log(bad ? `${bad} FAIL` : `pit-building: all ok (${n} circuits with garages, ${stands} stands)`);
 process.exit(bad ? 1 : 0);
