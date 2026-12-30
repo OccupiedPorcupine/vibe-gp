@@ -390,7 +390,7 @@ export class Car {
       const r = o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z);
       const tyre = this.tyreMats.includes(o.material);
       // the levels at which this mesh is drawn: from (0 unless set) up to upTo; a mesh can
-      // say (userData.lod: up to; lodFrom: from, the far tyres)
+      // say (userData.lod: up to, -1 for never (hidden inside the car); lodFrom: from, the far tyres)
       const upTo = o.userData.lod ?? (tyre || r >= 0.4 ? 2 : r >= 0.2 ? 1 : 0);
       this.lodMeshes.push({ o, upTo, from: o.userData.lodFrom ?? 0 });
     });
@@ -1042,7 +1042,8 @@ export class Car {
       const wp = wheelParts(c.r, c.w, sx, D);
       const rim = new THREE.Mesh(wp.rim, rimMat), cover = new THREE.Mesh(wp.cover, coverMat);
       const disc = new THREE.Mesh(wp.disc, brakeMat), drum = new THREE.Mesh(wp.drum, carbon);
-      rim.userData.lod = disc.userData.lod = drum.userData.lod = 0;
+      rim.userData.lod = drum.userData.lod = 0;
+      disc.userData.lod = -1; // inside the drum: never drawn on an AI car (shown on debris: spawnDebris)
       cover.userData.lod = 1;
       spin.add(rim, cover, disc);
       steer.add(drum);
@@ -1050,7 +1051,7 @@ export class Car {
       upright.name = `upright${id}`;
       upright.userData = { part: `upright${id}`, parent: `wheel${id}`, carbon: false };
       const um = new THREE.Mesh(wp.upright, metal);
-      um.userData.lod = 0;
+      um.userData.lod = -1; // inside the rim and drum, as the disc
       upright.add(um);
       steer.add(upright);
       this.parts[`upright${id}`] = upright;
