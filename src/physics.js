@@ -373,6 +373,7 @@ export class CarPhysics {
     this.reverseArmed = false; // the brake selects reverse only once it has been let go (see step)
     this.trackS = 0; // distance along the lap (m)
     this.lateral = 0; // offset from centreline, + = left
+    this.pitDy = 0; // m: the pit lane's eased surface above the road's height at the car's lap distance (#351)
     this.pitIndex = -1; // nearest pit lane sample (search hint)
     this.pitS = 0; // distance along the pit lane (m)
     this.onPitLane = false; // driving in the pit lane (off the track, on the lane)
@@ -1167,6 +1168,7 @@ export class CarPhysics {
     const { x, z } = this.position;
     let q = T.query(x, z, this.trackIndex);
     this.onPitLane = this.inPitLane = false;
+    this.pitDy = 0;
     if (pit) {
       const pq = pit.query(x, z, this.onPitLane0 ? this.pitIndex : -1);
       this.pitIndex = pq.j;
@@ -1178,6 +1180,8 @@ export class CarPhysics {
         const s = pit.lapS(pq.s);
         const i = T.wrap(Math.round(s / T.ds));
         q = { i, s, lateral: (x - T.px[i]) * T.leftX(i) + (z - T.pz[i]) * T.leftZ(i) };
+        // the lane's surface is eased where the track beside it jumps in height (#351): ride on that
+        this.pitDy = pit.py[pq.j] - T.heightAt(s, q.lateral);
       }
       this.inPitLane = this.onPitLane && pq.s >= pit.limitStart && pq.s <= pit.limitEnd;
       this.onPitLane0 = nearLane;
@@ -1234,7 +1238,7 @@ export class CarPhysics {
    */
   groundUnder(w, i, lat, s, surface) {
     const T = this.track;
-    const road = T.heightAt(s, lat);
+    const road = T.heightAt(s, lat) + this.pitDy;
     let h = 0; // the kerb's own height on top
     const off = Math.abs(lat), left = lat > 0;
     if (surface === 'kerb') {
