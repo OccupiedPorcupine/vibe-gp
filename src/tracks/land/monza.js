@@ -12,13 +12,12 @@ export default {
     [792, 'R', -42, 42, 12, 102, 0.5], // Tribuna Parabolica (w179794158)
     [4176, 'R', -24, 24, 12, 0, 0.5], // Tribuna Uscita Ascari A (w194457688)
     [4318, 'L', -30, 30, 12, 0, 0.5], // Tribuna Ascari (w231260684)
-    [5059, 'R', -72, 72, 12, 14], // Tribuna Prima Variante Esterna (w231026019)
+    [5059, 'R', -72, 72, 12, 14, 0.5], // Tribuna Prima Variante Esterna (w231026019)
     [5397, 'R', -46, 46, 12, 72, 0.5], // Tribuna Alta Velocità (w231026018)
     [5585, 'R', -42, 42, 12, 0], // Tribuna Piscina (w231257063)
     [5696, 'L', -38, 38, 12, 0], // Tribuna Laterale Sinistra (w193647795)
     [5700, 'R', -36, 36, 12, 14, 0.5], // tribune (w194742580)
     [5778, 'L', -36, 36, 12, 0], // Tribuna Centrale (w193647796)
-
   ],
   notes: `Autodromo Nazionale di Monza: in the walled royal park north of Monza, woods all round,
     the old banked oval crossing over the lap between the Lesmos and Ascari, asphalt and gravel
