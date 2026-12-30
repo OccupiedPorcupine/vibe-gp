@@ -35,6 +35,7 @@ import { stepDebris } from './debris.js';
 import { PauseMenu } from './pause.js';
 import { createPerf } from './perf.js';
 import { createPost } from './post.js';
+import { volBackend } from './beams.js';
 
 // Night races: the key light is the floodlights, nearly overhead (short shadows under the
 // car, the way an evenly floodlit circuit looks), and a moon low in the sky.
@@ -116,6 +117,7 @@ async function start() {
   renderer.shadowMap.type = THREE.PCFShadowMap;
   document.getElementById('app').appendChild(renderer.domElement);
   await renderer.init();
+  volBackend.depth = !!renderer.backend.isWebGPUBackend; // the beams need the depth buffer (src/beams.js)
 
   // ?perf=1: frame / render-call / draw-call overlay and window.__perfReport (src/perf.js)
   // (the governor is declared below; this only runs once frames are drawn)
