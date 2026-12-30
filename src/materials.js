@@ -90,6 +90,8 @@ export function squareWave(x) {
 export const RAIN = new URLSearchParams(location.search).get('rain') === '1';
 export const wetness = uniform(RAIN ? 1 : 0);
 export const wetSpec = uniform(0.35);
+/** ?dry=0..1 (rain only, default 0.6): how much the racing line has dried by cars' passing (0 = wet all across). A guess. */
+export const DRY_LINE = RAIN ? Math.min(1, Math.max(0, parseFloat(new URLSearchParams(location.search).get('dry') ?? '0.6') || 0)) : 0;
 /** A colour node darkened when wet (`dark` = the factor at full wetness). */
 export const wetColour = (c, dark) => (RAIN ? c.mul(mix(float(1), float(dark), wetness)) : c);
 /** A roughness node lowered when wet: scaled by `gloss`, but not below `floor`. */
@@ -107,7 +109,6 @@ export function wetten(m, dark, gloss, floor) {
 export function asphaltMaterial({ street = false } = {}) {
   // (rain: Physical, to turn the reflectance down: a grey-sky mirror is ~2x brighter than the dry road near the car)
   const m = RAIN ? new THREE.MeshPhysicalNodeMaterial() : new THREE.MeshStandardNodeMaterial();
-  if (RAIN) m.specularIntensityNode = wetSpec; // (0.35 by day, 1 at night: set from main.js with the night level)
   const p = positionWorld.xz;
   const grain = fineGrain(p);
   const dist = length(cameraPosition.sub(positionWorld));
@@ -116,16 +117,26 @@ export function asphaltMaterial({ street = false } = {}) {
   // uv.y spans inner (0) -> outer (1) edge of the track; racing line sits near the middle
   const across = uv().y;
   const line = smoothstep(0.22, 0.0, abs(across.sub(0.5)));
-  const lined = wetColour(mix(base, color(0x1d1e20), line.mul(0.55)), 0.3);
+  // rain: the racing line is drier (cars wipe it), and puddles stand off the line in the low blobs of a slow noise (a guess:
+  // there is no drainage model). `wet` is the local wetness 0..1, `puddle` the standing-water share.
+  const wet = RAIN ? float(1).sub(line.mul(DRY_LINE)) : null;
+  const puddle = RAIN
+    ? smoothstep(0.6, 0.68, mx_fractal_noise_float(p.mul(0.33), 2).mul(0.5).add(0.5)).mul(float(1).sub(line.mul(0.9)))
+      .mul(smoothstep(0.1, 0.16, uv().y)).mul(smoothstep(0.9, 0.84, uv().y)).mul(smoothstep(90.0, 40.0, dist))
+    : null;
+  if (RAIN) m.specularIntensityNode = mix(wetSpec, float(1), puddle); // (wetSpec: 0.35 by day, 1 at night, set from main.js; standing water is a mirror)
+  const lined0 = mix(base, color(0x1d1e20), line.mul(0.55));
+  const lined = RAIN ? lined0.mul(mix(float(1), float(0.3), wet)).mul(mix(float(1), float(0.7), puddle)) : lined0;
   // painted white edge lines, their inner edges antialiased: the coverage of the line in
   // the pixel, so far down the road a line thinner than a pixel fades instead of breaking up
   const aa = max(fwidth(across), 1e-5);
   const edge = across.sub(0.965).div(aa).add(0.5).clamp(0, 1).add(float(0.035).sub(across).div(aa).add(0.5).clamp(0, 1)).clamp(0, 1);
   let col = mix(lined, wetColour(color(0xe8e8e8), 0.85), edge); // (wet paint is still bright)
-  const roughness = wetRough(mix(float(0.9), float(0.75), line).sub(grain.mul(0.08)), 0.3, 0.2);
+  const roughDry = mix(float(0.9), float(0.75), line).sub(grain.mul(0.08));
+  const roughness = RAIN ? mix(mix(roughDry, max(roughDry.mul(0.3), float(0.2)), wet), float(0.03), puddle) : roughDry;
   // aggregate: a fine stony bump, near the camera only
   const aggDry = smoothstep(40.0, 6.0, dist).mul(MOBILE ? 0 : 1);
-  const aggNear = RAIN ? aggDry.mul(float(1).sub(wetness.mul(0.6))) : aggDry; // (water fills the grain)
+  const aggNear = RAIN ? aggDry.mul(float(1).sub(wetness.mul(0.6))).mul(float(1).sub(puddle)) : aggDry; // (water fills the grain)
   let bumpH = grain.mul(aggNear);
   if (street) {
     // public-road asphalt: resurfaced patches (a different shade, sharp edges), transverse
