@@ -74,7 +74,7 @@ function run(id, seed, k) {
         flags.owe.set(debtor, { to: owed, until: flags.time + YELLOW.giveBack, sc: false, pit: false });
         if (forceYellow) flags.yellowAt = () => 0;
       }
-      const reach = debtor ? Math.max(...recent.get(debtor)) : 0;
+      const reach = debtor ? Math.max(...(recent.get(debtor) ?? [0])) : 0;
       if (debtor && k !== 'ai') {
         // its own give-back slowing set aside (the hook, or before it the debt hidden from it) ...
         if ('giveBackSpeed' in debtor.driver) debtor.driver.giveBackSpeed = () => Infinity;
