@@ -10,9 +10,12 @@ const ARROW_SCALE = 1.7;
 const GREEN = 0x22ff44;
 // The renderer's ACES tone mapping bleeds red and blue into any green (the best a plain
 // green can come out is a pale #8ee254). This linear input was solved numerically so that
-// it comes out of three's ACESFilmic curve as #22ff45: the negative red and blue cancel the
-// bleed. It goes in as outputNode because the regular material output clamps colours at 0.
-const VIVID = vec3(-2.016, 4.2, -0.462);
+// it comes out of three's ACESFilmic curve as about #1ce948: the negative red and blue cancel
+// the bleed. Its brightest channel stays at 1.1, under the bloom's threshold (post.js: 1.45,
+// plus the 0.25 ramp), so the marker doesn't glow (#140): a 4.2 gave #22ff45 but bloomed into a
+// big green blob close up. It goes in as outputNode because the regular material output clamps
+// colours at 0.
+const VIVID = vec3(-0.291, 1.1, -0.031);
 
 export class BoxMarker {
   constructor() {
