@@ -523,7 +523,6 @@ export class Car {
   buildParts() {
     const S = this.shape, D = this.D, M = this.mats, b = this.body;
     const { black } = this.common;
-    const F = FRONT_WING;
 
     // survival cell: the chassis from the front bulkhead to the firewall, the cockpit, the
     // driver and the halo; it never breaks
