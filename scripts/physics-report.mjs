@@ -21,6 +21,10 @@
 //    mediums. The median over `--seeds` driver seeds (default 3; one Nordschleife run came out
 //    36 s slow from an AI mishap), next to a real-life pole lap (REAL_POLE below, with
 //    sources), and speeds at named points (POINTS below).
+//  - The ideal lap and the AI's gap to it: a point-mass lap of the game's own car on the AI's racing
+//    line (scripts/ideal-lap.mjs, its limits and what it leaves out are documented there), the AI's
+//    lap against it in %, and a table of the seconds of the gap in braking zones, corners,
+//    accelerating zones and straights (the AI's speed trace against the ideal lap's).
 //  - Slope sensitivity: the same laps with TrackPath.gradeAt and vcurvAt stubbed to 0 on that
 //    track (physics sees a flat road; banking stays). The AI's speed plan (racingLine's crest
 //    caps and the learned profile in src/tracks/aipace.js) is the same in both, so this
@@ -42,6 +46,7 @@ const { CarPhysics, PARAMS, FUEL } = await import('../src/physics.js');
 const { TEAMS } = await import('../src/teams.js');
 const { Race, AIDriver, teamPace } = await import('../src/ai.js');
 const { formatTime } = await import('../src/race.js');
+const { idealLap, idealSplit, SPLIT_CLASSES } = await import('./ideal-lap.mjs');
 
 const dt = 1 / 120;
 const G = 9.81;
@@ -62,41 +67,7 @@ for (let k = 0; k < args.length; k++) {
   }
 }
 
-/**
- * Real-life pole laps (Q3, dry). 2025 where it was dry (the last season of the car generation
- * the game's car is modelled on); otherwise the latest dry one. The Nordschleife's 24h layout
- * has never had an F1 lap.
- */
-const REAL_POLE = {
-  albertpark: { time: 75.096, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Australian_Grand_Prix' },
-  suzuka: { time: 86.983, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Japanese_Grand_Prix' },
-  jeddah: { time: 87.294, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Saudi_Arabian_Grand_Prix' },
-  montreal: { time: 70.899, who: 'Russell, 2025', src: 'https://en.wikipedia.org/wiki/2025_Canadian_Grand_Prix' },
-  monaco: { time: 69.954, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Monaco_Grand_Prix' },
-  barcelona: { time: 71.546, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Spanish_Grand_Prix' },
-  silverstone: { time: 84.892, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_British_Grand_Prix' },
-  spa: { time: 100.562, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Belgian_Grand_Prix' },
-  hungaroring: { time: 75.372, who: 'Leclerc, 2025', src: 'https://en.wikipedia.org/wiki/2025_Hungarian_Grand_Prix' },
-  zandvoort: { time: 68.662, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Dutch_Grand_Prix' },
-  monza: { time: 78.792, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Italian_Grand_Prix' },
-  baku: { time: 101.117, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Azerbaijan_Grand_Prix' },
-  singapore: { time: 89.158, who: 'Russell, 2025', src: 'https://en.wikipedia.org/wiki/2025_Singapore_Grand_Prix' },
-  bahrain: { time: 89.841, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Bahrain_Grand_Prix' },
-  mexico: { time: 75.586, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Mexico_City_Grand_Prix' },
-  shanghai: { time: 90.641, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Chinese_Grand_Prix' },
-  redbullring: { time: 63.971, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_Austrian_Grand_Prix' },
-  istanbul: { time: 82.868, who: 'Hamilton, 2021 Turkish GP (fastest Q3 lap; Bottas started on pole at 1:22.998 after Hamilton\'s grid penalty)', src: 'https://www.formula1.com/en/latest/article/bottas-claims-pole-for-turkish-gp-as-fastest-driver-hamilton-takes-grid.3CPZb4CsFHQMas7ibSfSF3' },
-  portimao: { time: 76.652, who: 'Hamilton, 2020 Portuguese GP (the circuit has hosted two GPs; 2021 pole was 1:18.750)', src: 'https://www.fia.com/news/f1-hamilton-edges-bottas-tenth-second-claim-pole-portugal' },
-  lusail: { time: 79.387, who: 'Piastri, 2025', src: 'https://www.formula1.com/en/results/2025/races/1275/qatar/qualifying' },
-  miami: { time: 86.204, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Miami_Grand_Prix' },
-  cota: { time: 92.51, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_United_States_Grand_Prix' },
-  interlagos: { time: 69.511, who: 'Norris, 2025', src: 'https://en.wikipedia.org/wiki/2025_S%C3%A3o_Paulo_Grand_Prix' },
-  // 2025's pole (1:47.934) was set on intermediates in the wet
-  lasvegas: { time: 92.312, who: 'Russell, 2024', src: 'https://en.wikipedia.org/wiki/2024_Las_Vegas_Grand_Prix' },
-  yasmarina: { time: 82.207, who: 'Verstappen, 2025', src: 'https://en.wikipedia.org/wiki/2025_Abu_Dhabi_Grand_Prix' },
-  imola: { time: 74.67, who: 'Piastri, 2025', src: 'https://en.wikipedia.org/wiki/2025_Emilia_Romagna_Grand_Prix' },
-  nurburgring: { time: 85.269, who: 'Bottas, 2020 Eifel GP', src: 'https://en.wikipedia.org/wiki/2020_Eifel_Grand_Prix' },
-};
+const { REAL_POLE } = await import('./real-poles.mjs');
 
 /**
  * Named points per track, from the corners in its file. min: the slowest point within 75 m of
@@ -474,11 +445,13 @@ function trackReport(def) {
   const seeds = Array.from({ length: opt.seeds }, (_, k) => k + 1);
   const pts = POINTS[def.id] ?? [];
   const runs = {};
+  const ideal = idealLap(P); // the car's own limits on the racing line (scripts/ideal-lap.mjs)
   for (const flat of [false, true]) {
     setFlat(P, flat);
     runs[flat ? 'flat' : 'real'] = seeds.map((seed) => {
       const r = aiLaps(P, seed);
-      return { seed, laps: r.laps, best: r.best, wall: r.wall, off: r.off, vmax: r.vmax * KMH, points: pts.map((pt) => pointSpeed(def, P, r.trace, pt) * KMH) };
+      const split = r.best && !flat ? idealSplit(P, ideal, r.trace, r.best - ideal.time) : null;
+      return { seed, laps: r.laps, best: r.best, wall: r.wall, off: r.off, vmax: r.vmax * KMH, points: pts.map((pt) => pointSpeed(def, P, r.trace, pt) * KMH), split };
     });
   }
   setFlat(P, false);
@@ -501,6 +474,8 @@ function trackReport(def) {
     elevationRange: P.elevationRange,
     maxGrade: Math.abs(P.grade[gi]),
     pole: REAL_POLE[def.id] ?? null,
+    ideal: ideal.time,
+    split: Object.fromEntries(SPLIT_CLASSES.map((c) => [c, median(runs.real.map((r) => r.split?.[c] ?? null))])),
     points: pts.map((p) => p.name),
     real: sum('real'),
     flat: sum('flat'),
@@ -576,8 +551,8 @@ console.log('|---|---|---|---|');
 for (const s of out.skidpad) console.log(`| ${s.target} km/h | ${fmt(s.g, 2)} g${s.limit ? '' : ' (no limit found)'} | ${fmt(s.speed, 0)} km/h | ${fmt(s.radius, 0)} m |`);
 
 console.log(`\n### Per track: AI at expert, alone, best of 2 laps (median of ${opt.seeds} seeds), real slopes vs flattened (gradeAt, vcurvAt = 0)\n`);
-console.log('| track | elev. range / max grade | AI lap | real pole | AI / pole | flattened | flat - real | seeds spread | top speed real / flat |');
-console.log('|---|---|---|---|---|---|---|---|---|');
+console.log('| track | elev. range / max grade | AI lap | real pole | AI / pole | ideal lap | AI / ideal | flattened | flat - real | seeds spread | top speed real / flat |');
+console.log('|---|---|---|---|---|---|---|---|---|---|---|');
 const pointRows = [];
 for (const def of defs) {
   const r = trackReport(def);
@@ -586,8 +561,18 @@ for (const def of defs) {
   const ratio = pole && r.real.best ? `${((r.real.best / pole - 1) * 100).toFixed(1)}%`.replace(/^(?!-)/, '+') : '--';
   // a run with wall contact, over 0.5 s off the track, or no lap time
   const warn = r.real.unclean || r.flat.unclean ? ` (unclean runs: real ${r.real.unclean}/${opt.seeds}, flat ${r.flat.unclean}/${opt.seeds})` : '';
-  console.log(`| ${r.name} | ${fmt(r.elevationRange, 0)} m / ${fmt(r.maxGrade * 100, 1)}% | ${formatTime(r.real.best)} | ${pole ? `${formatTime(pole)} (${r.pole.who})` : '--'} | ${ratio} | ${formatTime(r.flat.best)} | ${signed(r.flat.best - r.real.best)} s${warn} | ${fmt(r.real.spread[1] - r.real.spread[0], 2)} s | ${fmt(r.real.vmax, 0)} / ${fmt(r.flat.vmax, 0)} km/h |`);
+  console.log(`| ${r.name} | ${fmt(r.elevationRange, 0)} m / ${fmt(r.maxGrade * 100, 1)}% | ${formatTime(r.real.best)} | ${pole ? `${formatTime(pole)} (${r.pole.who})` : '--'} | ${ratio} | ${formatTime(r.ideal)} | ${r.real.best ? `+${((r.real.best / r.ideal - 1) * 100).toFixed(1)}%` : '--'} | ${formatTime(r.flat.best)} | ${signed(r.flat.best - r.real.best)} s${warn} | ${fmt(r.real.spread[1] - r.real.spread[0], 2)} s | ${fmt(r.real.vmax, 0)} / ${fmt(r.flat.vmax, 0)} km/h |`);
   r.points.forEach((name, j) => pointRows.push(`| ${r.name} | ${name} | ${fmt(r.real.points[j], 0)} | ${fmt(r.flat.points[j], 0)} | ${signed(r.flat.points[j] - r.real.points[j], 0)} |`));
+}
+if (out.tracks.length) {
+  console.log('\n### Where the AI loses to the car\'s limit (seconds of the AI lap beyond the ideal lap, by what the car is doing there; median of seeds)\n');
+  console.log('| track | AI - ideal | braking zones | corners | accelerating | straights |');
+  console.log('|---|---|---|---|---|---|');
+  for (const r of out.tracks) {
+    if (!r.real.best) continue;
+    console.log(`| ${r.name} | ${signed(r.real.best - r.ideal, 1)} s | ${SPLIT_CLASSES.map((c) => `${signed(r.split[c], 1)} s`).join(' | ')} |`);
+  }
+  console.log('\nThe ideal lap is a point-mass lap of the game\'s own car on the AI\'s racing line (scripts/ideal-lap.mjs); it leaves out the transients, the weight shifting between wheels, the gearbox, brake and tyre temperature, wear and the road\'s slopes. The split reads the AI\'s speed trace against the ideal lap\'s speeds, scaled to the whole gap.');
 }
 if (pointRows.length) {
   console.log('\n### Speeds at named points (km/h, best lap, median of seeds)\n');
