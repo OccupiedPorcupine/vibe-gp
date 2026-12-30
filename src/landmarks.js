@@ -940,8 +940,8 @@ export function buildLandmarks(P, field, land, group, def, city) {
   const plan = planLandmarks(P, def, land);
   for (const d of plan.dropped) console.warn(`landmarks ${def.id}: ${d.name} left out (${d.why})`);
   const facade = new Map(), plain = new Map(), lamps = new Builder(), skins = new Builder(), spires = new Builder(), plumes = new Builder(), leds = new Map(); // (leds: LED colour -> builder)
-  const tile = (map, x, z) => {
-    const k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
+  const tile = (map, x, z, scale = 1) => {
+    const k = scale > 1 ? 'far' : `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`; // (far towers all in one tile)
     if (!map.has(k)) map.set(k, new Builder());
     return map.get(k);
   };
@@ -969,7 +969,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
     }
   }
   for (const p of plan.parts) {
-    const pl = new Plain(tile(plain, p.x ?? 0, p.z ?? 0));
+    const pl = new Plain(tile(plain, p.x ?? 0, p.z ?? 0, p.far ? 12 : 1)); // (far towers, the skyline: big tiles, a handful of draw calls)
     if (p.kind === 'tower') {
       const base = baseAt(p.it, p.x, p.z);
       buildTower(tile(facade, p.x, p.z), pl, p, Math.min(base, field.sample(p.x, p.z).y) - 1, base, MOBILE);
@@ -993,7 +993,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
       const base = baseAt(p.it, p.x, p.z);
       const ground = Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y));
       if (p.far && MOBILE) { solidPrism(pl, p.ring, ground - 1, base + p.it.h, hex(p.it.color ?? 0xb9c4cc)); cap(pl, p.ring, base + p.it.h, hex(0x8f8a82), [0.85, 0]); } // Low: a plain prism
-      else buildBlock(tile(facade, p.x, p.z), pl, p, base, ground);
+      else buildBlock(tile(facade, p.x, p.z, p.far ? 12 : 1), pl, p, base, ground);
       if (p.shell && !MOBILE) {
         const led = p.it.shell.led ?? 0x35c9ff;
         if (!leds.has(led)) leds.set(led, new Builder());
