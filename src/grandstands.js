@@ -198,7 +198,7 @@ function concreteMaterial() {
 
 /**
  * Roof sheeting: painted metal. The top gets only a light dusting; the underside, the only side
- * seen from the track, gets grime and damp at the edges and the front lip (the beams' own steel is the steel material; uv runs 0..1 across
+ * seen from the track, gets grime and damp at the sides, the front lip and, lighter, the back (the beams' own steel is the steel material; uv runs 0..1 across
  * the whole roof: u along it, v from the back to the front edge), darker and more matte there, patchy.
  */
 function roofMaterial() {
@@ -209,7 +209,8 @@ function roofMaterial() {
   const under = step(n.y, float(-0.3)); // facing down
   const u = uv().x, v = uv().y;
   const dust = smoothstep(0.5, 0.7, tnoise(p.xz, 0.2).r.mul(0.6).add(tnoise(p.xz, 0.9).b.mul(0.4))).mul(0.3);
-  const edge = max(smoothstep(0.75, 1.0, abs(u.mul(2.0).sub(1.0))), smoothstep(0.8, 1.0, v)); // near the roof's edges and its front lip
+  // damp where the roof ends: its two sides and the front lip (v = 0 is the leading edge with the fascia, v = 1 the back against the stand), a lighter band at the back
+  const edge = max(smoothstep(0.75, 1.0, abs(u.mul(2.0).sub(1.0))), max(smoothstep(0.25, 0.0, v), smoothstep(0.88, 1.0, v).mul(0.5)))
   const blot = tnoise(p.xz, 0.4).g;
   const damp = edge.mul(smoothstep(0.3, 0.6, blot).mul(0.7).add(0.3)).add(smoothstep(0.5, 0.75, blot).mul(0.25)).clamp(0, 1).mul(under).mul(near.mul(0.6).add(0.4));
   const base = mix(color(0xe9ebed), color(0xb9b6ac), dust.mul(float(1).sub(under)));
