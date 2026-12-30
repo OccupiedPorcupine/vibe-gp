@@ -12,7 +12,7 @@ import { LapTimer, StartLights, formatTime } from './race.js';
 import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
 import { setHorizon } from './horizon.js';
-import { RAIN, cloudCover, skyNode, nightSkyNode, twilightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
+import { RAIN, wetSpec, cloudCover, skyNode, nightSkyNode, twilightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
 import { setFloodMask, nightU, floodU, setGlow, FloodlightPool } from './night.js';
 import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR } from './land.js';
 import { sunFor, RACE_HOURS, nightAmount, sunsetGlow } from './sun.js';
@@ -300,6 +300,7 @@ async function start() {
     const s = sunFor(duskDef, frac * RACE_HOURS), el = s.elevation, n = nightAmount(el);
     sunDirU.value.set(...s.dir);
     nightU.value = n;
+    wetSpec.value = 0.35 + 0.65 * n;
     sunsetU.value = sunsetGlow(el);
     floodU.value = Math.min(1, Math.max(0, (n - 0.2) / 0.55)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (n - 0.2) / 0.55)));
     haze.density.value = ATMOSPHERE.day.haze + (ATMOSPHERE.night.haze - ATMOSPHERE.day.haze) * n;
@@ -341,6 +342,7 @@ async function start() {
     keyDir = a.key.dir;
     renderer.toneMappingExposure = a.exposure;
     nightU.value = night ? 1 : 0;
+    wetSpec.value = night ? 1 : 0.35;
     floodU.value = 1;
     shadeDay.value = night ? 0 : 1;
     duskDef = null;
@@ -507,7 +509,7 @@ async function start() {
   let gradeName = 'day';
   const applyGrade = (def) => {
     if (def) gradeName = new URLSearchParams(location.search).get('gradeset') ?? def.grade ?? (def.night ? 'night' : 'day'); // (?gradeset=desert: try a preset)
-    if (RAIN && gradeName === 'day') gradeName = 'rain'; // (?rain=1: a day race gets the rain grade)
+    if (RAIN && gradeName !== 'night') gradeName = 'rain'; // (?rain=1: any day-time look, desert or broadcast too, gets the rain grade)
     if (duskDef && gradeName === 'night') post?.blendGrade(RAIN ? 'rain' : 'day', 'night', nightU.value, settings.get('grade') / 100);
     else post?.setGrade(gradeName, settings.get('grade') / 100);
   };

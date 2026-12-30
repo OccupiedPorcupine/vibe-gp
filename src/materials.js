@@ -89,6 +89,7 @@ export function squareWave(x) {
  */
 export const RAIN = new URLSearchParams(location.search).get('rain') === '1';
 export const wetness = uniform(RAIN ? 1 : 0);
+export const wetSpec = uniform(0.35);
 /** A colour node darkened when wet (`dark` = the factor at full wetness). */
 export const wetColour = (c, dark) => (RAIN ? c.mul(mix(float(1), float(dark), wetness)) : c);
 /** A roughness node lowered when wet: scaled by `gloss`, but not below `floor`. */
@@ -104,7 +105,9 @@ export function wetten(m, dark, gloss, floor) {
 
 /** Tarmac: fine grain noise + a darker rubbered-in racing line. */
 export function asphaltMaterial({ street = false } = {}) {
-  const m = new THREE.MeshStandardNodeMaterial();
+  // (rain: Physical, to turn the reflectance down: a grey-sky mirror is ~2x brighter than the dry road near the car)
+  const m = RAIN ? new THREE.MeshPhysicalNodeMaterial() : new THREE.MeshStandardNodeMaterial();
+  if (RAIN) m.specularIntensityNode = wetSpec; // (0.35 by day, 1 at night: set from main.js with the night level)
   const p = positionWorld.xz;
   const grain = fineGrain(p);
   const dist = length(cameraPosition.sub(positionWorld));
@@ -113,7 +116,7 @@ export function asphaltMaterial({ street = false } = {}) {
   // uv.y spans inner (0) -> outer (1) edge of the track; racing line sits near the middle
   const across = uv().y;
   const line = smoothstep(0.22, 0.0, abs(across.sub(0.5)));
-  const lined = wetColour(mix(base, color(0x1d1e20), line.mul(0.55)), 0.5);
+  const lined = wetColour(mix(base, color(0x1d1e20), line.mul(0.55)), 0.3);
   // painted white edge lines, their inner edges antialiased: the coverage of the line in
   // the pixel, so far down the road a line thinner than a pixel fades instead of breaking up
   const aa = max(fwidth(across), 1e-5);
