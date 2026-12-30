@@ -24,6 +24,9 @@ import { pass, mrt, output, velocity, renderOutput, Fn, max, mix, smoothstep, ve
 import { traa } from 'three/addons/tsl/display/TRAANode.js';
 import { smaa } from 'three/addons/tsl/display/SMAANode.js';
 import { bloom } from 'three/addons/tsl/display/BloomNode.js';
+import { godrays } from 'three/addons/tsl/display/GodraysNode.js';
+import { bilateralBlur } from 'three/addons/tsl/display/BilateralBlurNode.js';
+import { depthAwareBlend } from 'three/addons/tsl/display/depthAwareBlend.js';
 import { GRAPHICS, MOBILE } from './quality.js';
 import { starSize, bloomBoost } from './materials.js';
 
@@ -40,13 +43,13 @@ const brightestChannelHighPass = Fn(({ input, threshold, smoothWidth }) => {
 });
 
 /** The post-processing pipeline for the main view, or null where it's off (anything but High). */
-export function createPost(renderer, scene, camera) {
+export function createPost(renderer, scene, camera, sun) {
   if (GRAPHICS !== 'high' || MOBILE || params.get('post') === '0') return null;
-  return new Post(renderer, scene, camera);
+  return new Post(renderer, scene, camera, sun);
 }
 
 class Post {
-  constructor(renderer, scene, camera) {
+  constructor(renderer, scene, camera, sun) {
     this.renderer = renderer;
     this.scene = scene;
     this.camera = camera;
@@ -59,11 +62,22 @@ class Post {
     if (renderer.reversedDepthBuffer) this.scenePass.renderTarget.depthTexture.type = THREE.FloatType;
     this.pipeline = new THREE.RenderPipeline(renderer);
     const color = this.scenePass.getTextureNode('output');
-    let image = color;
+    let shafted = color; // (the scene colour, with the sun shafts added when they're on)
+    // sun shafts (#362): GodraysNode raymarches the sun's shadow map (the box that follows the car), blurred and blended by depth,
+    // on the scene colour, before the anti-aliasing. ?rays=0 leaves it out.
+    if (sun && params.get('rays') !== '0') {
+      const depth = this.scenePass.getTextureNode('depth');
+      this.rays = godrays(depth, camera, sun);
+      this.rays.raymarchSteps.value = 40;
+      if (params.get('raysd')) { this.rays.density.value = +params.get('raysd'); this.rays.maxDensity.value = 1; }
+      const blurred = bilateralBlur(this.rays.getTextureNode()).getTextureNode();
+      shafted = depthAwareBlend(color, blurred, depth, camera, { blendColor: new THREE.Color(0xfff2dd), edgeRadius: 2, edgeStrength: 2 });
+    }
+    let image = shafted;
     if (aa === 'traa') {
       this.scenePass.setMRT(mrt({ output, velocity }));
       const depth = this.scenePass.getTextureNode('depth');
-      image = traa(color, depth, this.scenePass.getTextureNode('velocity'), camera);
+      image = traa(shafted, depth, this.scenePass.getTextureNode('velocity'), camera);
       starSize.value = 1.5; // stars under a pixel fade out of the blended frames (materials.js)
     }
     if (params.get('bloom') !== '0') {

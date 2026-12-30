@@ -171,7 +171,6 @@ async function start() {
 
   const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 4000);
   // Graphics: High draws the main view through post-processing (src/post.js); null elsewhere
-  const post = createPost(renderer, scene, camera);
   camera.layers.enable(MIRROR_LAYER); // mirror glass is only drawn by the main view
 
   const sun = new THREE.DirectionalLight(0xfff2dd, 2.2);
@@ -186,6 +185,7 @@ async function start() {
   sun.shadow.bias = -0.0005;
   sun.shadow.normalBias = 0.02;
   scene.add(sun, sun.target);
+  const post = createPost(renderer, scene, camera, sun);
 
   // ---- the quality governor (Graphics on Auto or Low; quality.js): when frames stutter it
   // steps down this ladder, cheapest visible change first, and never back up until the next
