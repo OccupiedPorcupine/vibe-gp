@@ -4,6 +4,7 @@ import { formatTime } from './race.js';
 import { COMPOUND_LIST, TYRE } from './tyres.js';
 import { DAMAGE } from './damage.js';
 import { YELLOW } from './flags.js';
+import { STATE } from './ai.js';
 
 /** Pirelli-style tyre badge: black tyre, compound-coloured ring and letter. */
 function compoundIcon(c) {
@@ -27,6 +28,8 @@ function changed(el, key, v) {
 const setText = (el, v) => changed(el, '#text', (v = String(v))) && (el.textContent = v);
 const setStyle = (el, prop, v) => changed(el, prop, v) && el.style.setProperty(prop, v);
 const setAttr = (el, name, v) => changed(el, '@' + name, v) && el.setAttribute(name, v);
+const RACECRAFT_NEAR = 200; // m: how far from your car a PASS or DEF tag shows in the tower (#160)
+const RACECRAFT_FROM = 8; // s after the green: the start's bunch has everyone closing on everyone
 const SVG = 'http://www.w3.org/2000/svg';
 
 /**
@@ -339,6 +342,23 @@ export class Hud {
     const room = rowH ? Math.floor((innerHeight - list.getBoundingClientRect().top - (matchMedia('(pointer: coarse)').matches ? 120 : 10)) / rowH) : race.order.length;
     const shownRows = towerRows(race.order, room, [race.player, this.watching]);
     tower.classList.toggle('trimmed', shownRows.length < race.order.length);
+    // racecraft tags (#160), read from what the AI already works out (entry.state: 'overtake' | 'defend'): PASS for a
+    // car going for the one ahead, DEF for one holding off a faster car behind it, for the cars within RACECRAFT_NEAR m
+    // of the one you drive. The player's own row says ATTACKED while a car in the overtake state is on its tail
+    // (the same range and width the AI scores a car ahead by).
+    const meE = race.player, near = (a, b) => { const d = b.physics.trackS - a.physics.trackS; return d - Math.round(d / L) * L; };
+    const attacked = race.sinceGreen >= RACECRAFT_FROM && !meE.finished && !meE.retired && race.ai.some((o) => {
+      if (o.state !== 'overtake' || o.retired || o.finished) return false;
+      const d = near(o, meE);
+      return d > 0 && d < STATE.range && Math.abs(o.physics.lateral - meE.physics.lateral) < STATE.width;
+    });
+    const tagOf = (e) => {
+      if (e.isPlayer) return attacked ? ['def', 'ATTACKED', 'A car is on your tail and going for the pass'] : null;
+      if (race.sinceGreen < RACECRAFT_FROM || e.retired || e.finished || e.physics.onPitLane || Math.abs(near(meE, e)) > RACECRAFT_NEAR) return null;
+      if (e.state === 'overtake') return ['pass', 'PASS', 'Going for the car ahead'];
+      if (e.state === 'defend') return ['def', 'DEF', 'Holding off the car behind'];
+      return null;
+    };
     const rows = shownRows.map((e) => {
       if (!e) return '<li class="gap"><span class="p">···</span></li>';
       let gap = '';
@@ -353,6 +373,7 @@ export class Hud {
         const down = Math.floor((leader.progress - e.progress) / L);
         gap = down >= 1 ? `+${down} LAP${down > 1 ? 'S' : ''}` : `+${race.gapTo(e, leader).toFixed(1)}`;
       }
+      let tag;
       const name = e.isPlayer ? 'YOU' : e.racer.code;
       // the tyre each car is on, in its sidewall colour (and the AI's driving style on hover)
       const c = e.physics.compound;
@@ -361,7 +382,7 @@ export class Hud {
       const title = ` title="${e.isPlayer ? '' : `${e.racer.name} · ${e.team.name} · `}${e.style ? `${e.style.name} driver · ` : ''}${c ? `${c.name.toLowerCase()}s · ` : ''}${stops}"`;
       const pit = gap === 'PIT' ? ' pit' : '';
       const watch = e === this.watching ? ' watch' : '';
-      return `<li data-i="${race.entries.indexOf(e)}"${title} class="${e.isPlayer ? 'me' : ''}${e.finished ? ' done' : ''}${e.retired ? ' out' : ''}${pit}${watch}"><span class="p">${e.position}</span><i style="background:${e.team.ui.primary}"></i><span>${name}</span>${tyre}<span class="gap">${gap}${e.penalty && !e.retired ? `<small class="pen" title="Time penalty (overtaking or speeding under yellow)">+${e.penalty}s</small>` : ''}</span></li>`;
+      return `<li data-i="${race.entries.indexOf(e)}"${title} class="${e.isPlayer ? 'me' : ''}${e.finished ? ' done' : ''}${e.retired ? ' out' : ''}${pit}${watch}"><span class="p">${e.position}</span><i style="background:${e.team.ui.primary}"></i><span>${name}${(tag = tagOf(e)) ? `<em class="rc ${tag[0]}" title="${tag[2]}">${tag[1]}</em>` : ''}</span>${tyre}<span class="gap">${gap}${e.penalty && !e.retired ? `<small class="pen" title="Time penalty (overtaking or speeding under yellow)">+${e.penalty}s</small>` : ''}</span></li>`;
     });
     list.innerHTML = rows.join('');
   }

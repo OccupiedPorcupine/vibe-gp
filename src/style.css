@@ -918,3 +918,8 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 .standings li.gap { cursor: default; color: #9aa3b5; line-height: 1; }
 .standings li.gap:hover { background: none; }
 .standings li.gap .p { grid-column: 1 / -1; text-align: center; letter-spacing: 0.3em; }
+
+/* the timing tower's racecraft tags (#160): PASS (going for the car ahead), DEF (holding off the one behind), ATTACKED (you) */
+.standings .rc { font-style: normal; font-size: 8px; font-weight: 800; letter-spacing: 0.06em; margin-left: 5px; padding: 0 3px; border-radius: 3px; vertical-align: 1px; }
+.standings .rc.pass { background: #ff8a3c; color: #14100a; }
+.standings .rc.def { background: #3d7bff; color: #fff; }
