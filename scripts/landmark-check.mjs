@@ -152,6 +152,12 @@ for (let def of defs) {
       continue;
     }
     if (!parts.length) continue;
+    // (a block's diagrid, High only, stands 0.6 m proud of its walls: planLandmarks leaves it off where that reaches the corridor, which is a failure here)
+    for (const p of parts) {
+      if (!p.it.shell) continue;
+      const js = p.shell && judge(p.shell);
+      if (!p.shell || js.bad || js.stand) fail(it.name, 'its diagrid was left off: it would reach into the corridor');
+    }
     const j = parts.map((p) => judge(p.outline));
     const bad = j.reduce((s, x) => s + x.bad + x.stand, 0), margin = Math.min(...j.map((x) => x.margin));
     if (bad) fail(it.name, `${bad} outline points in the corridor or on a stand`);
