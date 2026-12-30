@@ -9,6 +9,7 @@ import {
 import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
 import { landSample, landShade } from './land.js';
 import { ANISOTROPY } from './quality.js';
+import { sandRipples, pebbles, cracks } from './groundDetail.js';
 
 /**
  * A colour (or number) as a uniform rather than a constant. A constant is written into the
@@ -183,6 +184,24 @@ export function grassMaterial(ground = 'grass') {
     meadow = mix(meadow, color(0xa8875a), smoothstep(0.6, 0.85, mid).mul(0.5));
     meadow = mix(meadow, color(0xe2c89a), smoothstep(0.4, 0.15, mid).mul(0.4));
     lawn = mix(color(0xb8946a), color(0xc4a274), macro.mul(0.6).add(mid.mul(0.4)));
+    // wind ripples (crests a little paler) and dark pebbles scattered over the flats
+    const rip = sandRipples(p, mid, smoothstep(70.0, 12.0, dist));
+    const peb = pebbles(p, 0.28, smoothstep(45.0, 8.0, dist)).mul(smoothstep(0.35, 0.65, macro));
+    meadow = mix(meadow, color(0xe6cfa2), rip.mul(0.4));
+    meadow = mix(meadow, color(0x6f5a43), peb.mul(0.7));
+  } else if (ground === 'dry') {
+    // dry Mediterranean ground: straw and khaki grass, bare tan soil, a few green patches
+    meadow = mix(color(0x9b8c4f), color(0xb8a566), macro);
+    meadow = mix(meadow, color(0xa9835a), smoothstep(0.58, 0.8, mid).mul(0.55)); // bare soil
+    meadow = mix(meadow, color(0x6c7a3c), smoothstep(0.36, 0.14, mid).mul(0.5)); // a green hollow
+    lawn = mix(color(0x978f48), color(0xaa9e58), macro.mul(0.6).add(mid.mul(0.4)));
+  } else if (ground === 'tropical') {
+    // lush wet grass with the red laterite earth showing through where it is bare
+    meadow = mix(color(0x2f6a22), color(0x438a2c), macro);
+    meadow = mix(meadow, color(0x9a4a2c), smoothstep(0.52, 0.72, mid).mul(0.9)); // red earth
+    meadow = mix(meadow, color(0x24521a), smoothstep(0.4, 0.15, mid).mul(0.5));
+    lawn = mix(color(0x3a8228), color(0x4a9631), macro.mul(0.6).add(mid.mul(0.4)));
+    lawn = mix(lawn, color(0x9a4a2c), smoothstep(0.66, 0.82, mid).mul(0.6));
   } else {
     // meadow: olive to fresh green, with darker lush hollows and dry patches
     meadow = mix(color(0x4a6a2a), color(0x617f34), macro);
@@ -212,7 +231,10 @@ export function grassMaterial(ground = 'grass') {
   m.metalnessNode = float(0.0);
   // blade-scale bumpiness breaks up the flat, plastic sheen in low sun
   const blades = tnoise(p, 6.0 / 16).b.mul(0.6).add(tnoise(p, 19.0 / 32).a.mul(0.4));
-  m.normalNode = bumpMap(blades.mul(near), 0.35);
+  let bumpH = blades.mul(near);
+  if (ground === 'desert') bumpH = sandRipples(p, mid, smoothstep(70.0, 12.0, dist)).mul(1.6).add(blades.mul(near).mul(0.2));
+  else if (ground === 'dry') bumpH = bumpH.add(cracks(p, mid, smoothstep(40.0, 8.0, dist)).mul(-0.5).mul(smoothstep(0.55, 0.8, mid)));
+  m.normalNode = bumpMap(bumpH, ground === 'desert' ? 0.5 : 0.35);
   return m;
 }
 

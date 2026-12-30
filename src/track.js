@@ -137,7 +137,7 @@ export class Track {
     const sc = this.def.scenery ?? {};
     const grass = sc.paved
       ? pavedMaterial({ paint: sc.paint })
-      : grassMaterial(sc.desert ? 'desert' : sc.dunes ? 'dunes' : sc.cityGround ?? sc.city ? 'city' : 'grass');
+      : grassMaterial(sc.ground ?? (sc.desert ? 'desert' : sc.dunes ? 'dunes' : sc.cityGround ?? sc.city ? 'city' : 'grass'));
     this.field = new TerrainField(P);
     yield [0.18, 'Mapping the land around it'];
     // real land cover (src/land.js): the terrain dips under its water, so before the mesh
