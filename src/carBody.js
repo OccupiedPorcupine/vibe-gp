@@ -37,10 +37,11 @@ const RIM_FRAC = 0.65; // the 18-inch rim's bead radius as a share of the tyre's
 
 /**
  * The front wing. span: the half-span to the endplate's inner face; with the 12 mm
- * endplate its outer face is at Y = 897 mm, inside the 2026 limit of 900 (C3.10). Each half
- * hinges off the neutral centre section at `hinge`; the pivot is where it would bend in a hit.
+ * endplate, its top turned out by `curl`, its outer face is at most Y = 897 mm, inside the
+ * 2026 limit of 900 (C3.10). Each half hinges off the neutral centre section at `hinge`; the
+ * pivot is where it would bend in a hit.
  */
-export const FRONT_WING = { span: 0.885, hinge: 0.3, pivotY: 0.1, pivotZ: 2.62, centreY: 0.13, plate: 0.012 };
+export const FRONT_WING = { curl: 0.02, span: 0.865, hinge: 0.3, pivotY: 0.1, pivotZ: 2.62, centreY: 0.13, plate: 0.012 };
 export const REAR_WING = { span: 0.5, pivot: [0, 0.95, -2.45], plate: 0.014 };
 
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -56,9 +57,26 @@ function monoRing(S, [z, w, h, y], n) {
   return roundedSection(w, h, n, S.monocoquePower, y, S.monocoqueFlat).map(([x, yy]) => [x, yy, z]);
 }
 
+/**
+ * The monocoque table as a curve z -> [z, width, height, centre y], with the nose's last
+ * half metre dipping so its tip sits down on the front wing's main plane (the 2026 nose
+ * meets the wing; the team tables give the nose's line above it).
+ */
+const NOSE_DIP = { from: 2.45, wingTop: 0.094 };
+function monoCurve(S) {
+  const f = tableCurve(S.monocoque);
+  const [zt, , ht, yt] = S.monocoque[0];
+  const dip = Math.max(0, yt - (ht / 2) * (1 - S.monocoqueFlat) - NOSE_DIP.wingTop);
+  return (z) => {
+    const r = f(z);
+    if (z > NOSE_DIP.from) r[3] -= dip * smooth((z - NOSE_DIP.from) / (zt - NOSE_DIP.from));
+    return r;
+  };
+}
+
 /** The monocoque table between z0 (front) and z1, as a smooth shell. tip: round off the front. */
 export function monocoqueShell(S, z0, z1, D, { tip = false, capStart = true, capEnd = true } = {}) {
-  const f = tableCurve(S.monocoque);
+  const f = monoCurve(S);
   let rings = stations(z0, z1, D.step).map((z) => monoRing(S, f(z), D.ring));
   if (tip) rings = [...domeRings(rings[0], 1, 0.035).reverse(), ...rings];
   return smoothLoft(rings, { capStart, capEnd });
@@ -66,7 +84,7 @@ export function monocoqueShell(S, z0, z1, D, { tip = false, capStart = true, cap
 
 /** The monocoque section (z, width, height, centre y) at z. */
 export function monoAt(S, z) {
-  return tableCurve(S.monocoque)(z);
+  return monoCurve(S)(z);
 }
 
 /**
@@ -240,20 +258,38 @@ export function diffuser(D) {
 
 /**
  * The front wing's elements as functions of span position x: { z, y, chord, t, camber,
- * angle }. 0 main plane, 1 first flap (fixed), 2 and 3 the active-aero flaps. Inboard they
- * run low and flat under the nose (the neutral section); outboard they rise towards the
- * endplates (sweep: the team's frontWingSweep).
+ * angle } (z, y: the chord's centre). 0 main plane, 1 first flap (fixed), 2 and 3 the
+ * active-aero flaps (the 2026 two-element flap). Each element starts just above and ahead of
+ * the trailing edge of the one before, so the slot gaps between them stay open across the
+ * span. Inboard (the neutral section under the nose) they lie low and flat; outboard they
+ * turn up steeper, element by element, and sweep back into the endplates (sweep: the team's
+ * frontWingSweep, how much they rise).
  */
 export function frontElements(sweepK = 1) {
   const F = FRONT_WING;
-  const t = (x) => smooth((Math.abs(x) - 0.22) / 0.62) * sweepK;
-  const plan = (x) => 0.035 * (Math.abs(x) / F.span) ** 2; // the main plane's leading edge sweeps back to the tips
-  return [
-    (x) => ({ z: 2.8 - plan(x), y: 0.078 + t(x) * 0.018, chord: 0.3, t: 0.085, camber: 0.05, angle: 0.04 + t(x) * 0.07 }),
-    (x) => ({ z: 2.595 - t(x) * 0.012, y: 0.122 + t(x) * 0.045, chord: 0.17, t: 0.09, camber: 0.05, angle: 0.2 + t(x) * 0.15 }),
-    (x) => ({ z: 2.465 - t(x) * 0.016, y: 0.158 + t(x) * 0.074, chord: 0.14, t: 0.09, camber: 0.05, angle: 0.32 + t(x) * 0.2 }),
-    (x) => ({ z: 2.365 - t(x) * 0.024, y: 0.192 + t(x) * 0.104, chord: 0.11, t: 0.09, camber: 0.04, angle: 0.44 + t(x) * 0.25 }),
-  ];
+  const out = (x) => smooth((Math.abs(x) - 0.24) / 0.6) * sweepK; // 0 inboard .. 1 at the tips
+  const tip = (x) => smooth((Math.abs(x) - F.span + 0.12) / 0.12); // the last few cm before the endplate
+  const gap = 0.011, overlap = 0.018;
+  const at = (x) => {
+    const t = out(x), u = tip(x);
+    const els = [];
+    // the main plane: its leading edge sweeps back and curls up into the endplate's foot
+    let le = { z: 2.965 - 0.045 * t * t, y: 0.068 + 0.012 * t + 0.025 * u };
+    const spec = [
+      { chord: 0.3 - 0.03 * t, a: 0.03 + 0.12 * t + 0.1 * u, th: 0.075, camber: 0.07 },
+      { chord: 0.17 - 0.01 * t, a: 0.15 + 0.32 * t + 0.1 * u, th: 0.09, camber: 0.075 },
+      { chord: 0.14 - 0.02 * t, a: 0.25 + 0.42 * t + 0.12 * u, th: 0.09, camber: 0.075 },
+      { chord: 0.115 - 0.025 * t, a: 0.35 + 0.48 * t + 0.14 * u, th: 0.09, camber: 0.07 },
+    ];
+    for (const e of spec) {
+      const ca = Math.cos(e.a), sa = Math.sin(e.a);
+      els.push({ z: le.z - (e.chord / 2) * ca, y: le.y + (e.chord / 2) * sa, chord: e.chord, t: e.th, camber: e.camber, angle: e.a });
+      // the next element's leading edge: tucked over this one's trailing edge
+      le = { z: le.z - e.chord * ca + overlap, y: le.y + e.chord * sa + gap };
+    }
+    return els;
+  };
+  return [0, 1, 2, 3].map((k) => (x) => at(x)[k]);
 }
 
 /** One wing element across the span stations xs: elem(x) -> { z, y, chord, t, camber, angle }. */
@@ -280,7 +316,7 @@ export function flapPivot(elem, x) {
 
 /** Small fairings joining the nose's underside to the front wing's main plane. */
 export function nosePylons(S, D) {
-  const f = tableCurve(S.monocoque);
+  const f = monoCurve(S);
   const parts = [];
   for (const x of [-0.05, 0.05]) {
     const top = (z) => { const [, , h, y] = f(z); return y - h / 2 + 0.01; };
@@ -307,7 +343,20 @@ export function rearMount(D) {
 }
 
 /** A wing endplate (outline in z, y) at x, with a rounded rim. */
-export const endplate = (outline, x, t, D) => bevelPlate(outline, t, 'x', x, D.plate);
+export function endplate(outline, x, t, D, curl = 0) {
+  const g = bevelPlate(outline, t, 'x', x, D.plate);
+  if (!curl) return g;
+  // the top edge turned outwards (curl: how far, m, at the top)
+  const ys = outline.map((p) => p[1]);
+  const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const k = smooth((pos.getY(i) - (y0 + (y1 - y0) * 0.55)) / ((y1 - y0) * 0.45));
+    pos.setX(i, pos.getX(i) + Math.sign(x) * curl * k * k);
+  }
+  g.computeBoundingBox();
+  return g;
+}
 
 // ---------------------------------------------------------------- mechanical
 

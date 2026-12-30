@@ -123,7 +123,7 @@ export const DEFAULT_SHAPE = {
   fin: [[-0.85, 0.93], [-1.6, 0.96], [-2.25, 0.93], [-2.33, 0.85], [-2.2, 0.5], [-1.8, 0.62], [-1.4, 0.76], [-1.0, 0.88]],
   // wing endplate outlines in (z, y)
   // (2026: a lower front endplate, its top falling away towards the front; a rounded rear one)
-  frontEndplate: [[2.98, 0.035], [2.31, 0.035], [2.28, 0.13], [2.29, 0.28], [2.35, 0.345], [2.47, 0.34], [2.66, 0.23], [2.86, 0.13], [2.98, 0.1]],
+  frontEndplate: [[2.99, 0.04], [2.36, 0.04], [2.33, 0.12], [2.33, 0.3], [2.36, 0.38], [2.43, 0.405], [2.52, 0.39], [2.7, 0.26], [2.88, 0.15], [2.99, 0.11]],
   rearEndplate: [[-2.2, 0.85], [-2.21, 1.02], [-2.27, 1.09], [-2.45, 1.12], [-2.66, 1.105], [-2.73, 1.05], [-2.74, 0.8], [-2.62, 0.61], [-2.42, 0.64]],
   // front wing: how much the outboard flaps rise towards the endplates (1 = default)
   frontWingSweep: 1,
@@ -608,7 +608,7 @@ export class Car {
       const flap = this.part(`frontFlap${k}`, half, flapPivot(els[2], sx * (F.hinge + F.span) / 2));
       for (const k2 of [2, 3]) this.mesh(flap, wingElement(xs, els[k2], D), mats[k2], 1);
       const ep = this.part(`frontEndplate${k}`, half, [sx * F.span, 0.09, 2.7]);
-      this.mesh(ep, endplate(this.shape.frontEndplate, sx * (F.span + F.plate / 2), F.plate, D), W.frontEndplate, 1);
+      this.mesh(ep, endplate(this.shape.frontEndplate, sx * (F.span + F.plate / 2), F.plate, D, F.curl), W.frontEndplate, 1);
       return { sx, pivot: half, flap, endplate: ep, broken: false, endplateOff: false };
     });
   }
