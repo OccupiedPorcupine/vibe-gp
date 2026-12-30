@@ -40,11 +40,11 @@ export const CAR_DIMS = {
   wheelbase: 3.4,
   frontAxle: 1.75,
   rearAxle: -1.65,
-  track: 0.8, // half-track: wheel centre x offset
+  track: 0.765, // half-track: wheel centre x offset (0.8 until #366: the rear tyres' outer faces sit at 0.95, the 2026 rules' 1.9 m overall width)
   frontRadius: 0.34,
   rearRadius: 0.36,
-  frontWidth: 0.3,
-  rearWidth: 0.4,
+  frontWidth: 0.275, // 2026 tyres: 25 mm narrower at the front (0.3 until #366)
+  rearWidth: 0.37, // and 30 mm narrower at the rear (0.4 until #366)
 };
 
 /** Wheel layout in the car frame (x forward from the CoG, y to the left), in the order FL, FR, RL, RR. */
@@ -57,12 +57,13 @@ export const WHEELS = [
 
 // Front wing: each half hinges off the centre section where it would bend in a hit.
 // span: the wing's half-span to the endplate's inner face. The endplate's outer face
-// (span + 0.015 = 0.94) sits 1 cm inside the front tyre's outer face (track +
-// frontWidth / 2 = 0.95), as on a 2026 car: the FIA 2026 rules keep the front wing
+// (span + 0.015 = 0.8925) sits 1 cm inside the front tyre's outer face (track +
+// frontWidth / 2 = 0.9025), as on a 2026 car: the FIA 2026 rules keep the front wing
 // within Y = 900 mm (C3.10, RV-FWEP-OFP), about 1 cm inside the front tyre's outer face
 // (rim's inboard face at Y <= 603, C10.10.1; 315 mm tyre mounting width, 280 mm tyre).
-// The 2022-25 rules let it reach Y = 975, flush with or past the tyres (span was 0.975).
-const FRONT_WING = { span: 0.925, hinge: 0.3, pivotY: 0.1, pivotZ: 2.62, centreY: 0.13 };
+// The 2022-25 rules let it reach Y = 975, flush with or past the tyres (span was 0.975,
+// then 0.925 until #366 narrowed the tyres and the half-track).
+const FRONT_WING = { span: 0.8775, hinge: 0.3, pivotY: 0.1, pivotZ: 2.62, centreY: 0.13 };
 const ENDPLATE_OFF = 0.4; // wing damage at which that side's endplate is knocked off
 const MAX_DEBRIS = 24; // pieces of debris per car at most (the oldest go first)
 const REAR_WING_PIVOT = [0, 0.95, -2.45]; // where the rear wing sits on its swan necks

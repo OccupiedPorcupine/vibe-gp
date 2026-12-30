@@ -157,8 +157,8 @@ overlap('one inside the other', box(0, 0, 0, 3, 2), box(0.5, 0, 0, 0.5, 0.5), { 
   pair('nose into a gearbox: under the rear wing', make(0, 0, 0), make(0, 5.2, 0), (h) => h.includes('nose>gearbox') && !h.some((s) => s.endsWith('>rearWing')));
   // offset by a car width: the left endplate clips the other car's right rear tyre
   pair('endplate clips a rear tyre', make(0, 0, 0), make(1.75, 4.5, 0), (h) => h.length === 1 && h[0] === 'wingL>wheelRR');
-  // side by side, 1.97 m apart: the rear wheels (the widest point) just touch, nothing else
-  pair('side by side, wheel to wheel', make(0, 0, 0), make(1.97, 0, 0), (h) => h.length > 0 && h.every((s) => /wheel.*>wheel/.test(s)));
+  // side by side, 1.89 m apart: the rear wheels (the widest point, 1.9 m over the 2026 car) just touch, nothing else
+  pair('side by side, wheel to wheel', make(0, 0, 0), make(1.89, 0, 0), (h) => h.length > 0 && h.every((s) => /wheel.*>wheel/.test(s)));
   // T-bone: B across A's path, A's nose in B's sidepod
   pair('T-bone', make(0, 0, 0), make(0, 3.5, Math.PI / 2), (h) => h.includes('nose>body'));
   pair('on a bridge', make(0, 0, 0, 0), make(0, 0, 1, 8), (h) => h.length === 0);
