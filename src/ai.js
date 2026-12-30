@@ -481,6 +481,8 @@ const PIT_LANE_GRIP = 0.6;
 const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car counts on through a bend on the pit side
 const PIT_QUEUE = 30; // s a car may wait in the lane behind another before the stuck timer counts it (a wedged car still gets out)
 // a car pinned on a wall (touching, under speed m/s for after s) backs off for back s (#312)
+// a car spun round (pointing more than slip rad from where it is going, or facing back along the road) above minSpeed m/s: no throttle, brake (#312)
+const SPIN = { minSpeed: 8, slip: 0.9, brake: 0.6 };
 const PINNED = { speed: 1, after: 0.4, back: 1.2 };
 const WEAR_RATIO_MIN = 0.1, WEAR_RATIO_MAX = 1.6; // the set worn this far before its ratio of real wear to wearDist is read, and the most it scales pit planning by
 const PIT_TURN = { start: 1.25, end: 0.25, min: 16, wide: 23.5 }; // the turn-in across to the box, in box spacings before it (and its least length, m)
@@ -1182,6 +1184,13 @@ export class AIDriver {
     // either, as it was: by then a car on the Nordschleife's narrow road is in the barrier.
     // Most of its exits there were this, at 0.8-1.0 of its planned speed, mostly by tight
     // corners going downhill: #88)
+    // spun (facing away from the way it travels, or the wrong way round) at speed: off the throttle, and braking (#312). The
+    // line's speed is for a car on the road, pointing along it: one below that on the throttle drove on sideways or backwards
+    // into the wall at 100 km/h
+    const spd = Math.hypot(car.vel.x, car.vel.z);
+    if (spd > SPIN.minSpeed && (back || Math.abs(angleDiff(Math.atan2(car.vel.x, car.vel.z), car.yaw)) > SPIN.slip)) {
+      return { steer, throttle: 0, brake: SPIN.brake * Math.min(1, spd / 20), ...tc };
+    }
     const pinned = Math.abs(steer) > LOCK_LIFT.steer && Math.max(car.wheels[0].slide, car.wheels[1].slide) > LOCK_LIFT.slide && Math.abs(car.lateral - lineLat - this.offset) > LOCK_LIFT.off;
     return {
       steer,
