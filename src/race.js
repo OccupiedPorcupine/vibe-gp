@@ -1,4 +1,5 @@
 // Lap timing based on distance along the track centreline.
+import { bloomBoost } from './materials.js';
 import { SectorBoard, SectorClock, sectorBounds } from './sectors.js';
 
 export class LapTimer {
@@ -102,8 +103,9 @@ const RED = 0xff1a1a, GREEN = 0x00ff30;
 
 /** The start sequence on the gantry lamps (materials from Track); holds the car until green. */
 export class StartLights {
-  reset(lamps) {
+  reset(lamps, cores = []) {
     this.lamps = lamps;
+    this.cores = cores;
     this.time = 0;
     this.paint();
   }
@@ -129,8 +131,16 @@ export class StartLights {
     const green = !this.holding && this.time < GREEN_AT + GREEN_FOR;
     this.lamps.forEach((lamp, i) => {
       // the lamps run right to left from the driver's seat: fill from the driver's left
-      lamp.emissive.setHex(green ? GREEN : i >= 5 - reds ? RED : 0x000000);
-      lamp.emissiveIntensity = green ? 0.7 : 0.5; // any brighter and the tone mapping bleaches them
+      const lit = green || i >= 5 - reds, hex = green ? GREEN : RED;
+      lamp.emissive.setHex(lit ? hex : 0x000000);
+      // the face keeps its deep colour (ACES turns a red brighter than 1.5 salmon); under the bloom pass a small hot core in it, well over
+      // the bloom's 1.45 threshold, carries the glow. Without the pass the face is held down (any brighter and the tone mapping bleaches it)
+      lamp.emissiveIntensity = bloomBoost.value ? 0.9 : green ? 0.7 : 0.5;
+      const core = this.cores[i];
+      if (core) {
+        core.emissive.setHex(lit ? (green ? GREEN : 0xff0000) : 0x000000);
+        core.emissiveIntensity = bloomBoost.value ? 4 : 0;
+      }
     });
   }
 }
