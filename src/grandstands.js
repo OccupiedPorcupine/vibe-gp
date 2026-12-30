@@ -10,7 +10,7 @@ import { ribbonGeometry } from './geometry.js';
 import { mergeGeometries } from './barriers.js';
 import { adBoardColor } from './ads.js';
 import { PIT } from './trackPath.js';
-import { simpleMaterial, tnoise } from './materials.js';
+import { simpleMaterial, tnoise, wallAlong } from './materials.js';
 
 const ROW_DEPTH = 0.85, ROW_RISE = 0.42, FRONT = 1.6; // front wall height above the floor
 const SEAT_PITCH = 0.55;
@@ -178,7 +178,7 @@ function chooseSites(P) {
 // Weathering shared by the stand's surfaces (#355): everything is a function of the world position
 // (the stands are drawn merged), near the camera only, and Low (MOBILE) keeps the flat materials.
 const standNear = () => smoothstep(90.0, 20.0, length(cameraPosition.sub(positionWorld)));
-const standAcross = () => positionWorld.x.add(positionWorld.z); // a horizontal coordinate for vertical streaks
+const standAcross = wallAlong; // a horizontal coordinate along the face, for vertical streaks
 
 function concreteMaterial() {
   if (MOBILE) return simpleMaterial(0xbdb9b0, 0.85);
