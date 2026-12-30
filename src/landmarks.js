@@ -50,6 +50,10 @@
 //       { name, kind: 'loft', pts: [[x, y], ...], h: 182, tip: 0.15, curve: 1.6, lean: [0, 0], rings: 8, base, color, style: 'glass' },
 //       // (a loft or block with `solid: true` is bare stone, in the plain material and no windows; a loft's `slits: n` cuts
 //       // narrow dark slots in it, on about n edges at two heights, High only)
+//       // a spire: a solid of revolution (a needle tower with its pod), `profile` [[radius, height], ...] from the ground up
+//       // (`low`: a cheaper profile, 8 sides, kept on Low: it is a skyline marker), built plain, unshadowed, one mesh for all
+//       // spires; a red aviation lamp on its top (#148)
+//       { name, kind: 'spire', at: [x, y], profile: [[18, 0], [5.5, 252], ...], low: [[14, 0], ...], base, color },
 //       // a sphere cut off at the ground (`d` across, `h` tall): its whole skin is a screen of LEDs, an abstract colour sweep
 //       // (day: dark; night: lit, kept dim enough not to flood the bloom). 32 x 14 panels on High, 16 x 7 on Low
 //       { name, kind: 'sphere', at: [x, y], d: 157, h: 112, base },
@@ -179,6 +183,11 @@ export function planLandmarks(P, def, land = null) {
       const cx = ring.reduce((a, q) => a + q[0], 0) / ring.length, cz = ring.reduce((a, q) => a + q[1], 0) / ring.length;
       if (clear(ring)) out.parts.push({ it, kind: 'loft', x: cx, z: cz, ring, outline: ring });
       else out.dropped.push({ name: it.name, why: 'its foot reaches into the corridor' });
+    } else if (it.kind === 'spire') {
+      const [x, z] = w(it.at), r = Math.max(...it.profile.map((q) => q[0])) + 0.5;
+      const outline = circle(x, z, r, 16);
+      if (clear(outline)) out.parts.push({ it, kind: 'spire', x, z, outline });
+      else out.dropped.push({ name: it.name, why: 'in the corridor' });
     } else if (it.kind === 'sphere' || it.kind === 'lattice') {
       const [x, z] = w(it.at);
       let outline, ux = 0, uz = 0;
@@ -705,6 +714,14 @@ function buildLattice(pl, leds, p, base, low) {
   pl.bar([p.x, base + H - 1, p.z], [p.x, base + H + H * 0.06, p.z], leg * 0.5, color); // the mast
 }
 
+/** The spire (the `spire` kind): a lathe over its profile (16 sides; Low: its `low` profile, 8 sides), a red lamp on top. */
+function buildSpire(B, lamps, p, base, low) {
+  const it = p.it, prof = (low && it.low ? it.low : it.profile).map(([r, y]) => [r, base + y]), col = hex(it.color ?? 0xb9b4aa);
+  new Plain(B).lathe(p.x, p.z, prof, low ? 8 : 16, col, [0.7, 0.1]);
+  const top = prof[prof.length - 1][1];
+  new Plain(lamps).box(p.x, top - 0.6, p.z, 1, 0, 2, 2, 2, [1, 0, 0]); // (big enough to show from kilometres off)
+}
+
 /** A dome on a drum, a lantern on top. */
 function buildDome(F, pl, p, base) {
   const it = p.it, col = hex(it.color ?? 0xe9dcc0), capCol = hex(it.capColor ?? 0x5f9b84);
@@ -859,7 +876,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
   if (!def.landmarks?.items?.length) return null;
   const plan = planLandmarks(P, def, land);
   for (const d of plan.dropped) console.warn(`landmarks ${def.id}: ${d.name} left out (${d.why})`);
-  const facade = new Map(), plain = new Map(), lamps = new Builder(), skins = new Builder(), leds = new Map(); // (leds: LED colour -> builder)
+  const facade = new Map(), plain = new Map(), lamps = new Builder(), skins = new Builder(), spires = new Builder(), leds = new Map(); // (leds: LED colour -> builder)
   const tile = (map, x, z) => {
     const k = `${Math.floor(x / TILE)},${Math.floor(z / TILE)}`;
     if (!map.has(k)) map.set(k, new Builder());
@@ -896,6 +913,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
     } else if (p.kind === 'dome') buildDome(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'crane') buildCrane(pl, lamps, p, baseAt(p.it, p.x, p.z));
     else if (p.kind === 'loft') buildLoft(tile(facade, p.x, p.z), pl, p, baseAt(p.it, p.x, p.z), Math.min(...p.ring.map(([x, z]) => field.sample(x, z).y)), MOBILE);
+    else if (p.kind === 'spire') buildSpire(spires, lamps, p, baseAt(p.it, p.x, p.z), MOBILE);
     else if (p.kind === 'sphere') buildSphere(skins, p, baseAt(p.it, p.x, p.z), MOBILE);
     else if (p.kind === 'lattice') {
       const led = p.it.led ?? 0xffe2a0;
@@ -949,6 +967,7 @@ export function buildLandmarks(P, field, land, group, def, city) {
   for (const B of plain.values()) add(B, plainMat);
   add(lamps, lampMaterial(0xff2a18), false);
   add(skins, skinMaterial(), false);
+  add(spires, plainMat, false);
   for (const [led, B] of leds) add(B, lampMaterial(led), false);
   if (import.meta.env?.DEV) console.info(`landmarks ${def.id}: ${plan.parts.length} parts, ${plan.yachts.length} yachts, ${plan.pontoons.length} pontoons, ${plan.dropped.length} left out`);
   return plan;
