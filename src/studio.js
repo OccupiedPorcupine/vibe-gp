@@ -10,8 +10,11 @@
 //   &damage=1: a damaged car with its broken parts beside it (see damageTest);
 //   &boxes=1: the collision boxes and damage points over it
 //   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
+//   view=shots: the fixed camera rig (src/carShots.js, scripts/car-shots.mjs) as a grid;
+//   view=shot-<name> one of its views (front34 side rear34 top cockpit chase)
 //
-// Sets window.__studio = { ready, renderer, adapter } once the frame is drawn
+// Sets window.__studio = { ready, adapter, team, stats } once the frame is drawn (and, not
+// enumerable, car, scene, THREE and draw())
 // (scripts/car-shot.mjs waits for it to take screenshots).
 import * as THREE from 'three/webgpu';
 import { Car, MIRROR_LAYER, PARKED } from './car.js';
@@ -21,6 +24,7 @@ import { setDecalResolution } from './decals.js';
 import { GTCar } from './gtCar.js';
 import { BOXES } from './carShape.js';
 import { PARTS } from './damage.js';
+import { SHOT_VIEWS, SHOT_ORDER } from './carShots.js';
 
 setDecalResolution(4200); // close-ups for comparing against photos: the logos at full sharpness
 
@@ -47,6 +51,8 @@ const VIEWS = {
   rearDucts: { pos: [0.15, 0.95, -3.4], at: [0.72, 0.4, -1.65], fov: 28, label: 'rear brake duct' },
   cannon: { pos: [-1.1, 0.95, -3.6], at: [0, 0.45, -2.35], fov: 26, label: 'cooling outlet and gearbox' },
 };
+for (const [k, v] of Object.entries(SHOT_VIEWS)) VIEWS[`shot-${k}`] = v;
+const SHOTS = SHOT_ORDER.map((k) => `shot-${k}`);
 const GRID = ['three', 'side', 'threeRear', 'front', 'top', 'rear'];
 // close-ups for checking the details (view=detail)
 const DETAIL = ['nose', 'pod', 'tail', 'corner', 'cornerTop', 'rearCorner', 'cannon', 'podSide', 'cockpit'];
@@ -104,7 +110,7 @@ async function main() {
   if (q.has('damage') && car.setDamage) damageTest(car, scene);
   if (q.has('boxes') && !gt) scene.add(collisionBoxes());
 
-  const names = view === 'grid' ? GRID : view === 'detail' ? DETAIL : [view];
+  const names = view === 'grid' ? GRID : view === 'detail' ? DETAIL : view === 'shots' ? SHOTS : [view];
   const cols = names.length > 1 ? 3 : 1, rows = Math.ceil(names.length / cols);
   const cw = Math.floor(W / cols), ch = Math.floor(H / rows);
   const draw = () => {
@@ -126,8 +132,16 @@ async function main() {
         cam = new THREE.PerspectiveCamera(v.fov, aspect, 0.1, 100);
       }
       cam.layers.enable(MIRROR_LAYER);
-      cam.position.set(...v.pos);
-      cam.lookAt(...v.at);
+      if (car.setDriverView) car.setDriverView(!!v.driver);
+      if (v.driver) {
+        // the driver's eyes: in the body's frame, as the game's driver camera
+        car.group.updateMatrixWorld(true);
+        cam.position.copy(car.body.localToWorld(new THREE.Vector3(...v.pos)));
+        cam.lookAt(car.body.localToWorld(new THREE.Vector3(...v.at)));
+      } else {
+        cam.position.set(...v.pos);
+        cam.lookAt(...v.at);
+      }
       renderer.setViewport(x, y, cw, ch);
       renderer.setScissor(x, y, cw, ch);
       renderer.render(scene, cam);
@@ -146,7 +160,11 @@ async function main() {
   document.querySelectorAll('.lbl').forEach((e) => e.remove());
   draw();
   document.getElementById('info').textContent = `${gt ? 'Safety car Mercedes-AMG GT 63 Pro' : `${team.name} ${team.car}`} — ${adapter}`;
-  window.__studio = { ready: true, adapter, team: gt ? 'safetycar' : team.id, stats: carStats(car.group) };
+  const stats = carStats(car.group);
+  window.__studio = { ready: true, adapter, team: gt ? 'safetycar' : team.id, stats };
+  // for scripts that swap parts in and redraw (a model file's part against the code-built
+  // one): not enumerable, so JSON.stringify(window.__studio) still works
+  for (const [k, v] of Object.entries({ car, scene, THREE, draw })) Object.defineProperty(window.__studio, k, { value: v });
 }
 
 /**

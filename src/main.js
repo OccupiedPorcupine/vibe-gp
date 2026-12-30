@@ -1129,11 +1129,15 @@ async function start() {
     sound.update(viewed, { camera, mode: camMode, racing: !menu.visible && !paused });
     if (import.meta.env.DEV) {
       window.__game = { quality, shapes, rig, freecam, monitor, race, physics, timer, startLights, track, pitStop, crews, loadTrack, TRACKS, menu, car, setTeam, TEAMS, scene, sun, floods, renderer, sound, camera, post };
-      // automated screenshots can pin the camera: window.__fixedCam = { x, y, z, tx, ty, tz }
+      // automated screenshots can pin the camera: window.__fixedCam = { x, y, z, tx, ty, tz[, fov] }
       const fc = window.__fixedCam;
       if (fc) {
         camera.position.set(fc.x, fc.y, fc.z);
         camera.lookAt(fc.tx, fc.ty, fc.tz);
+        if (fc.fov && camera.fov !== fc.fov) {
+          camera.fov = fc.fov;
+          camera.updateProjectionMatrix();
+        }
       }
     }
     // the incident monitor's and director mode's pictures first (reusing last frame's shadow
