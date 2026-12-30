@@ -98,6 +98,7 @@ try {
     if (st.error) throw new Error(`${id}: ${st.error}`);
     console.log(`${id}: ${st.adapter}`);
     if (st.stats) console.log(`  car: ${st.stats.meshes} meshes, ${st.stats.triangles} triangles drawn; shadow: ${st.stats.shadowMeshes} meshes, ${st.stats.shadowTriangles} triangles`);
+    if (st.stats?.list) console.log(`  ${st.stats.list}`);
     if (/swiftshader|llvmpipe|software|basic render/i.test(st.adapter)) {
       throw new Error(`software renderer (${st.adapter}): screenshots would not be representative`);
     }

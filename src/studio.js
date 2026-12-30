@@ -7,7 +7,8 @@
 //   &ai=1: the car as an AI car is built (merged meshes, LOD, shadow stand-in); &lod=0..2 its level
 //   &quality=mobile: the Low profile (src/quality.js)
 //   &aero=1: active aero in straight-line mode (flaps open); &explode=0.4: the parts spread apart;
-//   &damage=1: a damaged car with its broken parts beside it (see damageTest)
+//   &damage=1: a damaged car with its broken parts beside it (see damageTest);
+//   &boxes=1: the collision boxes and damage points over it
 //   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
 //
 // Sets window.__studio = { ready, renderer, adapter } once the frame is drawn
@@ -18,6 +19,8 @@ import { TEAMS, teamById } from './teams.js';
 import { skyNode } from './materials.js';
 import { setDecalResolution } from './decals.js';
 import { GTCar } from './gtCar.js';
+import { BOXES } from './carShape.js';
+import { PARTS } from './damage.js';
 
 setDecalResolution(4200); // close-ups for comparing against photos: the logos at full sharpness
 
@@ -84,6 +87,7 @@ async function main() {
   if (q.has('aero') && car.setActiveAero) car.setActiveAero(+q.get('aero') || 1); // active aero opened
   if (q.has('explode') && car.parts) explode(car, +q.get('explode') || 0.4);
   if (q.has('damage') && car.setDamage) damageTest(car, scene);
+  if (q.has('boxes') && !gt) scene.add(collisionBoxes());
 
   const names = view === 'grid' ? GRID : [view];
   const cols = names.length > 1 ? 3 : 1, rows = Math.ceil(names.length / cols);
@@ -131,6 +135,35 @@ async function main() {
 }
 
 /**
+ * The collision boxes (carShape.js BOXES) as wire boxes and the damage points (damage.js
+ * PARTS) as small crosses, in the car body frame (their x forward / y left is the car's z / x).
+ */
+function collisionBoxes() {
+  const pos = [];
+  const seg = (a, b) => pos.push(...a, ...b);
+  for (const d of BOXES) {
+    const c = [[d.y0, d.x0], [d.y1, d.x0], [d.y1, d.x1], [d.y0, d.x1]];
+    for (let i = 0; i < 4; i++) {
+      const [x0, z0] = c[i], [x1, z1] = c[(i + 1) % 4];
+      seg([x0, d.h0, z0], [x1, d.h0, z1]);
+      seg([x0, d.h1, z0], [x1, d.h1, z1]);
+      seg([x0, d.h0, z0], [x0, d.h1, z0]);
+    }
+  }
+  for (const p of PARTS) {
+    for (const [x, y] of p.pts) {
+      seg([y - 0.03, 0.05, x], [y + 0.03, 0.05, x]);
+      seg([y, 0.05, x - 0.03], [y, 0.05, x + 0.03]);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const lines = new THREE.LineSegments(g, new THREE.LineBasicNodeMaterial({ color: 0x33ff66, depthTest: false }));
+  lines.renderOrder = 10;
+  return lines;
+}
+
+/**
  * A damaged car, to see the damage poses and the debris (dev check): the left front wing half
  * broken off, the right endplate knocked off, the rear wing bent, the left sidepod crushed,
  * the right floor edge torn off, the left mirror gone, the right rear suspension bent and the
@@ -168,18 +201,25 @@ function explode(car, k) {
 /** Meshes the main camera draws (layer 0 or the mirror layer, visible) and their triangles. */
 function carStats(root) {
   let meshes = 0, triangles = 0, shadowMeshes = 0, shadowTriangles = 0;
+  const list = [];
   const visit = (o, shown) => {
     if (!o.visible) return;
     if (o.isMesh) {
       const g = o.geometry;
       const tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
-      if (o.layers.isEnabled(0) || o.layers.isEnabled(MIRROR_LAYER)) { meshes++; triangles += tris; }
+      if (o.layers.isEnabled(0) || o.layers.isEnabled(MIRROR_LAYER)) {
+        meshes++;
+        triangles += tris;
+        let p = o;
+        while (p && !p.userData.part) p = p.parent;
+        list.push(`${p?.userData.part ?? 'car'}:${tris}`);
+      }
       if (o.castShadow) { shadowMeshes++; shadowTriangles += tris; }
     }
     for (const c of o.children) visit(c, shown);
   };
   visit(root, true);
-  return { meshes, triangles, shadowMeshes, shadowTriangles };
+  return { meshes, triangles, shadowMeshes, shadowTriangles, list: q.has('list') ? list.join(' ') : undefined };
 }
 
 main().catch((e) => {

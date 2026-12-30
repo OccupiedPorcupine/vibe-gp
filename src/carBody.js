@@ -364,7 +364,10 @@ export function cameras(S, D) {
 
 /** A wheel's tyre (and a coarse one for the far level of detail), in the wheel's own frame (axle along x). */
 export function tyre(r, w, D) {
-  return { near: tyreGeometry(r, w, RIM_FRAC, D.tyre, D.tyreRows), far: tyreGeometry(r, w, RIM_FRAC, 20, 0.3) };
+  // the far one is closed over the rim on both faces, so it needs no rim or cover drawn
+  const rr = r * RIM_FRAC, x = (w / 2) * 0.93;
+  const far = mergeGeometries([tyreGeometry(r, w, RIM_FRAC, 20, 0.3), discFacing(rr, x, 1, 20), discFacing(rr, -x, -1, 20)]);
+  return { near: tyreGeometry(r, w, RIM_FRAC, D.tyre, D.tyreRows), far };
 }
 
 /**
