@@ -4,6 +4,9 @@
 //   studio.html?team=<id>[&view=grid|side|front|rear|top|three|threeRear][&w=1600&h=1000][&webgl=1]
 //   (webgl=1: the WebGL2 backend, as in the game; headless Chrome has no WebGPU adapter)
 //   (team=safetycar: the safety car, src/gtCar.js)
+//   &ai=1: the car as an AI car is built (merged meshes, LOD, shadow stand-in); &lod=0..2 its level
+//   &quality=mobile: the Low profile (src/quality.js)
+//   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
 //
 // Sets window.__studio = { ready, renderer, adapter } once the frame is drawn
 // (scripts/car-shot.mjs waits for it to take screenshots).
@@ -72,9 +75,10 @@ async function main() {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const car = gt ? new GTCar() : new Car(team);
+  const car = gt ? new GTCar() : new Car(team, { ai: q.has('ai') });
   scene.add(car.group);
   car.update(PARKED, 0, gt ? 'orange' : undefined);
+  if (q.has('lod') && car.setLodLevel) car.setLodLevel(+q.get('lod'), true);
 
   const names = view === 'grid' ? GRID : [view];
   const cols = names.length > 1 ? 3 : 1, rows = Math.ceil(names.length / cols);
@@ -84,8 +88,8 @@ async function main() {
       const v = VIEWS[n];
       const row = Math.floor(i / cols);
       const x = (i % cols) * cw;
-      // viewport origin: top-left on WebGPU, bottom-left on WebGL
-      const y = be.isWebGPUBackend ? row * ch : H - (row + 1) * ch;
+      // viewport origin: top-left on both backends (three's WebGL backend flips it itself)
+      const y = row * ch;
       const top = row * ch;
       const aspect = cw / ch;
       let cam;
@@ -118,7 +122,24 @@ async function main() {
   document.querySelectorAll('.lbl').forEach((e) => e.remove());
   draw();
   document.getElementById('info').textContent = `${gt ? 'Safety car Mercedes-AMG GT 63 Pro' : `${team.name} ${team.car}`} — ${adapter}`;
-  window.__studio = { ready: true, adapter, team: gt ? 'safetycar' : team.id };
+  window.__studio = { ready: true, adapter, team: gt ? 'safetycar' : team.id, stats: carStats(car.group) };
+}
+
+/** Meshes the main camera draws (layer 0 or the mirror layer, visible) and their triangles. */
+function carStats(root) {
+  let meshes = 0, triangles = 0, shadowMeshes = 0, shadowTriangles = 0;
+  const visit = (o, shown) => {
+    if (!o.visible) return;
+    if (o.isMesh) {
+      const g = o.geometry;
+      const tris = (g.index ? g.index.count : g.attributes.position.count) / 3;
+      if (o.layers.isEnabled(0) || o.layers.isEnabled(MIRROR_LAYER)) { meshes++; triangles += tris; }
+      if (o.castShadow) { shadowMeshes++; shadowTriangles += tris; }
+    }
+    for (const c of o.children) visit(c, shown);
+  };
+  visit(root, true);
+  return { meshes, triangles, shadowMeshes, shadowTriangles };
 }
 
 main().catch((e) => {
