@@ -13,6 +13,14 @@ export default {
       src: 'osm w26288030 (outline about 75 x 76 m, height=62, roof:shape=dome, architect Buckminster Fuller); Wikipedia "Montreal Biosphere" (a 3/4 sphere; the acrylic skin burned in 1976)',
       guess: 'the strut frequency (3) and thickness (0.5 m): the real dome is a two-layer frame of hexagons; the ball radius from the outline',
     },
+    // the Jacques Cartier Bridge's Montreal-side crossing (the 5-lane road way): a steel truss cantilever bridge, deck 23.1 m wide, the span
+    // over the channel 36.6 m (120 ft) clear
+    {
+      name: 'Jacques Cartier Bridge', kind: 'truss', w: 23.1, clear: 36.6, grade: 0.05, pier: 60, peak: 40, color: 0x7d8a8d, over: [[882, 1495]], level: 0,
+      pts: [[-2474.9,2846.6],[-2440.8,2824.7],[-2434.5,2820.8],[-2427.9,2817.2],[-2421.3,2813.9],[-2414.5,2810.8],[-2407.5,2808],[-2400,2805.2],[-2278.1,2759.4],[-2236.6,2743.7],[-2227.8,2740.4],[-2221.4,2737.9],[-2215,2735.2],[-2209.7,2732.8],[-2203.7,2729.6],[-2197.3,2725.4],[-2191.5,2721.7],[-2137,2685.1],[-2050.9,2627.7],[-1911.7,2534.6],[-1905.4,2530.6],[-1899,2526.8],[-1892.4,2523.3],[-1885.7,2520],[-1878.9,2517],[-1872,2514.2],[-1865,2511.8],[-1857.9,2509.6],[-1852.7,2508.1],[-1848,2506.9],[-1729.2,2476.3],[-1446.9,2402.2],[-1195.8,2340.6],[-1094.1,2314.6]],
+      src: 'osm w420427004 (the road way, 34 vertices); Wikipedia "Jacques Cartier Bridge": steel truss cantilever, deck 23.1 m wide, the channel span raised to 120 ft (36.6 m); the over-water run is where the way lies in the OSM St. Lawrence water multipolygon (r1775822), 882 to 1495 m along it',
+      guess: 'the 40 m peak of the truss walls (Wikipedia gives 104 m for the whole structure), the 5% approach grade, the 1.4 m slab, 60 m pier spacing, and the water level at 0 (the start line)',
+    },
     // Habitat 67: the city layer stops at 900 m, so it is missing; the OSM way has a 202-vertex outline that follows the stepped modules
     {
       name: 'Habitat 67', kind: 'block', h: 24, color: 0xb9b6ae, style: 'masonry', bay: 3.2,
