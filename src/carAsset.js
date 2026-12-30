@@ -13,7 +13,8 @@
 //
 // Where a file node covers more than one part (a front wing half also holds that side's flap
 // and endplate, the floor its edges and the diffuser), the covered parts' code meshes are
-// hidden too. Parts the file has nothing for (radiators, power unit, uprights, rain light)
+// hidden too. The tyres stay the code's (their sidewalls show the compound). Parts the file has
+// nothing for (radiators, power unit, uprights, rain light)
 // keep their code-built meshes. Stage 3 splits the rest.
 import * as THREE from 'three/webgpu';
 import { positionLocal, normalLocal, smoothstep, abs, sign, mix } from 'three/tsl';
@@ -152,7 +153,9 @@ function skin(car, { scene, rainTip }) {
   if (car.assetSkinned) return;
   car.assetSkinned = true;
   const paint = painter(car);
-  const keep = new Set([...(car.helmet ?? []), ...car.mirrors.map((m) => m.glass)]);
+  // the code's tyres stay too: their sidewalls show the compound fitted (the file's are always
+  // soft-red), and an AI car's have a coarse far level of detail
+  const keep = new Set([...(car.helmet ?? []), ...car.mirrors.map((m) => m.glass), ...car.tyreMeshes]);
   // hide a part's own code-built meshes (not those of the parts it carries)
   const hide = (o) => {
     for (const c of o.children) {
@@ -166,11 +169,14 @@ function skin(car, { scene, rainTip }) {
     const node = src.clone();
     const name = node.name;
     const livery = node.userData.livery ?? null;
+    const drop = [];
     node.traverse((o) => {
       if (!o.isMesh) return;
+      if (/_tire$/.test(o.material.name ?? '')) return void drop.push(o);
       o.material = paint(livery, o.material);
       added.push(o);
     });
+    for (const o of drop) o.removeFromParent();
     const corner = name.startsWith('wheel') ? CORNERS.indexOf(name.slice(5)) : -1;
     if (corner >= 0) {
       // the wheel: into the spinning group of that corner, whose origin is the hub

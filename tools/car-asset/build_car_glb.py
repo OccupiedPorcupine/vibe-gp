@@ -5,7 +5,7 @@
 #
 # or on its own:
 #   blender --background --factory-startup <source.blend> --python tools/car-asset/build_car_glb.py -- \
-#       --out /path/car.glb [--budget 80000] [--tex 1024] [--report /path/report.json]
+#       --out /path/car.glb [--budget 70000] [--tex 1024] [--report /path/report.json]
 #
 # Source: "F1 2025 McLaren MCL39" by shunqi (CC BY 4.0,
 # https://sketchfab.com/3d-models/f1-2025-mclaren-mcl39-c6194270002b401bb25be7e35ab56e34).
@@ -21,6 +21,7 @@
 #    suspensionFL/FR/RL/RR, wheelFL/FR/RL/RR (pivot at the hub), plus cockpit/headrest detail.
 #    Each node's glTF extras say which livery part paints it ({"livery": "sidepod"} etc.);
 #  - drops the 2025 front-wheel winglets (no wheel arches or winglets in 2026);
+#  - drops the tyres (--keep-tyres keeps them): the game's own show the compound on the sidewall;
 #  - strips the McLaren livery: painted parts get a neutral grey and lose their colour,
 #    roughness and metalness maps (those carry the sponsor shapes). Mechanical parts (tyres,
 #    rims, suspension, exhaust, cockpit) keep their colour, roughness and metalness maps;
@@ -34,11 +35,12 @@ argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 def arg(name, default=None):
     return argv[argv.index(name) + 1] if name in argv else default
 OUT = arg('--out', '/tmp/car.glb')
-BUDGET = int(arg('--budget', '80000'))
+BUDGET = int(arg('--budget', '70000'))
 TEX = int(arg('--tex', '1024'))
 REPORT = arg('--report')
 DEBUG = '--debug-colors' in argv
 KEEP_NORMALS = '--keep-normal-maps' in argv  # see below: off by default
+KEEP_TYRES = '--keep-tyres' in argv  # the game draws its own tyres (compound colours): off by default
 
 # ---- the game's car frame (src/car.js CAR_DIMS, src/carBody.js TYRE_WIDTH / CUTS) ----
 FRONT_AXLE, REAR_AXLE, HALF_TRACK = 1.75, -1.65, 0.8
@@ -176,6 +178,20 @@ for name, (ob, _) in parts.items():
         for v in me.vertices:
             v.co = to_car(v.co)
     me.update()
+
+# the tyres go (after the hubs were found from them): the game keeps its own
+if not KEEP_TYRES:
+    for name, (ob, _) in parts.items():
+        if not name.startswith('wheel'):
+            continue
+        slots = [sl.material.name if sl.material else '' for sl in ob.material_slots]
+        bm = bmesh.new()
+        bm.from_mesh(ob.data)
+        gone = [f for f in bm.faces if slots[f.material_index] in ('front_tire', 'rear_tire')]
+        bmesh.ops.delete(bm, geom=gone, context='FACES')
+        bm.to_mesh(ob.data)
+        bm.free()
+        ob.data.update()
 
 # ---- materials: strip the livery from painted parts ----
 PAINTED = {'main_body', 'halo', 'mirror', 'front_wing', 'front_wing_c', 'rear_wing', 'front_wheel_cover',

@@ -23,7 +23,7 @@ const { WHEELS } = await import('../src/car.js');
 
 const root = resolve(import.meta.dirname, '..');
 const file = resolve(root, process.argv[2] ?? 'public/models/car-2026.glb');
-const BUDGET = { bytes: 1.5e6, triangles: 82000 };
+const BUDGET = { bytes: 1.5e6, triangles: 72000 };
 const EXTRA_NODES = ['cockpit', 'headrest']; // not parts: they ride on the survival cell
 const ALLOWED_EXT = ['KHR_mesh_quantization', 'KHR_texture_transform', 'KHR_materials_clearcoat', 'EXT_texture_webp'];
 // the parts the file covers in stage 1 (stage 3 adds the rest)

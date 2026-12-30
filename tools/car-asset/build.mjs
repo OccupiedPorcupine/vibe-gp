@@ -1,7 +1,7 @@
 // Builds public/models/car-2026.glb, the car body for src/carAsset.js (issue #364), from the
 // source model, which is not in the repo (CC BY 4.0, by shunqi; see the README's Credits):
 //
-//   node tools/car-asset/build.mjs <source .blend> [--out=public/models/car-2026.glb] [--budget=80000]
+//   node tools/car-asset/build.mjs <source .blend> [--out=public/models/car-2026.glb] [--budget=70000]
 //
 // 1. Blender (headless) runs build_car_glb.py: into the car frame, cut into parts, livery
 //    stripped, decimated, textures down to size, a plain .glb (in a temp folder).
@@ -28,7 +28,7 @@ const tmp = mkdtempSync(join(tmpdir(), 'car-asset-'));
 try {
   const raw = join(tmp, 'car.glb'), packed = join(tmp, 'car-packed.glb'), report = join(tmp, 'report.json');
   execFileSync(BLENDER, ['--background', '--factory-startup', resolve(src), '--python', join(import.meta.dirname, 'build_car_glb.py'), '--',
-    '--out', raw, '--report', report, '--budget', opt.budget ?? '80000'], { stdio: ['ignore', 'ignore', 'inherit'] });
+    '--out', raw, '--report', report, '--budget', opt.budget ?? '70000'], { stdio: ['ignore', 'ignore', 'inherit'] });
   const rep = JSON.parse(readFileSync(report, 'utf8'));
   execFileSync('npx', ['--yes', 'gltfpack@1.3', '-i', raw, '-o', packed, '-kn', '-km', '-ke'], { stdio: 'inherit' });
   const credit = JSON.parse(readFileSync(raw).subarray(20, 20 + readFileSync(raw).readUInt32LE(12)).toString()).asset.copyright;
@@ -38,7 +38,7 @@ try {
       source: 'https://sketchfab.com/3d-models/f1-2025-mclaren-mcl39-c6194270002b401bb25be7e35ab56e34',
       author: 'shunqi',
       license: 'CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)',
-      changes: 'moved to the Vibe GP car frame and dimensions, wheels rescaled to 2026 tyre sizes, cut into parts, '
+      changes: 'moved to the Vibe GP car frame and dimensions, wheels rescaled to 2026 tyre sizes, tyres removed, cut into parts, '
         + 'livery removed, 2025 front-wheel winglets and the normal maps removed, decimated, textures reduced: '
         + 'tools/car-asset/build_car_glb.py',
     },
