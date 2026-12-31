@@ -38,7 +38,7 @@
 // wing change (key F) fits a new front wing. Nothing else can be fixed in a stop; a reset
 // (R) gives a fresh car, and switching damage off (B) repairs everything.
 
-import { component, COMPONENT_IDS } from './carComponents.js';
+import { component, COMPONENT_IDS, ENDPLATE_OFF, FLOOR_EDGE_OFF } from './carComponents.js';
 import { ZONES } from './carZones.js';
 
 export const DAMAGE = {
@@ -113,6 +113,12 @@ export const DAMAGE = {
   landFloor: 0.35, // ... the floor on that side (the plank bottoms out) ...
   landTyre: 0.5, // ... and its tyre, by the hit past this
   landShare: 0.3, // share of a tyre's hit the anti-roll bar passes to the other tyre on its axle
+  // cascades (CarDamage.cascade, #353 stage 5): what a part failing does to the parts it is mounted to, once each
+  endplateWeak: 0.12, // a lost endplate leaves its wing half this much more damaged: the mainplane loses its edge
+  suspFloor: 0.2, // a broken suspension arm tears into the floor edge on its side ...
+  suspSidepod: 0.3, // ... and, on the front, strikes the sidepod
+  suspPuncture: 0.6, // ... and the wheel on it is punctured (as a hit this hard)
+  floorSpill: 0.1, // a lost floor edge lets the air under the other one: it loses this much
 };
 
 /**
@@ -430,5 +436,28 @@ export class CarDamage {
     else this[part][side] = after;
     if (part === 'tyre' && after >= D.failFrom && before < D.failFrom) this.scheduleFailure(side, after);
     this.events.push({ part, side, before, level: after, amount, cause: probe.cause, closing: probe.closing, depth: probe.depth });
+    this.cascade(part, side, before, after);
+  }
+
+  /**
+   * Failures pass on along the connections between parts (once, as the level crosses its limit; a part
+   * that has already gone cannot fail again, so the chain ends): a lost endplate weakens its wing half,
+   * a broken suspension arm tears the floor edge on that side, the front one also strikes the sidepod
+   * and punctures its tyre, a dead power unit takes the rear wing mounts with it, a lost floor edge lets
+   * the air under the other one. (A crushed sidepod exposing its radiator is the cooling in
+   * physics.js updateEngineTemp, which already reads the sidepod's level.)
+   */
+  cascade(part, side, before, after) {
+    const crossed = (level) => before < level && after >= level;
+    const cause = probe.cause;
+    probe.cause = 'cascade';
+    if (part === 'wing' && crossed(ENDPLATE_OFF)) this.add('wing', side, D.endplateWeak);
+    else if (part === 'suspension' && crossed(D.suspensionBroken)) {
+      this.add('floor', side % 2, D.suspFloor);
+      if (side < 2) this.add('sidepod', side, D.suspSidepod);
+      this.puncture(side, D.suspPuncture);
+    } else if (part === 'engine' && crossed(D.engineDead)) this.add('rearWing', null, 1);
+    else if (part === 'floor' && crossed(FLOOR_EDGE_OFF)) this.add('floor', 1 - side, D.floorSpill);
+    probe.cause = cause;
   }
 }
