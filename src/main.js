@@ -344,6 +344,7 @@ async function start() {
     keyDir = dir.map((v) => v / len);
     sun.color.copy(mixc(nk.color, mixc(0xff9a55, 0xfff2dd, k), ws));
     sun.intensity = 2.2 * lightK() * (0.78 + 0.22 * k) * ws + nk.intensity * n * (1 - ws);
+    renderer.toneMappingExposure = ATMOSPHERE.day.exposure + (ATMOSPHERE.night.exposure - ATMOSPHERE.day.exposure) * n; // the exposure follows the dusk (day to night)
     // grazing sun: bigger shadow biases so the long shadows neither acne nor float off their casters
     const grazing = Math.min(4, Math.max(1, 0.5 / Math.max(Math.sin(el * Math.PI / 180), 0.12)));
     sun.shadow.normalBias = 0.01 * grazing; // (from the day's base, the box's 0.0002 / 0.01 above)
