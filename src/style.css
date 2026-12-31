@@ -487,6 +487,9 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 .damage-map small { font-size: 8px; font-weight: 800; letter-spacing: 0.12em; color: #9aa3b5; }
 .damage-map.off svg { opacity: 0.3; }
 .damage-map.off small { color: #5c6476; }
+.damage-map #engine-temp { font-variant-numeric: tabular-nums; letter-spacing: 0.04em; }
+.damage-map #engine-temp.warm { color: #f0a53a; }
+.damage-map #engine-temp.hot { color: #ff5a4d; }
 #damage-car .chassis { fill: #3a4050; }
 #damage-car .part { fill: #3fa34d; stroke: rgba(0, 0, 0, 0.35); stroke-width: 0.6; }
 #damage-car line.part { fill: none; stroke: #3fa34d; stroke-width: 2.4; stroke-linecap: round; }
