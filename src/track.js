@@ -1,13 +1,14 @@
 // Builds the 3D circuit (terrain, road, kerbs, walls, start gantry, grid) for any track
 // definition, using the centreline maths in trackPath.js. Everything follows the
 // track's height profile (TrackPath.py); the road is level across its width.
+import { sunFor } from './sun.js';
 import * as THREE from 'three/webgpu';
 import { VOL, airGlow } from './beams.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { boxGeometry, ribbonGeometry, drapedPlane, poseFrame, ribbonQuadHeight } from './geometry.js';
 import { mergeStatic, freezeStatic } from './staticScene.js';
 import {
-  asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, layered,
+  asphaltMaterial, kerbMaterial, grassMaterial, checkerMaterial, simpleMaterial, wallMaterial, layered,
   gravelMaterial, sausageMaterial, pavedMaterial, runoffMaterial, waterMaterial, fineGrain,
 } from './materials.js';
 import { buildGarageFronts, buildLimitNumerals } from './pitBoxes.js';
@@ -173,7 +174,7 @@ export class Track {
     const edgeL = (i) => Math.min(P.hwI[i], P.wallL[i]), edgeR = (i) => -Math.min(P.hwI[i], P.wallR[i]);
     this.roadEdges = [edgeR, edgeL]; // for roadHeight()
     const road = this.strip(edgeR, edgeL, ROAD_TOP, (lat, i) => (lat + P.hwI[i]) / (P.hwI[i] * 2));
-    g.add(this.mesh(road, layered(asphaltMaterial({ street: !!sc.city }), 1)));
+    g.add(this.mesh(road, layered(asphaltMaterial({ street: !!(sc.street ?? sc.city) }), 1)));
 
     // kerbs on each side of every corner run (none where the pit wall or pit lane takes their place)
     const kerbMat = layered(kerbMaterial(1 / 4, this.def.kerb?.colors), 2); // one stripe pair every 4 m
@@ -230,7 +231,7 @@ export class Track {
     const treeInfo = { length: P.length, bounds: P.bounds() };
     const treesDone = jobs ? lost(jobs.trees(P, this.field, this.stands, this.def.id, this.def.scenery, city?.occCells),
       () => placeTrees(treeInfo, this.field, this.stands, this.def.id, this.def.scenery, city?.occupied, this.land)) : null;
-    const bakeShade = (trees) => this.land?.bakeShade({ trees: trees ?? {}, buildings: city?.built ?? [], stands: this.stands });
+    const bakeShade = (trees) => this.land?.bakeShade({ sun: sunFor(this.def).dir, trees: trees ?? {}, buildings: city?.built ?? [], stands: this.stands });
     if (!treesDone) {
       const trees = buildTrees(P, this.field, this.stands, g, this.def.id, this.def.scenery, city?.occupied, this.land);
       buildStandIns(P, this.field, g, this.def.id, this.def.scenery, this.land);
@@ -779,7 +780,7 @@ export class Track {
     const count = j1 - j0 + 1;
     const back = Array.from({ length: count }, (_, k) => pit.garageDepthAt(j0 + k));
     const nIn = (j) => [-pit.leftX(j) * o, 0, -pit.leftZ(j) * o]; // facing the lane
-    const concrete = simpleMaterial(0xd9d6cf, 0.85);
+    const concrete = wallMaterial(0xd9d6cf, 0.85);
     // the front face, with an opening cut in it for each team's garage (src/pitInterior.js): whole between them, a lintel over each
     const openings = garageOpenings(pit, j0, j1);
     const fr = (ja, jb, y0, y1) => ribbonGeometry(jb - ja + 1, (m) => { const j = ja + m, k = j - j0; return { a: at(j, front(j), y0), b: at(j, front(j), y1), na: nIn(j), uva: [k, y0 / height], uvb: [k, y1 / height] }; });

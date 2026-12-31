@@ -4,7 +4,8 @@ import {
   color, float, vec2, vec3, uv, mix, step, fract, floor, abs, smoothstep, sin,
   positionWorld, positionWorldDirection, mx_noise_float, mx_fractal_noise_float, length, max,
   positionLocal, normalLocal, texture, attribute, cameraPosition, fwidth, bumpMap,
-  positionGeometry, normalGeometry, uniform, mx_worley_noise_float, time, select, fog, atan, exp,
+  positionGeometry, normalGeometry, normalWorld, uniform, mx_worley_noise_float, time, select, fog, atan, exp,
+  transformDirection, modelWorldMatrix,
 } from 'three/tsl';
 import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
 import { landSample, landShade } from './land.js';
@@ -62,7 +63,7 @@ const NOISE_TEX = (() => {
   return t;
 })();
 /** Sample the noise texture at world xz `p` scaled by `s` (texture tiles per metre). */
-const tnoise = (p, s) => texture(NOISE_TEX, p.mul(s));
+export const tnoise = (p, s) => texture(NOISE_TEX, p.mul(s));
 
 /**
  * ~10 cm grain for tarmac and paving, in 0..1. Taken from the mipmapped noise texture
@@ -146,7 +147,14 @@ export function gravelMaterial(hex = 0xab9f88) {
   const base = color(hex);
   let c = base.mul(mix(float(0.82), float(1.12), shade.mul(near).add(float(0.5).mul(near.oneMinus()))));
   c = c.mul(mix(float(1.0), float(0.72), smoothstep(0.25, 0.75, stones).mul(near))); // gaps between stones
-  c = c.mul(mix(float(0.86), float(1.04), patches)).mul(mix(float(0.96), float(1.02), furrows));
+  c = c.mul(mix(float(0.72), float(1.1), patches)).mul(mix(float(0.9), float(1.03), furrows));
+  // a second stone colour in drifts (mid-size, so it reads from the chase camera), and darker
+  // ploughed tracks where cars have gone through
+  if (!MOBILE) {
+    const drift = mx_fractal_noise_float(p.mul(0.9), 2).mul(0.5).add(0.5);
+    c = mix(c, c.mul(vec3(0.78, 0.74, 0.7)), smoothstep(0.55, 0.7, drift).mul(0.7));
+    c = mix(c, c.mul(vec3(1.18, 1.14, 1.06)), smoothstep(0.35, 0.2, drift).mul(0.5));
+  }
   m.colorNode = c;
   m.roughnessNode = float(0.95);
   m.metalnessNode = float(0.0);
@@ -159,18 +167,64 @@ export function sausageMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld.xz;
   const scuff = mx_fractal_noise_float(p.mul(2.5), 3).mul(0.5).add(0.5);
-  m.colorNode = mix(color(0xf2c400), color(0x6a5a2a), smoothstep(0.62, 0.9, scuff).mul(0.6));
-  m.roughnessNode = float(0.6);
+  let col = mix(color(0xf2c400), color(0x6a5a2a), smoothstep(0.62, 0.9, scuff).mul(0.6));
+  let rough = float(0.6);
+  if (!MOBILE) {
+    // (#355) chipped paint over grey concrete, rubber streaked along the hump, matte where chipped
+    const dist = length(cameraPosition.sub(positionWorld));
+    const near = smoothstep(60.0, 15.0, dist);
+    const chip = smoothstep(0.56, 0.62, tnoise(p, 1 / 5).r.mul(0.65).add(tnoise(p, 1.4).b.mul(0.35))).mul(near);
+    const rubber = smoothstep(0.45, 0.65, tnoise(vec2(uv().x, uv().y.mul(5.0)), 1 / 9).g).mul(near.mul(0.7).add(0.3));
+    col = mix(col, color(0x8d8b85), chip.mul(0.8));
+    col = mix(col, color(0x1a1918), rubber.mul(0.6));
+    rough = mix(mix(float(0.45), float(0.9), chip), float(0.65), rubber);
+  }
+  m.colorNode = col;
+  m.roughnessNode = rough;
   m.metalnessNode = float(0.0);
   return m;
 }
 
-/** Kerbs: alternating stripes of two colours (red/white by default) along uv.x. */
+/**
+ * Kerbs: alternating stripes of two colours (red/white by default) along uv.x (metres along),
+ * uv.y = metres out from the track edge. Worn paint (#355): chips that show grey concrete
+ * underneath, black rubber streaked along the inside where tyres ride it (glossier where
+ * polished), dust on the outer edge, and a faint rib / chip bump near the camera. All of it
+ * fades with distance to the plain stripes (no shimmer), and Low keeps the flat paint.
+ */
 export function kerbMaterial(stripes, [a, b] = [0xd81e1e, 0xf2f2f2]) {
   const m = new THREE.MeshStandardNodeMaterial();
   const s = squareWave(uv().x.mul(stripes));
-  m.colorNode = mix(color(a), color(b), s);
-  m.roughnessNode = float(0.55);
+  const paint = mix(color(a), color(b), s);
+  if (MOBILE) {
+    m.colorNode = paint;
+    m.roughnessNode = float(0.55);
+    return m;
+  }
+  const p = positionWorld.xz;
+  const dist = length(cameraPosition.sub(positionWorld));
+  const near = smoothstep(70.0, 18.0, dist);
+  const across = uv().y;
+  // paint chips: small flecks (~10-25 cm) from fine noise, concentrated on the tyres' line (a band
+  // ~0.1-0.9 m out from the track edge) with only the odd fleck elsewhere
+  const tyreLine = smoothstep(0.0, 0.25, across).mul(smoothstep(1.15, 0.7, across));
+  const patch = tnoise(p, 1 / 8).r.mul(0.2).add(tnoise(p, 2.2).b.mul(0.4)).add(tnoise(p, 0.35).a.mul(0.4));
+  const chip = smoothstep(0.7, 0.75, patch.add(tyreLine.mul(0.1))).mul(near);
+  // rubber: streaks along the kerb (stretched noise), heaviest on the inside half
+  const streak = tnoise(vec2(uv().x, across.mul(7.0)), 1 / 11).g;
+  const rubber = smoothstep(0.44, 0.64, streak.mul(0.7).add(smoothstep(1.4, 0.0, across).mul(0.5))).mul(near.mul(0.7).add(0.3));
+  // dust and sun-bleach on the outer edge, patchy
+  const dust = smoothstep(0.55, 1.6, across).mul(tnoise(p, 1 / 9).r.mul(0.5).add(0.5)).mul(0.3);
+  let col = mix(paint, color(0x8d8b85).mul(tnoise(p, 3.0).b.mul(0.4).add(0.8)), chip.mul(0.7));
+  col = mix(col, color(0x6a6660), dust);
+  col = mix(col, color(0x161515), rubber.mul(0.75));
+  m.colorNode = col;
+  // fresh paint is satin, bare concrete and dust are matte, rubbed rubber polishes up
+  m.roughnessNode = mix(mix(float(0.5), float(0.9), chip), float(0.62), rubber).add(dust.mul(0.2));
+  m.metalnessNode = float(0.0);
+  // bump: low transverse ribs every 0.3 m and chipped paint standing proud of the concrete
+  const rib = smoothstep(0.5, 0.2, abs(fract(uv().x.div(0.3)).sub(0.5))).mul(0.35);
+  m.normalNode = bumpMap(rib.add(float(1).sub(chip).mul(0.5)).mul(smoothstep(30.0, 6.0, dist)), 0.12);
   return m;
 }
 
@@ -243,6 +297,10 @@ export function grassMaterial(ground = 'grass') {
     meadow = mix(meadow, color(0x3a5626), smoothstep(0.42, 0.18, mid).mul(0.55));
     // mown: shorter, fresher and more even
     lawn = mix(color(0x447a2c), color(0x528834), macro.mul(0.6).add(mid.mul(0.4)));
+    if (ground === 'parkdry') { // a city park in a dry spell: green grass with straw-coloured worn patches
+      meadow = mix(meadow, color(0x9c9158), smoothstep(0.42, 0.66, mid).mul(0.75));
+      lawn = mix(lawn, color(0x8a9348), smoothstep(0.45, 0.7, mid.mul(0.6).add(macro.mul(0.4))).mul(0.5));
+    }
     if (ground === 'dunes') meadow = mix(meadow, color(0xcdb98e), smoothstep(0.55, 0.8, mid).mul(0.85));
     if (ground === 'city') meadow = mix(meadow, color(0x8f8a80), smoothstep(0.5, 0.75, mid).mul(0.7));
   }
@@ -252,7 +310,7 @@ export function grassMaterial(ground = 'grass') {
   const dir = squareWave(abs(uv().y).div(3.5)).mul(2.0).sub(1.0);
   const view = positionWorld.xz.sub(cameraPosition.xz).normalize();
   const lean = view.dot(vec2(g.x, g.y)).mul(dir); // + = blades lean away from the viewer: lighter
-  const stripeFade = smoothstep(450.0, 120.0, dist).mul(striped).mul(ground === 'desert' ? 0 : 1);
+  const stripeFade = smoothstep(450.0, 120.0, dist).mul(striped).mul(ground === 'desert' ? 0 : ground === 'dry' ? 0.3 : 1);
   c = c.mul(lean.mul(0.16).mul(stripeFade).add(1.0));
 
   // tufts: a little light/dark variation, stronger in the meadow
@@ -263,8 +321,15 @@ export function grassMaterial(ground = 'grass') {
   // desert: the ripples also shade the sand the land raster paints over the ground
   const detail = ground === 'desert' && !MOBILE ? sandRipples(p, mid, smoothstep(130.0, 15.0, dist)).sub(0.5).mul(0.3).add(1.0) : float(1);
   const land = landBlend(c, mix(float(0.97), float(0.9), mown), detail);
-  m.colorNode = land.color;
-  m.roughnessNode = land.rough;
+  // steep ground (cut banks, cliffs, the sides of cuttings) is bare rock, whatever the land says:
+  // layered strata by height, tinted per ground
+  const slope = float(1).sub(normalWorld.y);
+  const rockOn = smoothstep(0.09, 0.2, slope).mul(smoothstep(0.3, 0.55, mid));
+  const rockCols = { desert: [0xb39a74, 0x8f7a5a], dry: [0x8b8478, 0x6e675d], tropical: [0x7d5a46, 0x5e4334], city: [0x9a948a, 0x777168] }[ground] ?? [0x7f7a70, 0x5f5a52];
+  const strata = sin(positionWorld.y.mul(2.3).add(mid.mul(6.0))).mul(0.5).add(0.5);
+  const rock = mix(color(rockCols[0]), color(rockCols[1]), strata.mul(0.6).add(clump.mul(0.4))).mul(float(1).sub(near.mul(0.12)));
+  m.colorNode = MOBILE ? land.color : mix(land.color, rock, rockOn);
+  m.roughnessNode = MOBILE ? land.rough : mix(land.rough, float(0.95), rockOn);
   m.metalnessNode = float(0.0);
   // blade-scale bumpiness breaks up the flat, plastic sheen in low sun
   const blades = tnoise(p, 6.0 / 16).b.mul(0.6).add(tnoise(p, 19.0 / 32).a.mul(0.4));
@@ -380,6 +445,13 @@ export function runoffMaterial(paint = null, pattern = 'diagonal', edge = 8.6) {
     // run-off tarmac: no rubber laid down, so paler and dustier than the racing surface
     c = mix(color(0x3a3b3f), color(0x4a4b4f), grain.mul(0.5).add(patches.mul(0.5)));
     c = mix(c, color(0x2a2b2e), smoothstep(0.65, 0.9, wear).mul(0.6));
+  }
+  if (!MOBILE) {
+    // rubber streaks along the track where cars have run wide, and transverse joints every ~22 m
+    const streak = mx_noise_float(vec2(uv().y.mul(0.9), uv().x.mul(0.02))).mul(0.5).add(0.5);
+    c = c.mul(float(1).sub(smoothstep(0.62, 0.85, streak).mul(0.28)));
+    const jd = abs(fract(uv().x.div(22.0)).sub(0.5).abs().sub(0.5)).mul(22.0);
+    c = c.mul(float(1).sub(smoothstep(0.7, 0.15, jd).mul(0.4).mul(smoothstep(70.0, 20.0, dist))));
   }
   m.colorNode = c;
   m.roughnessNode = float(paint ? 0.62 : 0.85).sub(grain.mul(0.06));
@@ -573,6 +645,61 @@ export function layered(m, level) {
   return m;
 }
 
+/**
+ * A horizontal coordinate along a wall, for streaks and pits (#355): on a vertical face the
+ * distance along its own face (p . tangent, from the world normal), so a wall at any bearing gets
+ * the same pattern; p.x + p.z was constant along the (1, -1) diagonal and smeared streaks into
+ * horizontal bands there. Horizontal faces (no tangent) use a mixed x/z coordinate instead.
+ * Built from the geometry normal (not normalWorld, which depends on the material's own bump).
+ */
+export const wallAlong = () => {
+  const n = transformDirection(normalLocal, modelWorldMatrix), p = positionWorld;
+  return mix(p.x.add(p.z.mul(1.618)), p.x.mul(n.z).sub(p.z.mul(n.x)), step(0.5, float(1).sub(abs(n.y))));
+};
+
+/**
+ * Painted or bare concrete wall (#355), for buildings: ~1-8 m stains, rain runs down from the roof
+ * line, fine pits with bump near the camera. A function of world position (merged meshes); Low
+ * keeps the flat colour.
+ */
+export function wallMaterial(hex, roughness = 0.85) {
+  if (MOBILE) return simpleMaterial(hex, roughness);
+  const m = new THREE.MeshStandardNodeMaterial();
+  const p = positionWorld, near = smoothstep(90.0, 20.0, length(cameraPosition.sub(positionWorld)));
+  const across = wallAlong();
+  const blotch = tnoise(p.xz, 0.12).r.mul(0.6).add(tnoise(p.xz, 0.7).g.mul(0.4));
+  const streak = smoothstep(0.6, 0.78, tnoise(vec2(across.mul(1.3), p.y.mul(0.12)), 1.0).g); // sparse runs: a curtain on a big flat face otherwise
+  const fine = tnoise(vec2(across.mul(3.0), p.y.mul(3.0)), 0.3).a;
+  m.colorNode = mix(color(hex).mul(blotch.sub(0.5).mul(0.3).add(1.0)), color(hex).mul(0.62), streak.mul(0.28).mul(near.mul(0.6).add(0.4)));
+  m.roughnessNode = float(roughness).add(fine.sub(0.5).mul(0.1));
+  m.metalnessNode = float(0.0);
+  m.normalNode = bumpMap(fine.mul(near), 0.04);
+  return m;
+}
+
+/**
+ * Roller shutter / sheet-metal door (#355): horizontal ribs ~8 cm apart (a bump, so they catch the
+ * light), scuffed along the bottom and grimed in patches. Roughness stays above ~0.45 so floodlights
+ * don't bloom off it at night. Low keeps the flat material.
+ */
+export function shutterMaterial(hex, roughness = 0.55, metalness = 0.4) {
+  if (MOBILE) return simpleMaterial(hex, roughness, metalness);
+  const m = new THREE.MeshStandardNodeMaterial();
+  const p = positionWorld, near = smoothstep(60.0, 12.0, length(cameraPosition.sub(positionWorld)));
+  const across = wallAlong();
+  const rib = smoothstep(0.0, 0.5, abs(fract(p.y.div(0.08)).sub(0.5)).mul(2.0)); // 0 on the groove, 1 on the crest
+  const grime = smoothstep(0.45, 0.68, tnoise(vec2(across.mul(0.5), p.y.mul(0.4)), 0.5).r);
+  const scuff = smoothstep(0.55, 0.75, tnoise(vec2(across.mul(1.5), p.y.mul(2.0)), 0.7).g).mul(0.6);
+  let c = color(hex).mul(mix(float(0.88), float(1.0), rib.mul(near)));
+  c = mix(c, c.mul(0.62), grime.mul(0.5).mul(near.mul(0.6).add(0.4)));
+  c = mix(c, c.mul(0.7), scuff.mul(near));
+  m.colorNode = c;
+  m.roughnessNode = float(roughness).add(grime.mul(0.12)).add(scuff.mul(0.1));
+  m.metalnessNode = float(metalness).mul(float(1).sub(grime.mul(0.4)));
+  m.normalNode = bumpMap(rib.mul(near), 0.05);
+  return m;
+}
+
 export function simpleMaterial(hex, roughness = 0.6, metalness = 0) {
   const m = new THREE.MeshStandardNodeMaterial();
   m.colorNode = color(hex);
@@ -625,7 +752,7 @@ function daySky(d, sunDir, { sunDisc = false, clouds = false, ridges = false } =
   const h = max(d.y, 0.0);
   const horizon = color(0xcfe3f2), zenith = color(0x3a76c4);
   let sky = mix(horizon, zenith, h.pow(0.55));
-  const sun = max(d.dot(vec3(...sunDir).normalize()), 0.0);
+  const sun = max(d.dot((Array.isArray(sunDir) ? vec3(...sunDir) : sunDir).normalize()), 0.0);
   const glow = sun.pow(12.0).mul(0.25);
   sky = sky.add(color(0xfff1d0).mul(glow));
   // distant ridgelines: under the clouds, over the sky; their haze is the horizon's colour here
@@ -654,6 +781,8 @@ function daySky(d, sunDir, { sunDisc = false, clouds = false, ridges = false } =
  * IBL environment. `sunDisc: false` drops the bright disc so a directional light can stand
  * in for it.
  */
+/** The sun's direction as a uniform, set per circuit (src/sun.js): the sky, haze and environment read it, so a new sun needs no new shader. */
+export const sunDirU = uniform(new THREE.Vector3(0.45, 0.8, 0.35));
 export function skyNode(sunDir, { sunDisc = true, clouds = true, ridges = true } = {}) {
   const d = positionWorldDirection;
   const sky = daySky(d, sunDir, { sunDisc, clouds, ridges });
@@ -691,6 +820,22 @@ export function hazeNode(sunDir, nightU) {
   const tau = haze.density.mul(haze.falloff.negate().mul(cameraPosition.y.sub(haze.base)).exp()).mul(dist).mul(shape);
   const amount = max(tau.negate().exp().oneMinus(), smoothstep(haze.far.mul(0.72), haze.far.mul(0.97), dist));
   return fog(col, amount);
+}
+
+/**
+ * The sky of a twilight race (Yas): the day sky and the night sky mixed by `nightU`, with a warm
+ * glow low on the horizon round the sun's bearing while it sets (`sunsetU`, 0..1). The sun's
+ * disc and the stars come from the two skies, each fading out as the other comes in.
+ */
+export function twilightSkyNode(sunDir, moonDir, nightU, sunsetU, { disc = true, ridges = true } = {}) {
+  const d = positionWorldDirection;
+  const day = skyNode(sunDir, { sunDisc: disc, ridges });
+  const night = nightSkyNode(moonDir, { stars: disc, ridges });
+  const toSun = max(d.dot(sunDir.normalize()), 0.0);
+  const h = max(d.y, 0.0);
+  const glow = color(0xff6a28).mul(toSun.pow(5.0).mul(h.mul(-6.0).exp()).mul(1.1))
+    .add(color(0xff9a58).mul(h.mul(-12.0).exp().mul(0.22)).mul(toSun.pow(1.5)));
+  return mix(day, night, nightU).add(glow.mul(sunsetU));
 }
 
 /**
