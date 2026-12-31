@@ -24,10 +24,8 @@
 #    rearEndplateL/R; floor, floorEdgeL/R, diffuser, each cut capped so a piece that comes away
 #    looks solid. Each node's glTF extras say which livery part paints it ({"livery": "sidepod"} etc.);
 #  - drops the 2025 front-wheel winglets (no wheel arches or winglets in 2026);
-#  - reshapes it towards 2026: a three-element rear wing with no beam wing (the main plane and two
-#    copies of the flap, 50/25/25 of the chord, slotted), on a 1.02 m span between new flat
-#    endplates (the model's endplates and flap tips cut off);
-#    the front wing loses its endplate winglets and comes in to a 1.794 m span; and the floor and
+#  - reshapes it towards 2026 (the rear wing stays the model's own, main plane, DRS flap, endplates
+#    and beam wing as modelled): the front wing loses its endplate winglets and comes in to a 1.794 m span; and the floor and
 #    the lower bodywork are narrowed, the floor edge by 7.5 cm a side, tapering to nothing by
 #    0.45 m up (sidepods, nose, engine cover and floor tunnels stay the 2025 car's);
 #  - keeps the tyres (--drop-tyres drops them; the game recolours their compound markings) and
@@ -171,81 +169,10 @@ def move_x(o, f):
         v.co.x = f(v.co)
     o.data.update()
 
-# Rear wing: the 2026 layout, a three-element wing (main plane and two flaps) with no beam wing,
-# on the code car's span.
-# - The beam wing goes: its two elements are the loose parts between the swan neck (|x| < 0.09)
-#   and the endplates (|x| > 0.4), under the main plane.
+# Rear wing: the model's own, as modelled (main plane, DRS flap, endplates and beam wing), only
+# moved into the car frame with the rest of the car; cut into the game's parts after the
+# decimation (split_rear_wing).
 RESHAPE = {}
-RESHAPE['beamWingFaces'] = drop_islands(O['rear_wing'], lambda x0, x1, y0, y1: x0 > 0.02 and x1 < 0.45 and y1 < 0.52)
-
-# - The model's endplates and the flap's tip pieces go: everything outboard of RW_CLIP (where the
-#   main plane and the flap are still plain wing) is cut off and the cuts capped. New endplates
-#   are built after the decimation (below), so they stay flat plates.
-RW_CLIP = 0.38
-def clip_span(o, at):
-    bm = bmesh.new(); bm.from_mesh(o.data)
-    cut = []
-    for s in (1, -1):
-        res = bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=(s * at, 0, 0),
-                                     plane_no=(s, 0, 0), clear_outer=True)
-        cut += [e for e in res['geom_cut'] if isinstance(e, bmesh.types.BMEdge) and e.is_valid]
-    bmesh.ops.holes_fill(bm, edges=[e for e in cut if e.is_valid], sides=0)
-    bm.to_mesh(o.data); bm.free(); o.data.update()
-clip_span(O['rear_wing'], RW_CLIP)
-
-# - Three elements in the 2026 proportions: the main plane (kept as it is, about half the total
-#   chord) and two flaps of a quarter each, both copies of the 2025 flap moved by a similarity in
-#   the section plane (chord line onto chord line). Each flap's leading edge sits RW_SLOT behind
-#   and above the trailing edge of the element before it (the slot), at a gentler angle than the
-#   2025 DRS flap: RW_ANGLES from horizontal, rising aft.
-RW_SLOT = (0.015, 0.014)  # m: forward overlap, gap up
-RW_ANGLES = (16.0, 30.0)  # degrees
-def to_section(c):  # source coords -> car frame (z forward, y up) as a complex number z + iy
-    return complex(FRONT_AXLE - (c.y - SRC['frontY']) * K, c.z - SRC['ground'])
-def from_section(w, c):
-    c.y = SRC['frontY'] + (FRONT_AXLE - w.real) / K
-    c.z = w.imag + SRC['ground']
-def place_flaps(o):
-    me = o.data
-    mats = [sl.material.name if sl.material else '' for sl in o.material_slots]
-    bm = bmesh.new(); bm.from_mesh(me)
-    flap, main = [], []
-    for comp in islands(bm):
-        vs = {v for f in comp for v in f.verts}
-        hy = [height(v.co) for v in vs]; ax = [abs(v.co.x) for v in vs]
-        if mats[comp[0].material_index] == 'drs_puller' or max(ax) < 0.2:
-            continue  # the actuator, the swan neck
-        (flap if min(hy) > 0.84 else main).extend(comp)
-    chord = lambda faces: (lambda ws: (max(ws, key=lambda w: w.real), min(ws, key=lambda w: w.real)))(
-        [to_section(v.co) for v in {v for f in faces for v in f.verts}])
-    m_le, m_te = chord(main)
-    f_le, f_te = chord(flap)
-    c_main = abs(m_te - m_le)
-    targets, le = [], m_te + complex(*RW_SLOT)
-    for ang in RW_ANGLES:
-        te = le + c_main / 2 * complex(-math.cos(math.radians(ang)), math.sin(math.radians(ang)))
-        targets.append((le, te))
-        le = te + complex(*RW_SLOT)
-    for t_le, t_te in targets:
-        a = (t_te - t_le) / (f_te - f_le)
-        dup = bmesh.ops.duplicate(bm, geom=flap)
-        for v in (g for g in dup['geom'] if isinstance(g, bmesh.types.BMVert)):
-            from_section(a * (to_section(v.co) - f_le) + t_le, v.co)
-    bmesh.ops.delete(bm, geom=flap, context='FACES')
-    bm.to_mesh(me); bm.free(); me.update()
-    return round(c_main, 3), [round(abs(t - l), 3) for l, t in targets]
-RESHAPE['mainChord'], RESHAPE['flapChords'] = place_flaps(O['rear_wing'])
-
-# - The span: the elements reach RW_INNER + 2 mm (into the endplates built below, which run out
-#   to RW_HALF: src/carBody.js REAR_WING span 0.5 + the plate, src/damage.js PARTS ±0.51). The
-#   swan neck (|x| < RW_KEEP) stays as it is; the elements are stretched out to the plates.
-RW_HALF, RW_PLATE_T, RW_KEEP = 0.51, 0.015, 0.09
-RW_INNER = RW_HALF - RW_PLATE_T
-rw_scale = (RW_INNER + 0.002 - RW_KEEP) / (RW_CLIP - RW_KEEP)
-def rear_wing_x(c):
-    a = abs(c.x)
-    return c.x if a <= RW_KEEP else math.copysign(RW_KEEP + (a - RW_KEEP) * rw_scale, c.x)
-move_x(O['rear_wing'], rear_wing_x)
 
 # Front wing: the 2026 span, FW_SPAN wide over the endplates' outer faces. The 2025 winglets
 # on the endplates' outer faces go; then the wing is pulled in: the centre section under the
@@ -562,57 +489,6 @@ for name, (ob, liv) in list(parts.items()):
     if liv:
         j['livery'] = liv
     parts[name] = (j, liv)
-# the rear wing's endplates (after the decimation, which would wreck a flat plate): a plate
-# RW_PLATE_T thick at each end of the span, its outline the elements' side profile (convex hull)
-# grown by RW_PLATE_MARGIN all round, with round corners, so its foot is a little under the main
-# plane and it runs from the main plane's leading edge to the top flap's trailing edge
-RW_PLATE_MARGIN = 0.03
-def hull(pts):
-    pts = sorted(set(pts))
-    def half(seq):
-        out = []
-        for p in seq:
-            while len(out) >= 2 and (out[-1][0] - out[-2][0]) * (p[1] - out[-2][1]) - (out[-1][1] - out[-2][1]) * (p[0] - out[-2][0]) <= 0:
-                out.pop()
-            out.append(p)
-        return out
-    lo, hi = half(pts), half(reversed(pts))
-    return lo[:-1] + hi[:-1]  # counter-clockwise
-def grown(poly, r, step=math.radians(15)):
-    """The convex polygon grown by r: each corner becomes an arc."""
-    out = []
-    n = len(poly)
-    for i in range(n):
-        p0, p1, p2 = poly[i - 1], poly[i], poly[(i + 1) % n]
-        a0 = math.atan2(p1[1] - p0[1], p1[0] - p0[0]) - math.pi / 2  # outward normal of the edge in
-        a1 = math.atan2(p2[1] - p1[1], p2[0] - p1[0]) - math.pi / 2  # ... and of the edge out
-        while a1 < a0:
-            a1 += 2 * math.pi
-        k = max(1, int((a1 - a0) / step))
-        out += [(p1[0] + r * math.cos(a0 + (a1 - a0) * j / k), p1[1] + r * math.sin(a0 + (a1 - a0) * j / k)) for j in range(k + 1)]
-    return out
-def add_endplates(ob):
-    me = ob.data
-    slot = next(i for i, sl in enumerate(ob.material_slots) if sl.material and sl.material.name.endswith('rear_wing'))
-    # the elements' section points (car frame z, y): Blender car-frame coords are (x, -z, y)
-    sec = [(round(-v.co.y, 4), round(v.co.z, 4)) for v in me.vertices if abs(v.co.x) > 0.15]
-    outline = grown(hull(sec), RW_PLATE_MARGIN)
-    bm = bmesh.new(); bm.from_mesh(me)
-    new = []
-    for s in (1, -1):
-        rings = [[bm.verts.new((s * x, -z, y)) for z, y in outline] for x in (RW_INNER, RW_HALF)]
-        faces = [bm.faces.new(rings[0][::-1]), bm.faces.new(rings[1])]
-        n = len(outline)
-        faces += [bm.faces.new((rings[0][i], rings[0][(i + 1) % n], rings[1][(i + 1) % n], rings[1][i])) for i in range(n)]
-        for f in faces:
-            f.material_index = slot
-        new += faces
-    bmesh.ops.recalc_face_normals(bm, faces=new)
-    bm.to_mesh(me); bm.free(); me.update()
-    ys = [p[1] for p in outline]; zs = [p[0] for p in outline]
-    return {'foot': round(min(ys), 3), 'top': round(max(ys), 3), 'front': round(max(zs), 3), 'back': round(min(zs), 3),
-            'mainUnderside': round(min(p[1] for p in sec), 3)}
-RESHAPE['rearEndplates'] = add_endplates(parts['rearWing'][0])
 RESHAPE['rearWingSpan'] = round(2 * max(abs(v.co.x) for v in parts['rearWing'][0].data.vertices), 4)
 
 # ---- the wings and the floor cut into their parts (stage 3 of #364) ----
@@ -770,26 +646,37 @@ def split_front_wing():
     replace_part('frontWing', out)
 split_front_wing()
 
-# Rear wing: by its loose parts. The swan neck (rearWingMount); the main plane, with the DRS
-# actuator on it (rearWing); both flaps (rearFlap, which the active aero opens together); the
-# endplates (rearEndplateL/R).
+# Rear wing: the model's own. Its main plane and both endplates are one loose part: cut apart at
+# RW_PLATE (between the main plane's tip and the plates' inner faces), each side capped. The swan
+# neck with the beam wing (rearWingMount: low on the crash structure, it stays out of the rear
+# wing's collision box, carShape.js, and stays on the car when the wing comes off); the main plane
+# with the DRS actuator (rearWing); the DRS flap with its tips and the brackets by them over the
+# plates (rearFlap, which the active aero opens); the endplates (rearEndplateL/R).
+RW_PLATE = 0.395
 def split_rear_wing():
     ob = parts['rearWing'][0]
     mats = [sl.material.name if sl.material else '' for sl in ob.material_slots]
     bm = bm_of(ob)
     isl = [island_info(c) for c in islands(bm)]
-    plates = {k: [i for i in isl if i['x0'] * s > 0.4 and i['x1'] - i['x0'] < 0.03] for k, s in (('L', 1), ('R', -1))}
-    plate_ids = {id(i) for v in plates.values() for i in v}
-    elements = sorted([i for i in isl if i['x0'] < 0.2 < i['x1']], key=lambda i: i['y0'])
-    flap_ids = {id(i) for i in elements[1:]}
-    neck = [i for i in isl if i['x1'] < 0.2 and i['x0'] > -0.2 and mats[i['faces'][0].material_index] != 'drs_puller']
-    neck_ids = {id(i) for i in neck}
-    out = {f'rearEndplate{k}': subset(bm, [f for i in v for f in i['faces']]) for k, v in plates.items()}
-    out['rearFlap'] = subset(bm, [f for i in elements[1:] for f in i['faces']])
-    out['rearWingMount'] = subset(bm, [f for i in neck for f in i['faces']])
-    out['rearWing'] = subset(bm, [f for i in isl if id(i) not in plate_ids | flap_ids | neck_ids for f in i['faces']])
+    span = lambda i: i['x1'] - i['x0']
+    # the main plane with the plates: the widest part reaching down past the beam wing
+    plated = max((i for i in isl if i['y0'] < 0.5), key=span)
+    # the flap: the widest part above the main plane; its tips (and the brackets by them): the
+    # parts at its height out past it
+    flap = max((i for i in isl if i['y0'] > 0.84), key=span)
+    tips = [i for i in isl if i is not flap and i['y0'] > 0.84 and min(abs(i['x0']), abs(i['x1'])) > flap['x1'] - 0.01]
+    neck = [i for i in isl if i['x1'] < 0.1 and i['x0'] > -0.1 and mats[i['faces'][0].material_index] != 'drs_puller' and i['y1'] - i['y0'] > 0.3]
+    beam = [i for i in isl if i['y1'] < 0.55 and i is not plated]
+    taken = {id(i) for i in [plated, flap, *tips, *neck, *beam]}
+    out = {'rearFlap': subset(bm, [f for i in [flap, *tips] for f in i['faces']]),
+           'rearWingMount': subset(bm, [f for i in [*neck, *beam] for f in i['faces']])}
+    rest = subset(bm, [f for i in isl if id(i) not in taken for f in i['faces']])  # the DRS actuator
+    main = subset(bm, plated['faces'])
     bm.free()
-    RESHAPE['rearSplit'] = {'plates': [len(v) for v in plates.values()], 'flaps': len(elements) - 1, 'neck': len(neck)}
+    for k, s in (('L', 1), ('R', -1)):
+        out[f'rearEndplate{k}'], main = cut(main, (s * RW_PLATE, 0, 0), (s, 0, 0))
+    out['rearWing'] = merge(main, rest)
+    RESHAPE['rearSplit'] = {'flapTips': len(tips), 'neck': len(neck), 'beam': len(beam), 'onMain': len(isl) - len(taken)}
     replace_part('rearWing', out)
 split_rear_wing()
 

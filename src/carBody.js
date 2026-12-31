@@ -210,7 +210,7 @@ export function engineCover(S, D) {
 // ---------------------------------------------------------------- cockpit, halo
 
 /** Cockpit opening (an ellipse in x, z, cut through the chassis top) and its tub's floor. */
-export const COCKPIT = { a: 0.2, b: 0.42, z: 0.1, rim: 0.7, floor: 0.42 };
+export const COCKPIT = { a: 0.2, b: 0.42, z: 0.1, rim: 0.7, floor: 0.42, tub: 1.45 };
 
 /** The cockpit tub (walls and floor), its carbon rim and the padded headrest round the driver's helmet. */
 export function cockpit(D) {
@@ -220,7 +220,10 @@ export function cockpit(D) {
     const a = (i / n) * Math.PI * 2;
     return [Math.cos(a) * C.a, C.z + Math.sin(a) * C.b];
   });
-  const walls = smoothLoft([C.rim + 0.01, C.floor].map((y) => opening.map(([x, z]) => [x, y, z])), { inward: true, capStart: false, capEnd: true });
+  // the walls drop from the opening and widen under its lip (TUB wider), as a real tub does, so
+  // the driver's elbows and hands have room beside the wheel and show through the opening
+  const ring = (y, k) => opening.map(([x, z]) => [x * k, y, z]);
+  const walls = smoothLoft([ring(C.rim + 0.01, 1), ring(C.rim - 0.035, C.tub), ring(C.floor, C.tub)], { inward: true, capStart: false, capEnd: true });
   const rimPts = opening.map(([x, z]) => [x * 1.04, C.rim, (z - C.z) * 1.02 + C.z]);
   const rim = tubeGeometry([...rimPts, rimPts[0]], 0.016, D.low ? 4 : 6);
   // headrest: a padded U from beside the driver's shoulders round behind the helmet

@@ -40,7 +40,10 @@ const bodyBox = { x: [WAIST, BODY_FRONT], y: [-podSide.y[1], podSide.y[1]], h: [
 const tailBox = { x: [Z.engineCover.x[0], WAIST], y: [-Z.engineCover.y[1], Z.engineCover.y[1]], h: [0, TAIL_TOP] };
 const noseBox = { x: [BODY_FRONT, Z.nose.x[1]], y: [-NOSE.halfWidth, NOSE.halfWidth], h: [Z.survivalCell.h[0], 0.6] };
 const wingBox = union('frontWingL', 'frontFlapL', 'frontEndplateL'); // one half (the right is its mirror)
-const rearBox = union('rearWing', 'rearFlap', 'rearEndplateL', 'rearEndplateR');
+// the rear wing over its endplates' span and length, from the main plane up: the model's endplates
+// run on down past the beam wing (to 0.37 m), but those thin lower halves stay out of the box, so a
+// nose still slides under the wing to the gearbox
+const rearBox = { ...union('rearWing', 'rearFlap', 'rearEndplateL', 'rearEndplateR'), h: [union('rearWing', 'rearFlap').h[0], union('rearWing', 'rearFlap', 'rearEndplateL', 'rearEndplateR').h[1]] };
 const CORNER = ['FL', 'FR', 'RL', 'RR'];
 
 /**
