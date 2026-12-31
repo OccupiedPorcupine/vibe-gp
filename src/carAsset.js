@@ -11,11 +11,13 @@
 // car frame, which the liveries and sponsor decals paint by (positionLocal); wheel nodes have
 // their origin on the hub.
 //
-// Where a file node covers more than one part (a front wing half also holds that side's flap
-// and endplate, the floor its edges and the diffuser), the covered parts' code meshes are
-// hidden too. The tyres stay the code's (their sidewalls show the compound). Parts the file has
-// nothing for (radiators, power unit, uprights, rain light)
-// keep their code-built meshes. Stage 3 splits the rest.
+// Since stage 3 the wings and the floor come in their parts too (the front wing's centre,
+// halves, flaps and endplates; the rear wing's swan neck, main plane, flaps and endplates; the
+// floor, its edges and the diffuser), so each comes away on its own in a crash and the active
+// aero opens the file's flaps. Where a file node still stands in for another part (the nose for
+// its cameras, the cockpit for the T-cam), that part's code meshes are hidden too. The tyres stay
+// the code's (their sidewalls show the compound). Parts the file has nothing for (radiators,
+// power unit, uprights, rain light) keep their code-built meshes.
 import * as THREE from 'three/webgpu';
 import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2 } from 'three/tsl';
 import { applyDecals } from './decals.js';
@@ -35,13 +37,13 @@ const assetUrl = () => query().get('carurl') ?? `${BASE}models/car-2026.glb`;
 const HOME = { cockpit: 'survivalCell', headrest: 'survivalCell' };
 // The parts whose code-built meshes a file node stands in for (besides its own id)
 const COVERS = {
-  frontWingL: ['frontWing', 'frontFlapL', 'frontEndplateL'],
-  frontWingR: ['frontWing', 'frontFlapR', 'frontEndplateR'],
-  rearWing: ['rearWingMount', 'rearFlap', 'rearEndplateL', 'rearEndplateR'],
-  floor: ['floorEdgeL', 'floorEdgeR', 'diffuser'],
   nose: ['noseCams'],
   cockpit: ['tcam'],
 };
+// The flaps the active aero swings (car.setActiveAero turns their parts about x). The code puts
+// each pivot on its own flap's leading edge; the file's flaps sit elsewhere, so the pivot moves
+// to the file's first flap's leading edge, at the code pivot's span station.
+const HINGED = ['frontFlapL', 'frontFlapR', 'rearFlap'];
 const CORNERS = ['FL', 'FR', 'RL', 'RR'];
 // The mirror glass in the file's housings (measured off its mirrorL node; the right one mirrors
 // it): the left glass's centre, size, and the toe of the housing's back face (outer end aft)
@@ -168,7 +170,8 @@ function prepare(scene) {
 
 /** Where the model's crash structure ends: the centre of its rear-most 3 cm on the centre line. */
 function rainTip(scene) {
-  const floor = scene.getObjectByName('floor');
+  // (the crash structure is in the diffuser node; the floor's in files from before stage 3)
+  const floor = scene.getObjectByName('diffuser') ?? scene.getObjectByName('floor');
   if (!floor) return null;
   const v = new THREE.Vector3();
   const pts = [];
@@ -209,7 +212,7 @@ function skin(car, { scene, rainTip }) {
     node.traverse((o) => {
       if (!o.isMesh) return;
       if (/_tire$/.test(o.material.name ?? '')) return void drop.push(o);
-      o.material = paint(livery, o.material);
+      o.material = paint(livery, o.material, name);
       added.push(o);
     });
     for (const o of drop) o.removeFromParent();
@@ -233,6 +236,7 @@ function skin(car, { scene, rainTip }) {
       if (p) hide(p.children[0] ?? p);
     }
     part.children[0].add(node); // the part's inner group: car-frame coordinates
+    if (HINGED.includes(id)) rehinge(part, node);
   }
   // the code's mirror glass and its camera, moved into the file's housings
   car.mirrors.forEach((m, i) => {
@@ -257,6 +261,37 @@ function skin(car, { scene, rainTip }) {
     rain.position.add(rainTip.clone().setZ(rainTip.z + 0.004).sub(at));
   }
   car.adoptAssetMeshes(added);
+}
+
+const hinges = new Map(); // `${node name} ${x}` -> the leading edge there (shared by every car)
+
+/**
+ * Move a flap part's pivot (see HINGED) to the leading edge of the file's flap at the code
+ * pivot's span station: its foremost point within 2 cm of that x. The part keeps its pose.
+ */
+function rehinge(part, node) {
+  const x = part.position.x; // (a part's position is in its parent's car-frame inner group)
+  const key = `${node.name} ${x}`;
+  if (!hinges.has(key)) {
+    const v = new THREE.Vector3();
+    let best = null;
+    node.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.attributes.position; // car frame (prepare)
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        if (Math.abs(v.x - x) < 0.02 && (!best || v.z > best.z)) best = v.clone();
+      }
+    });
+    hinges.set(key, best && new THREE.Vector3(x, best.y, best.z));
+  }
+  const hinge = hinges.get(key);
+  if (!hinge) return;
+  const inner = part.children[0];
+  // pivot P, inner offset -old: a point v sits at P + R (v - old); keep that with the new hinge
+  const shift = hinge.clone().add(inner.position); // hinge - old
+  part.position.add(shift.applyQuaternion(part.quaternion));
+  inner.position.copy(hinge).negate();
 }
 
 /**
@@ -324,7 +359,7 @@ function painter(car) {
     return liveryMaterial(c, team.finish);
   };
 
-  return (livery, src) => {
+  return (livery, src, node) => {
     const name = src.name ?? '';
     switch (livery) {
       case 'monocoque': case 'sidepod': case 'engine': case 'floor':
@@ -337,7 +372,10 @@ function painter(car) {
           ? once('frontFlaps', () => solid(W.frontFlaps, ['frontFlaps']))
           : once('frontMain', () => solid(W.frontMain, ['frontMain', 'frontEndplate']));
       case 'rearWing':
-        return name.includes('rear_wing') ? once('rearWing', () => solid(W.rearMain, ['rearMain', 'rearFlap', 'rearEndplate'])) : src;
+        if (!name.includes('rear_wing')) return src;
+        // the swan neck in the main plane's colour, without the wing's sponsor decals
+        if (node === 'rearWingMount') return once('rearMount', () => solid(W.rearMain));
+        return once('rearWing', () => solid(W.rearMain, ['rearMain', 'rearFlap', 'rearEndplate']));
       default:
         if (name.includes('wheel_cover')) return once('cover', () => plain(team.colors.wheelCover ?? 0x111111));
         return src;
