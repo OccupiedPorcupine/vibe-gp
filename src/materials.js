@@ -9,7 +9,7 @@ import {
 import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
 import { landSample, landShade } from './land.js';
 import { ANISOTROPY, MOBILE } from './quality.js';
-import { sandRipples, pebbles, cracks } from './groundDetail.js';
+import { sandRipples, pebbles, cracks, alpineFlowers } from './groundDetail.js';
 
 /**
  * A colour (or number) as a uniform rather than a constant. A constant is written into the
@@ -223,6 +223,12 @@ export function grassMaterial(ground = 'grass') {
     meadow = mix(meadow, color(0x6c7a3c), smoothstep(0.36, 0.14, mid).mul(0.5)); // a green hollow
     lawn = mix(color(0x978f48), color(0xaa9e58), macro.mul(0.6).add(mid.mul(0.4)));
     if (ground === 'dryfresh') lawn = mix(color(0x6f8438), color(0x80914a), macro.mul(0.6).add(mid.mul(0.4)));
+  } else if (ground === 'alpine') {
+    // Styrian alpine meadow: lush, fresh green with warmer hay-yellow patches and deep hollows
+    meadow = mix(color(0x3f7a2a), color(0x5f9a34), macro);
+    meadow = mix(meadow, color(0x9a9a4c), smoothstep(0.58, 0.82, mid).mul(0.45)); // hay
+    meadow = mix(meadow, color(0x2e5f22), smoothstep(0.42, 0.18, mid).mul(0.5));
+    lawn = mix(color(0x447a2c), color(0x528834), macro.mul(0.6).add(mid.mul(0.4)));
   } else if (ground === 'tropical') {
     // lush wet grass with the red laterite earth showing through where it is bare
     meadow = mix(color(0x2f6a22), color(0x438a2c), macro);
@@ -253,6 +259,7 @@ export function grassMaterial(ground = 'grass') {
   const patchy = tnoise(p, 0.25 / 32).a.mul(0.5); // ~4 m wear and growth patches
   const tuft = clump.sub(0.5).add(patchy).mul(mix(float(0.24), float(0.14), mown)).mul(near);
   c = c.mul(tuft.add(1.0));
+  if (ground === 'alpine' && !MOBILE) c = alpineFlowers(p, c, mown.oneMinus(), dist);
   // desert: the ripples also shade the sand the land raster paints over the ground
   const detail = ground === 'desert' && !MOBILE ? sandRipples(p, mid, smoothstep(130.0, 15.0, dist)).sub(0.5).mul(0.3).add(1.0) : float(1);
   const land = landBlend(c, mix(float(0.97), float(0.9), mown), detail);
@@ -449,9 +456,11 @@ export function wheelCoverMaterial(baseHex, ringHex) {
   return m;
 }
 
-/** Bare carbon's colour: a tiny procedural weave (as a node, to layer decals over). */
-export function carbonColor() {
-  const w = uv().mul(140.0);
+/**
+ * Bare carbon's colour: a tiny procedural weave (as a node, to layer decals over). `w` is the
+ * weave's coordinate, one unit a tow (the code-built car's uvs by default).
+ */
+export function carbonColor(w = uv().mul(140.0)) {
   const weave = step(0.5, fract(w.x.add(floor(w.y).mul(0.5))));
   return mix(color(0x0d0d0f), color(0x1c1c20), weave);
 }
