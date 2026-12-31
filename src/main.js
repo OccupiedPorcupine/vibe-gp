@@ -40,6 +40,7 @@ import { PauseMenu } from './pause.js';
 import { createPerf } from './perf.js';
 import { createPost } from './post.js';
 import { volBackend } from './beams.js';
+import { buildRain } from './rain.js';
 
 // Night races: the key light is the floodlights, nearly overhead (short shadows under the
 // car, the way an evenly floodlit circuit looks), and a moon low in the sky.
@@ -257,6 +258,7 @@ async function start() {
   // point lights at the floodlight towers nearest the camera (night races only)
   const floods = new FloodlightPool();
   scene.add(floods.group);
+  if (RAIN) scene.add(buildRain()); // (?rain=1: the falling drops, src/rain.js)
 
   // the circuit's sun (src/sun.js): its direction for the sky, haze, environment and the key light,
   // the light a little warmer and dimmer the lower the sun. Night races keep the default sun
