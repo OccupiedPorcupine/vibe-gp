@@ -61,7 +61,8 @@ white.needsUpdate = true;
 const shadeTex = texture(white, vec2(0.5));
 const shadeAt = uniform(new THREE.Vector2(0, 0));
 export const shadeDay = uniform(1); // 1 by day, 0 at night
-const shadeAmt = smoothstep(float(28), float(46), length(positionWorld.xz.sub(shadeAt))).mul(shadeDay);
+export const SHADOW_HALF = 25; // m: half the sun's shadow box (main.js); the baked shade fades in over 0.7 to 1.15 of it
+const shadeAmt = smoothstep(float(SHADOW_HALF * 0.7), float(SHADOW_HALF * 1.15), length(positionWorld.xz.sub(shadeAt))).mul(shadeDay);
 /** The factor the ground's colour is multiplied by: 1 where lit (or the shadow map covers). */
 export const landShade = mix(float(1), shadeTex.sample(nearUv).r, shadeAmt);
 /** Where the shadow map is centred (the viewed car). */
