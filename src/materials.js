@@ -652,6 +652,9 @@ export function carbonColor(w = uv().mul(140.0)) {
 }
 /** Bare carbon's finish, for liveryMaterial. */
 export const CARBON_FINISH = { roughness: 0.42, metalness: 0.1, clearcoat: 0.3 };
+// The halo's paint: satin, no clear coat (as the teams' halo fairings mostly are). Gloss there put a
+// hard sun glint in the middle of the top of the driver view.
+export const HALO_FINISH = { roughness: 0.62, metalness: 0.05, clearcoat: 0 };
 
 export function carbonMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();

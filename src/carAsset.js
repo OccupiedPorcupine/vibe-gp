@@ -36,7 +36,7 @@ import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyDecals } from './decals.js';
 import { withAroundFromNormal, withRaceNumber } from './teams/livery.js';
-import { liveryMaterial, tint, CARBON_FINISH, carbonColor } from './materials.js';
+import { liveryMaterial, tint, CARBON_FINISH, HALO_FINISH, carbonColor } from './materials.js';
 
 const query = () => new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 
@@ -1065,17 +1065,21 @@ function painter(car, scene) {
     let c = mix(nodes.mono, nodes.side, sidepod);
     c = mix(c, nodes.engine, engine);
     c = mix(c, carbon(), floor);
-    // the cockpit's inner walls (facing the centre line, inside the opening): bare carbon, as on
-    // the real car; the monocoque's paint and decals would show through from the outside
-    // and its tub floor below the rim
-    const wall = smoothstep(0.05, -0.15, normalLocal.x.mul(sign(p.x))).max(smoothstep(0.64, 0.6, p.y));
-    const inside = band(p.z, 0.0, 0.85, 0.03).mul(smoothstep(0.46, 0.5, p.y)).mul(smoothstep(0.34, 0.3, abs(p.x))).mul(wall);
+    // the cockpit's inner walls (facing the centre line, inside the opening): bare carbon deep
+    // down, as on the real car, and the tub floor below the rim; the top of the walls, the lip
+    // beside the driver's head and shoulders that the driver view looks along, in the team's
+    // paint. No decals on the inside: the monocoque's would show through from the outside
+    const opening = band(p.z, 0.0, 0.85, 0.03).mul(smoothstep(0.46, 0.5, p.y)).mul(smoothstep(0.34, 0.3, abs(p.x)));
+    const inward = smoothstep(0.05, -0.15, normalLocal.x.mul(sign(p.x)));
+    const lip = opening.mul(inward);
+    const inside = opening.mul(inward.mul(smoothstep(0.67, 0.63, p.y)).max(smoothstep(0.64, 0.6, p.y)));
+    const painted = c;
     c = mix(c, carbon(), inside);
     const decals = (team.sponsors ?? []).filter((s) => ['monocoque', 'sidepod', 'engine'].includes(s.part));
     if (decals.length) {
-      const { node, textures } = applyDecals(c, decals);
+      const { node, textures } = applyDecals(painted, decals);
       car.textures.push(...textures);
-      c = mix(node, carbon(), inside);
+      c = mix(mix(node, painted, lip), carbon(), inside);
     }
     return liveryMaterial(c, team.finish);
   };
@@ -1099,7 +1103,7 @@ function painter(car, scene) {
     switch (livery) {
       case 'monocoque': case 'sidepod': case 'engine': case 'floor':
         return once('bodywork', bodywork);
-      case 'halo': return once('halo', () => plain(team.colors.halo));
+      case 'halo': return once('halo', () => (team.colors.halo == null ? plain(null) : liveryMaterial(tint(team.colors.halo), HALO_FINISH)));
       case 'mirror': return car.mirrorPaint;
       case 'headrest': return once('headrest', () => plain(0x17181a));
       case 'frontWing':
