@@ -7,7 +7,7 @@ import { MOBILE } from './quality.js';
 import * as THREE from 'three/webgpu';
 import {
   color, float, vec2, vec3, vec4, uv, mix, step, fract, floor, abs, sin, time, attribute, positionWorld, cameraPosition, length, smoothstep, hash, bumpMap, max, min, normalLocal, transformDirection, modelWorldMatrix,
-  positionGeometry, varying, normalize, dot, acos, sqrt, log2, dFdx, dFdy, texture, screenCoordinate, interleavedGradientNoise, cameraViewMatrix,
+  positionGeometry, varying, normalize, dot, acos, sqrt, log2, dFdx, dFdy, texture, screenCoordinate, interleavedGradientNoise, cameraViewMatrix, uniform,
 } from 'three/tsl';
 import { ribbonGeometry } from './geometry.js';
 import { mergeGeometries } from './barriers.js';
@@ -15,7 +15,7 @@ import { adBoardColor } from './ads.js';
 import { PIT } from './trackPath.js';
 import { simpleMaterial, tnoise, wallAlong } from './materials.js';
 import { CROWD_ATLAS } from './crowdAtlas.js';
-import { crowdTextures } from './sceneryAssets.js';
+import { crowdTextures, standTextures } from './sceneryAssets.js';
 
 const ROW_DEPTH = 0.85, ROW_RISE = 0.42, FRONT = 1.6; // front wall height above the floor
 const SEAT_PITCH = 0.55;
@@ -189,7 +189,16 @@ function chooseSites(P) {
 const standNear = () => smoothstep(90.0, 20.0, length(cameraPosition.sub(positionWorld)));
 const standAcross = wallAlong; // a horizontal coordinate along the face, for vertical streaks
 
-function concreteMaterial() {
+// The photo-scanned surfaces (tools/scenery-asset/stands/: RGB colour detail around mid-grey, A
+// height), and what mid-grey decodes to: a texel's colour over it is its detail
+const MID_GREY = 0.216;
+const detail = (t, k, amount) => mix(vec3(1), t.rgb.div(MID_GREY).clamp(0.35, 1.9), k.mul(amount));
+
+/**
+ * Concrete. On High, brushed concrete (2.5 m a repeat; on the faces along the wall, on the
+ * treads and tops across the world's x and z) under the stains and rain runs.
+ */
+function concreteMaterial(tex) {
   if (MOBILE) return simpleMaterial(0xbdb9b0, 0.85);
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld, near = standNear();
@@ -197,11 +206,18 @@ function concreteMaterial() {
   const streak = smoothstep(0.6, 0.78, tnoise(vec2(standAcross().mul(1.3), p.y.mul(0.12)), 1.0).g); // rain runs, sparse
   const fine = tnoise(vec2(standAcross().mul(3.0), p.y.mul(3.0)), 0.3).a; // pits, ~10 cm
   let c = color(0xbdb9b0).mul(blotch.sub(0.5).mul(0.35).add(1.0));
+  let height = fine.mul(near);
+  if (tex) {
+    const n = transformDirection(normalLocal, modelWorldMatrix);
+    const t = texture(tex.concrete, mix(p.xz, vec2(standAcross(), p.y), step(0.5, float(1).sub(abs(n.y)))).div(2.5));
+    c = c.mul(detail(t, tex.ready, 0.55));
+    height = height.add(t.a.mul(tex.ready).mul(near.mul(0.6).add(0.4)));
+  }
   c = mix(c, color(0x6f6c64), streak.mul(0.28).mul(near.mul(0.6).add(0.4)));
   m.colorNode = c;
   m.roughnessNode = float(0.85).add(fine.sub(0.5).mul(0.1));
   m.metalnessNode = float(0.0);
-  m.normalNode = bumpMap(fine.mul(near), 0.04);
+  m.normalNode = bumpMap(height, 0.04);
   return m;
 }
 
@@ -209,8 +225,10 @@ function concreteMaterial() {
  * Roof sheeting: painted metal. The top gets only a light dusting; the underside, the only side
  * seen from the track, gets grime and damp at the sides, the front lip and, lighter, the back (the beams' own steel is the steel material; uv runs 0..1 across
  * the whole roof: u along it, v = 0 at the leading edge with the fascia and 1 at the back against the stand), darker and more matte there, patchy.
+ * On High, corrugated sheets (the geometry's `uvm`: metres along the stand and up the slope, the
+ * ridges running up it, 1.12 m a repeat).
  */
-function roofMaterial() {
+function roofMaterial(tex) {
   if (MOBILE) return simpleMaterial(0xe4e6e8, 0.45, 0.3);
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld, near = standNear();
@@ -222,7 +240,14 @@ function roofMaterial() {
   const edge = max(smoothstep(0.75, 1.0, abs(u.mul(2.0).sub(1.0))), max(smoothstep(0.25, 0.0, v), smoothstep(0.88, 1.0, v).mul(0.5)))
   const blot = tnoise(p.xz, 0.4).g;
   const damp = edge.mul(smoothstep(0.3, 0.6, blot).mul(0.7).add(0.3)).add(smoothstep(0.5, 0.75, blot).mul(0.25)).clamp(0, 1).mul(under).mul(near.mul(0.6).add(0.4));
-  const base = mix(color(0xe9ebed), color(0xb9b6ac), dust.mul(float(1).sub(under)));
+  let base = mix(color(0xe9ebed), color(0xb9b6ac), dust.mul(float(1).sub(under)));
+  if (tex) {
+    const t = texture(tex.roof, attribute('uvm', 'vec2').div(1.12));
+    // the troughs a little darker than the ridges (which also keeps the ribs showing where the
+    // bump mapping has faded with distance)
+    base = base.mul(detail(t, tex.ready, 0.5)).mul(mix(float(1), t.a.mul(0.25).add(0.8), tex.ready));
+    m.normalNode = bumpMap(t.a.mul(tex.ready).mul(near.mul(0.5).add(0.5)), 0.08);
+  }
   m.colorNode = mix(base, color(0x6c6a62), damp.mul(0.65));
   m.roughnessNode = mix(float(0.4), float(0.75), damp.add(dust));
   m.metalnessNode = float(0.3);
@@ -407,21 +432,84 @@ function standGeometry(L, rows) {
   }
   const yF = yr(roofZ0);
   ads.push(quad([-h - 1, yF - 1.1, roofZ0 - 0.02], [-h - 1, yF + 0.05, roofZ0 - 0.02], [h + 1, yF - 1.1, roofZ0 - 0.02], [h + 1, yF + 0.05, roofZ0 - 0.02], [0, 0, -1], [h + 1, 0], [-h - 1, 1]));
-  // steel columns behind the back wall, and raking roof beams
+  // steel columns behind the back wall, each carrying a roof truss: a top chord under the sheets,
+  // a bottom chord deepest at the back, and diagonals between them
   const nCol = Math.max(2, Math.round(L / 12) + 1);
+  const yUnder = (z) => yr(z) - T - 0.07;
+  const trussDepth = (z) => 0.35 + ((z - roofZ0) / (roofZ1 - roofZ0)) * 1.05; // 0.35 m at the lip, 1.4 m at the back
+  const panels = Math.max(3, Math.round((roofZ1 - roofZ0) / 1.6));
   for (let c = 0; c < nCol; c++) {
     const x = -h + (c / (nCol - 1)) * L;
     columns.push(ribbonBoxAt(0.35, roofBack + PLINTH, 0.35, x, (roofBack - PLINTH) / 2, depth + 0.3));
-    const len = Math.hypot(roofZ1 - roofZ0, roofFront - roofBack);
-    const beam = ribbonBox(0.25, 0.5, len);
-    beam.rotateX(Math.atan(slope));
-    beam.translate(x, (yr(roofZ0) + yr(roofZ1)) / 2 - T - 0.25, (roofZ0 + roofZ1) / 2);
-    columns.push(beam);
+    columns.push(member([x, yUnder(roofZ0), roofZ0], [x, yUnder(roofZ1), roofZ1], 0.16));
+    columns.push(member([x, yUnder(roofZ0) - trussDepth(roofZ0), roofZ0 + 0.3], [x, yUnder(roofZ1) - trussDepth(roofZ1), roofZ1], 0.16));
+    for (let k = 0; k <= panels; k++) {
+      const z = roofZ0 + 0.3 + (k / panels) * (roofZ1 - roofZ0 - 0.3);
+      const top = [x, yUnder(z), z], bot = [x, yUnder(z) - trussDepth(z), z];
+      columns.push(member(top, bot, 0.08));
+      if (k < panels) {
+        const z2 = roofZ0 + 0.3 + ((k + 1) / panels) * (roofZ1 - roofZ0 - 0.3);
+        columns.push(k % 2 ? member(top, [x, yUnder(z2) - trussDepth(z2), z2], 0.08) : member(bot, [x, yUnder(z2), z2], 0.08));
+      }
+    }
   }
+  // purlins: rails along the stand under the sheets, between the trusses
+  for (let k = 0; k <= 4; k++) {
+    const z = roofZ0 + 0.4 + (k / 4) * (roofZ1 - roofZ0 - 0.8);
+    columns.push(member([-h - 1, yUnder(z) - 0.06, z], [h + 1, yUnder(z) - 0.06, z], 0.1));
+  }
+  // a railing along the front wall's top
+  const RAIL = 1.0;
+  for (let x = -h + 0.1; x <= h; x += 2) columns.push(member([x, FRONT, 0.06], [x, FRONT + RAIL, 0.06], 0.05));
+  columns.push(member([-h, FRONT + RAIL, 0.06], [h, FRONT + RAIL, 0.06], 0.06));
+  columns.push(member([-h, FRONT + RAIL / 2, 0.06], [h, FRONT + RAIL / 2, 0.06], 0.04));
+  // the aisles (no seats there: see seatCrowd): a half step in each row and a handrail up the middle
+  for (let a = 0; a < L - AISLE_WIDTH; a += AISLE_EVERY) {
+    const xc = -h + a + AISLE_WIDTH / 2;
+    for (let r = 0; r < rows; r++) {
+      concrete.push(ribbonBoxAt(AISLE_WIDTH, ROW_RISE / 2, ROW_DEPTH / 2, xc, yRow(r) + ROW_RISE / 4, r * ROW_DEPTH + ROW_DEPTH * 0.75));
+    }
+    const y0 = FRONT + 0.9, y1 = top + 0.9;
+    columns.push(member([xc, y0, 0.3], [xc, y1, depth - 0.3], 0.05));
+    for (let r = 0; r < rows; r += 4) columns.push(member([xc, yRow(r), r * ROW_DEPTH + 0.3], [xc, yRow(r) + 0.9, r * ROW_DEPTH + 0.3], 0.05));
+  }
+  // stair towers behind the back wall (inside the footprint's margin: 2 m, see the other builders)
+  if (L >= 40) {
+    for (const sx of [-1, 1]) {
+      const x = sx * (h - 6), zt = depth + 0.9, ht = top + 1.2;
+      concrete.push(ribbonBoxAt(3.2, ht + PLINTH, 1.0, x, (ht - PLINTH) / 2, zt));
+      // flights up its outside face, landing to landing
+      const flights = Math.max(2, Math.round(ht / 2.2));
+      for (let f = 0; f < flights; f++) {
+        const ya = (f / flights) * ht, yb = ((f + 1) / flights) * ht, xa = x - 1.4 * (f % 2 ? -1 : 1);
+        columns.push(member([xa, ya, zt + 0.7], [-xa + 2 * x, yb, zt + 0.7], 0.12));
+        concrete.push(ribbonBoxAt(3.2, 0.15, 0.5, x, yb - 0.08, zt + 0.8)); // (to depth + 1.95)
+      }
+    }
+  }
+  const roofGeo = mergeGeometries(roof);
+  // the sheets' own coordinates in metres (x along the stand, z up the slope), for the corrugations
+  const rp = roofGeo.attributes.position, uvm = new Float32Array(rp.count * 2);
+  for (let i = 0; i < rp.count; i++) {
+    uvm[i * 2] = rp.getX(i);
+    uvm[i * 2 + 1] = rp.getZ(i);
+  }
+  roofGeo.setAttribute('uvm', new THREE.BufferAttribute(uvm, 2));
   return {
     concrete: mergeGeometries(concrete), seats: mergeGeometries(seats), ads: mergeGeometries(ads),
-    roof: mergeGeometries(roof), columns: mergeGeometries(columns), depth, yRow, roofTop: roofFront,
+    roof: roofGeo, columns: mergeGeometries(columns), depth, yRow, roofTop: roofFront,
   };
+}
+
+/** A square-section bar (side w) from a to b. */
+function member(a, b, w) {
+  const A = new THREE.Vector3(...a), B = new THREE.Vector3(...b);
+  const len = A.distanceTo(B);
+  const g = ribbonBox(w, len, w);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), B.clone().sub(A).normalize());
+  g.applyQuaternion(q);
+  g.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
+  return g;
 }
 
 function ribbonBoxAt(w, hgt, d, x, y, z) {
@@ -487,8 +575,9 @@ export function buildGrandstands(P, group, land = null) {
   const seed = Math.round(P.length * 10);
   const rand = rng(seed); // the stands' seat colours
   const crowdRand = rng(seed ^ 0x5bd1e995); // the crowd (its own, so the stands keep their colours whatever it draws)
-  const concrete = concreteMaterial();
-  const roofMat = roofMaterial();
+  const surfaces = MOBILE ? null : standTextures(uniform);
+  const concrete = concreteMaterial(surfaces);
+  const roofMat = roofMaterial(surfaces);
   const steel = steelMaterial();
   // shared by every stand, so the stands can be drawn together (src/staticScene.js)
   const ads = adMaterial(), seats = seatMaterial();

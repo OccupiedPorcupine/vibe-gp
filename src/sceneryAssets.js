@@ -34,3 +34,31 @@ export function crowdTextures() {
   crowd = { albedo: albedo.tex, mask: mask.tex, ready };
   return crowd;
 }
+
+let stands;
+
+/**
+ * The grandstands' surface textures (tools/scenery-asset/stands/): { roof, concrete, ready }, each
+ * RGB a colour detail around mid-grey and A a height map, repeating; `ready` a uniform that turns
+ * from 0 to 1 once both are in (the materials leave them out until then). Null in the Node scripts.
+ */
+export function standTextures(uniform) {
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return null;
+  if (stands) return stands;
+  const loader = new THREE.TextureLoader();
+  const ready = uniform(0);
+  const load = (name) => {
+    let tex;
+    const p = new Promise((resolve, reject) => {
+      tex = loader.load(`${BASE}scenery/${name}`, resolve, undefined, reject);
+    });
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    return { tex, p };
+  };
+  const roof = load('stand-roof.webp'), concrete = load('stand-concrete.webp');
+  Promise.all([roof.p, concrete.p]).then(() => { ready.value = 1; }, (e) => console.warn('the grandstand textures didn\'t load: plain surfaces', e));
+  stands = { roof: roof.tex, concrete: concrete.tex, ready };
+  return stands;
+}
