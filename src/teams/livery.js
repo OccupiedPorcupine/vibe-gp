@@ -1,6 +1,6 @@
 // Shared livery helpers for the team definitions in src/teams/*.js (see src/teams.js).
 import { Vector4 } from 'three/webgpu';
-import { color, float, mix, smoothstep, positionLocal, uv, sin, abs, max, uniform } from 'three/tsl';
+import { color, float, mix, smoothstep, positionLocal, normalLocal, uv, sin, abs, max, uniform } from 'three/tsl';
 import { tint } from '../materials.js';
 
 // ---- small mask helpers (all return 0..1 float nodes) ----
@@ -12,8 +12,21 @@ export const above = (x, t, s = SOFT) =>
 export const below = (x, t, s = SOFT) => above(x, t, s).oneMinus();
 /** 1 where a < x < b. */
 export const band = (x, a, b, s = SOFT) => above(x, a, s).mul(below(x, b, s));
-/** Vertical position around the section: +1 top, 0 widest point, -1 underside. */
-export const around = () => sin(uv().x.mul(Math.PI * 2));
+/**
+ * Vertical position around the section: +1 top, 0 widest point, -1 underside. The code-built
+ * lofts carry it in their uv; a model file's mesh has texture uvs there, so for those
+ * (withAroundFromNormal) it comes from the surface normal instead, which is the same thing on
+ * a rounded section.
+ */
+let aroundFromNormal = false;
+export const around = () => (aroundFromNormal ? normalLocal.y : sin(uv().x.mul(Math.PI * 2)));
+
+/** Runs `build` with around() taken from the surface normal (for meshes without loft uvs). */
+export function withAroundFromNormal(build) {
+  const prev = aroundFromNormal;
+  aroundFromNormal = true;
+  try { return build(); } finally { aroundFromNormal = prev; }
+}
 
 /** Layer colours over a base: layers = [[hex, mask], ...], later layers win. */
 export function paint(baseHex, layers) {
