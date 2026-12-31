@@ -11,15 +11,22 @@ import * as THREE from 'three/webgpu';
 import {
   uv, float, vec3, vec4, uniform, length, modelViewMatrix, normalView, positionView, normalize, dot, abs, smoothstep, clamp, cameraNear, cameraFar,
 } from 'three/tsl';
-import { viewportLinearDepth } from 'three/tsl';
+import { linearDepth, viewportDepthTexture, screenUV } from 'three/tsl';
 import { MOBILE } from './quality.js';
-import { glowU } from './night.js';
+import { glowU, floodU } from './night.js';
 import { haze } from './materials.js';
 
 const params = new URLSearchParams(location.search);
 export const VOL = params.get('vol') !== '0';
 // the depth fade reads the depth buffer, which the WebGL2 backend can't copy: there the beams are left out (src/main.js sets this after init)
 export const volBackend = { depth: true };
+
+// The scene depth copy: three's shared one is a depth24plus texture, but the reversed-Z scene pass (src/main.js) renders depth32float, and the
+// copy between the two is refused (a console error every frame, #404). This one has the scene's format.
+const REVERSED_Z = params.get('depth') !== 'classic';
+const sceneDepthCopy = new THREE.DepthTexture();
+if (REVERSED_Z) sceneDepthCopy.type = THREE.FloatType;
+const viewportLinearDepth = linearDepth(viewportDepthTexture(screenUV, null, sceneDepthCopy));
 
 const LENGTH = 30; // m along the axis (the bank is 17 m up, tilted 50 degrees: the axis meets the road about 22 m on)
 const END_RADIUS = 10; // m at the far end
@@ -45,7 +52,7 @@ export function buildBeams(heads, group) {
   // near the eye (a cone over the camera, or one just ahead) it thins out to nothing over 8 to 25 m, so it never washes the view into a grey sheet
   const near = smoothstep(8.0, 25.0, length(positionView));
   const air = float(0.45).add(haze.density.div(0.00042).mul(0.55)); // 1 at the base density
-  const k = body.mul(soft).mul(near).mul(glowU).mul(air).mul(STRENGTH * (MOBILE ? 0.5 : 1));
+  const k = body.mul(soft).mul(near).mul(glowU).mul(floodU).mul(air).mul(STRENGTH * (MOBILE ? 0.5 : 1));
   mat.colorNode = vec4(vec3(1.0, 0.93, 0.8).mul(k), float(1));
 
   const mesh = new THREE.InstancedMesh(geo, mat, use.length);
@@ -74,7 +81,7 @@ export function airGlow(size, peak = 0.5) {
   const dist = length(modelViewMatrix.mul(vec4(0, 0, 0, 1)).xyz);
   const air = float(1).add(haze.density.div(0.00042).sub(1).mul(0.35));
   material.scaleNode = float(size).mul(float(1).add(dist.mul(0.012).min(2.0))).mul(air);
-  material.colorNode = vec4(tint.mul(falloff).mul(level).mul(peak).mul(glowU), float(1));
+  material.colorNode = vec4(tint.mul(falloff).mul(level).mul(peak).mul(glowU).mul(floodU), float(1));
   material.fog = false;
   material.userData.noFlood = true;
   return { material, tint, level };
