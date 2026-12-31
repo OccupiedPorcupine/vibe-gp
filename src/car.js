@@ -320,8 +320,10 @@ export class Car {
 
     this.setDebrisBoxes();
 
-    // pit crew props: a pristine spare wing, and a copy of the removed one (made per stop)
-    this.spareWing = this.wingProp();
+    // pit crew props: a pristine spare wing, and a copy of the removed one (made per stop); only
+    // the player's car has a crew carrying wings (setWingProps), and a hidden copy on every AI car
+    // would cost each frame all the same (its ~30 objects' matrices)
+    this.spareWing = ai ? null : this.wingProp();
     this.oldWing = null;
     this.oldWingStop = -1;
 
@@ -346,7 +348,7 @@ export class Car {
       o.userData.casts = true;
       o.castShadow = this.shadowProxy ? this.fullShadow : true;
       this.shadowCasters?.push(o);
-      if (this.lodMeshes) {
+      if (this.lodMeshes && !o.userData.swapped) { // (the file's levels swap in and out: setAssetLods)
         o.geometry.computeBoundingSphere();
         o.getWorldScale(s);
         const r = o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z);
@@ -354,8 +356,89 @@ export class Car {
       }
     }
     if (this.lodMeshes) this.setLodLevel(this.lodLevel, true);
-    this.debris.remove(this.spareWing);
-    this.spareWing = this.wingProp();
+    if (this.spareWing) {
+      this.debris.remove(this.spareWing);
+      this.spareWing = this.wingProp();
+    }
+  }
+
+  /**
+   * The model file's levels of detail and its merged body (src/carAsset.js). swaps: [{ holder,
+   * levels, whenMerged }], the meshes (one array per level, 0 the nearest) of which one level is
+   * in `holder` at a time (setLodLevel; out of the scene, not just hidden, as every object in it
+   * costs each frame), levels[0] in it now; whenMerged: the levels instead while the merged body
+   * is on (none for a part it stands in for). body: one such swap, the static bodywork merged per
+   * material (a group for car.body, in its frame), on while nothing it covers is damaged
+   * (setMergedBody).
+   */
+  setAssetLods(swaps, body) {
+    this.lodSwaps = [...swaps, ...(body ? [body] : [])].map((s) => ({ ...s, on: s.levels[0] }));
+    this.assetBody = body?.holder ?? null;
+    this.merged = false;
+    if (this.lodLevel !== undefined) this.applySwaps(this.lodLevel);
+    this.setMergedBody(!this.frontHurt && !this.restHurt);
+  }
+
+  /**
+   * Each file swap (setAssetLods) at `level` (3: none; past the last level it has, its last; a
+   * swap's whenMerged levels instead while the merged body is on, which then has those meshes).
+   */
+  applySwaps(level) {
+    for (const s of this.lodSwaps ?? []) {
+      const levels = (this.merged && s.whenMerged) || s.levels;
+      const want = level >= 3 ? NONE : levels[Math.min(level, levels.length - 1)];
+      if (want === s.on) continue;
+      for (const o of s.on) s.holder.remove(o);
+      if (want.length) s.holder.add(...want);
+      s.on = want;
+    }
+  }
+
+  /**
+   * The merged body on (the car undamaged) or off (each part with its own meshes, which damage
+   * bends and throws off). setWing and setDamage call it.
+   */
+  setMergedBody(on) {
+    if (!this.assetBody || on === this.merged) return;
+    this.merged = on;
+    if (on) this.body.add(this.assetBody);
+    else this.assetBody.removeFromParent();
+    this.applySwaps(this.lodLevel ?? 0); // (the parts' own meshes out, or back)
+  }
+
+  /** fn() with the car's parts as built, each with its own nearest meshes (to copy a part). */
+  atRest(fn) {
+    const merged = this.merged, level = this.lodLevel;
+    this.setMergedBody(false);
+    if (level) this.applySwaps(0);
+    try {
+      return fn();
+    } finally {
+      if (level) this.applySwaps(level);
+      this.setMergedBody(merged);
+    }
+  }
+
+  /**
+   * Take code-built meshes the model file stands in for out of the car for good (src/carAsset.js):
+   * their geometry is disposed now unless a mesh still on the car uses it, their materials with
+   * the car's (dispose). The arrays that list them (the tyres, the shadow casters, the levels of
+   * detail) drop them too.
+   */
+  retireMeshes(meshes) {
+    if (!meshes.size) return;
+    for (const o of meshes) o.removeFromParent();
+    const used = new Set();
+    this.group.traverse((o) => o.isMesh && used.add(o.geometry));
+    this.retiredMaterials ??= new Set();
+    for (const o of meshes) {
+      if (!used.has(o.geometry)) o.geometry.dispose();
+      this.retiredMaterials.add(o.material);
+    }
+    const keep = (a) => a && a.filter((x) => !meshes.has(x.o ?? x));
+    this.tyreMeshes = keep(this.tyreMeshes);
+    this.shadowCasters = keep(this.shadowCasters);
+    this.lodMeshes = keep(this.lodMeshes);
   }
 
   /**
@@ -465,6 +548,7 @@ export class Car {
       if (level < 3) m?.layers.enable(SHADOW_LAYER);
       else m?.layers.disable(SHADOW_LAYER);
     }
+    if (this.lodSwaps) this.applySwaps(level);
   }
 
   /**
@@ -729,6 +813,9 @@ export class Car {
    * Parts that break off in a crash fly off as debris (state: the physics, for speed).
    */
   setWing(damage, mode, state) {
+    // (the model file's merged body only while nothing it covers shows damage: setMergedBody)
+    this.frontHurt = mode === 'off' || (mode === 'car' && Math.max(...damage.wing) > Math.min(0.08, ENDPLATE_OFF));
+    this.setMergedBody(!this.frontHurt && !this.restHurt);
     this.frontWingGroup.visible = mode !== 'off';
     for (let i = 0; i < 2; i++) {
       const side = this.wingSides[i];
@@ -759,6 +846,8 @@ export class Car {
     // rear wing: folds back and twists, then snaps off
     const rw = damage.rearWing;
     const rwBroken = damage.rearWingBroken;
+    this.restHurt = rw > 0 || rwBroken || [0, 1].some((i) => damage.sidepod[i] > 0 || damage.floor[i] >= FLOOR_EDGE_OFF || damage.mirror[i] >= 1);
+    this.setMergedBody(!this.frontHurt && !this.restHurt);
     if (rwBroken && !this.rearWingBroken && state) this.spawnDebris(this.rearWingPivot, state, 0);
     this.rearWingBroken = rwBroken;
     this.rearWingPivot.visible = !rwBroken;
@@ -856,7 +945,7 @@ export class Car {
   /** A copy of the current front wing (as damaged) on its own, centred on its origin. */
   wingProp() {
     const prop = new THREE.Group();
-    const wing = this.frontWingGroup.clone(); // (its pivot: at the origin, the wing is centred on it)
+    const wing = this.atRest(() => this.frontWingGroup.clone()); // (its pivot: at the origin, the wing is centred on it)
     wing.visible = true;
     wing.position.set(0, 0, 0);
     prop.add(wing);
@@ -878,7 +967,7 @@ export class Car {
       this.oldWingStop = props.stop;
     }
     for (const [prop, m] of [[this.oldWing, props.old], [this.spareWing, props.fresh]]) {
-      if (!prop) continue;
+      if (!prop) continue; // (an AI car has no spare wing: no crew carries one to it)
       prop.visible = !!m;
       if (m) {
         prop.matrix.copy(m);
@@ -909,7 +998,7 @@ export class Car {
    */
   spawnDebris(part, state, sx) {
     this.group.updateMatrixWorld(true);
-    const piece = part.clone();
+    const piece = this.atRest(() => part.clone()); // (its own meshes, the nearest level)
     piece.visible = true;
     piece.traverse((o) => {
       o.layers.enable(0); // the part may be hidden by the LOD (setLod)
@@ -1179,6 +1268,7 @@ export class Car {
         mats.add(o.material);
       }
     });
+    for (const m of this.retiredMaterials ?? []) mats.add(m); // (the code-built meshes the model file stood in for)
     for (const m of mats) if (!SHARED.has(m) && !m.userData.assetShared) m.dispose(); // shared ones outlive any one car
     for (const m of this.mirrors) m.target?.dispose();
     this.smokeGeo?.dispose();
@@ -1305,6 +1395,7 @@ const CG_HEIGHT = 0.29; // m above the road: the centre of mass (PARAMS.cgHeight
 const PIVOT = new THREE.Vector3(), HUB = new THREE.Vector3(), INV_BODY = new THREE.Matrix4(); // scratch
 const LANDING_BLEND = 0.1; // s to settle from the pose the car flew in onto the road's frame
 const LAST_AIR = new THREE.Quaternion(), TARGET = new THREE.Quaternion(); // scratch
+const NONE = [];
 const LOD_NEAR = 60, LOD_MID = 150, LOD_FAR = 1200; // m from the camera (AI cars, see setLod)
 let lodScale = 1;
 /** Bring LOD_NEAR and LOD_MID in to this share of their distances (the quality governor). */

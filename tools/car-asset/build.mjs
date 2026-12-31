@@ -3,6 +3,10 @@
 //
 //   node tools/car-asset/build.mjs <source .blend> [--out=public/models/car-2026.glb] [--budget=70000]
 //
+// Also writes the far levels of detail beside it (car-2026-lod1.glb, car-2026-lod2.glb: the same
+// nodes simplified by gltfpack (LODS), src/carAsset.js draws them on cars further
+// away), each a file of its own so the main one keeps its budget (scripts/asset-check.mjs).
+//
 // 1. Blender (headless) runs build_car_glb.py: into the car frame, cut into parts, livery
 //    stripped, decimated, textures down to size, a plain .glb (in a temp folder).
 // 2. gltfpack quantizes the vertex data (KHR_mesh_quantization, which three's GLTFLoader reads
@@ -23,6 +27,10 @@ if (!src) throw new Error('usage: node tools/car-asset/build.mjs <source .blend>
 const root = resolve(import.meta.dirname, '../..');
 const out = resolve(root, opt.out ?? 'public/models/car-2026.glb');
 const BLENDER = process.env.BLENDER ?? '/Applications/Blender.app/Contents/MacOS/Blender';
+// the far levels (src/car.js LOD_NEAR / LOD_MID: 60 m and 150 m away): gltfpack's simplifier
+// to a share of the triangles within an error limit (share of the car's size; gltfpack's default
+// 1% for the first, 5% for the second). -sa (to the share whatever the error) folds the wings.
+const LODS = [['-si', '0.25'], ['-si', '0.08', '-se', '0.05']];
 
 const tmp = mkdtempSync(join(tmpdir(), 'car-asset-'));
 try {
@@ -32,7 +40,12 @@ try {
   const rep = JSON.parse(readFileSync(report, 'utf8'));
   execFileSync('npx', ['--yes', 'gltfpack@1.3', '-i', raw, '-o', packed, '-kn', '-km', '-ke'], { stdio: 'inherit' });
   const credit = JSON.parse(readFileSync(raw).subarray(20, 20 + readFileSync(raw).readUInt32LE(12)).toString()).asset.copyright;
-  writeFileSync(out, withAsset(readFileSync(packed), {
+  const lods = LODS.map((r, i) => {
+    const file = join(tmp, `car-lod${i + 1}.glb`);
+    execFileSync('npx', ['--yes', 'gltfpack@1.3', '-i', raw, '-o', file, '-kn', '-km', '-ke', ...r], { stdio: 'inherit' });
+    return file;
+  });
+  const asset = {
     copyright: credit,
     extras: {
       source: 'https://sketchfab.com/3d-models/f1-2025-mclaren-mcl39-c6194270002b401bb25be7e35ab56e34',
@@ -46,8 +59,14 @@ try {
         + 'their parts (wing halves, flaps, endplates, floor edges, diffuser) with the cuts capped, decimated, textures reduced: '
         + 'tools/car-asset/build_car_glb.py',
     },
-  }));
+  };
+  writeFileSync(out, withAsset(readFileSync(packed), asset));
   console.log(`${out}: ${statSync(out).size} bytes, ${rep.after} triangles (source ${rep.before}); reshape ${JSON.stringify(rep.reshape)}`);
+  lods.forEach((file, i) => {
+    const to = out.replace(/\.glb$/, `-lod${i + 1}.glb`);
+    writeFileSync(to, withAsset(readFileSync(file), { ...asset, extras: { ...asset.extras, changes: `${asset.extras.changes}; simplified (gltfpack ${LODS[i].join(' ')}), a far level of detail` } }));
+    console.log(`${to}: ${statSync(to).size} bytes`);
+  });
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }

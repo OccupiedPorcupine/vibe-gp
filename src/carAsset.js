@@ -23,8 +23,17 @@
 // of detail, and the front wheels their code brake drums, which show between the spokes. Parts
 // the file has nothing for (radiators, power unit, uprights, rain light) keep their code-built
 // meshes.
+//
+// Since stage 6 (performance): AI cars draw the file's far levels of detail (car-2026-lod1.glb and
+// -lod2.glb, the same nodes simplified by the build) from 60 m and 150 m (car.js setLod), the tyres
+// included, so the coarse code tyres are gone. The bodywork that doesn't move on its own is drawn
+// merged per material at each level while the car is undamaged (car.setMergedBody), ~12 meshes for
+// ~40; each part keeps its own meshes for when it's hit, so it bends and comes off as before. A
+// level's meshes are swapped into the scene rather than hidden, as every object in it costs each
+// frame, and the code meshes the file replaces are taken out of the car.
 import * as THREE from 'three/webgpu';
 import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2, texture, uniform, length } from 'three/tsl';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyDecals } from './decals.js';
 import { withAroundFromNormal, withRaceNumber } from './teams/livery.js';
 import { liveryMaterial, tint, CARBON_FINISH, carbonColor } from './materials.js';
@@ -40,6 +49,9 @@ export const carAssetWanted = () => typeof document !== 'undefined' && query().g
 const BASE = (typeof import.meta.env !== 'undefined' && import.meta.env.BASE_URL) || '/';
 /** The file; ?carurl= points at another (a dev check: a missing one shows the fallback). */
 const assetUrl = () => query().get('carurl') ?? `${BASE}models/car-2026.glb`;
+// Its far levels of detail (built beside it, the same nodes simplified), for AI cars 60 m and
+// 150 m away (car.js LOD_NEAR, LOD_MID); none with ?carurl= or ?carlods=0 (the near file at every distance)
+const lodUrls = () => (query().has('carurl') || query().get('carlods') === '0' ? [] : [1, 2].map((i) => `${BASE}models/car-2026-lod${i}.glb`));
 
 // The file's nodes that aren't parts themselves, and the part they ride on
 const HOME = { cockpit: 'survivalCell', headrest: 'survivalCell' };
@@ -78,8 +90,17 @@ export function loadCarAsset() {
         parser.textureLoader = new THREE.TextureLoader(parser.options.manager);
         return { name: 'vgp_imageTextures' };
       });
-      const gltf = await loader.loadAsync(url);
-      asset = prepare(gltf.scene);
+      const [main, ...far] = await Promise.allSettled([url, ...lodUrls()].map((u) => loader.loadAsync(u)));
+      if (main.status === 'rejected') throw main.reason;
+      asset = prepare(main.value.scene);
+      asset.levels = [asset.scene];
+      for (const [i, l] of far.entries()) {
+        if (l.status === 'rejected') {
+          console.warn(`car model level ${i + 1} didn't load: the cars draw the levels before it further out`, l.reason);
+          break;
+        }
+        asset.levels.push(prepareLevel(l.value.scene, asset.scene));
+      }
     } catch (e) {
       console.warn(`car model ${url} didn't load: the cars keep their code-built bodies`, e);
       asset = null;
@@ -173,7 +194,33 @@ function prepare(scene) {
     o.userData.asset = true; // its geometry is shared by every car (car.dispose leaves it)
     for (const mat of Array.isArray(o.material) ? o.material : [o.material]) mat.userData.assetShared = true;
   });
+  // each named node's meshes straight under it (their transforms are all identity now): the groups
+  // between go, as every object on a car costs each frame, drawn or not; and the meshes never
+  // move within their node, so their matrices needn't be recomposed each frame
+  for (const top of scene.children) {
+    const meshes = [];
+    top.traverse((o) => o.isMesh && meshes.push(o));
+    top.clear();
+    for (const o of meshes) {
+      o.matrixAutoUpdate = false;
+      top.add(o);
+    }
+  }
   return { scene, rainTip: rainTip(scene) };
+}
+
+/**
+ * A far level's file, prepared as the near one, with the near file's materials (the same names):
+ * the same textures and shaders, and the same paint (painter goes by the source material).
+ */
+function prepareLevel(scene, near) {
+  prepare(scene);
+  const byName = new Map();
+  near.traverse((o) => o.isMesh && byName.set(o.material.name, o.material));
+  scene.traverse((o) => {
+    if (o.isMesh) o.material = byName.get(o.material.name) ?? o.material;
+  });
+  return scene;
 }
 
 /** Where the model's crash structure ends: the centre of its rear-most 3 cm on the centre line. */
@@ -196,70 +243,103 @@ function rainTip(scene) {
 }
 
 /** Swap `car`'s code-built meshes for the file's, painted in its team's livery. */
-function skin(car, { scene, rainTip }) {
+function skin(car, { scene, rainTip, levels }) {
   if (car.assetSkinned) return;
   car.assetSkinned = true;
   const paint = painter(car, scene);
-  // the code's meshes that stay: the helmet, the mirror glass, an AI car's coarse far tyres
-  // (its far levels of detail), and the brake drums inside the front wheels (2026: no covers
-  // on the front rims, so the drum shows between the spokes)
+  // the far levels: an AI car's (the player's car is always near the camera)
+  const far = car.lodMeshes ? levels.slice(1) : [];
+  // the code's meshes that stay: the helmet, the mirror glass, the brake drums inside the front
+  // wheels (2026: no covers on the front rims, so the drum shows between the spokes), and an AI
+  // car's coarse far tyres if the file's far levels didn't load
   const codeTyres = car.tyreMeshes.slice();
   for (const t of codeTyres) t.userData.tyre = 'code';
-  const keep = new Set([...(car.helmet ?? []), ...car.mirrors.map((m) => m.glass), ...codeTyres.filter((t) => t.userData.lodFrom),
-    ...car.wheels.filter((w) => w.front).map((w) => w.drum)]);
-  // hide a part's own code-built meshes (not those of the parts it carries)
+  const keep = new Set([...(car.helmet ?? []), ...car.mirrors.map((m) => m.glass), ...car.wheels.filter((w) => w.front).map((w) => w.drum),
+    ...(far.length ? [] : codeTyres.filter((t) => t.userData.lodFrom))]);
+  // a part's own code-built meshes (not those of the parts it carries) go: out of the scene, not
+  // just hidden, since every object in it costs each frame (its matrix, and a visit in each pass's
+  // scene walk) drawn or not; with 22 cars that was ~1600 hidden meshes
+  const gone = new Set();
   const hide = (o) => {
     for (const c of o.children) {
       if (c.userData.part) continue;
-      if (c.isMesh && !keep.has(c)) c.visible = false;
+      if (c.isMesh && !keep.has(c) && !c.userData.asset) gone.add(c);
       hide(c);
     }
   };
-  const added = [], discs = [];
-  for (const src of scene.children) {
-    const node = src.clone();
-    const name = node.name;
-    const livery = node.userData.livery ?? null;
-    node.traverse((o) => {
+  // node `src`'s meshes (of level `level`), painted for this car: copies sharing the file's geometry
+  const meshesOf = (src, level) => {
+    const out = [];
+    const livery = src.userData.livery ?? null;
+    src.traverse((o) => {
       if (!o.isMesh) return;
+      const m = o.clone();
+      m.name = src.name;
       if (/_tire$/.test(o.material.name ?? '')) {
-        // the file's tyre, its markings in the compound's colour (car.setCompound); on an AI car
-        // drawn up close only, its coarse code tyre beyond
-        o.material = tyrePaint(car, o.material, o.geometry);
-        o.userData.tyre = 'file';
-        o.userData.lod = 0;
-        car.tyreMeshes.push(o);
-        if (car.ai && car.compound) o.userData.tyreColor = new THREE.Color(car.compound.hex);
-      } else o.material = paint(livery, o.material, name);
-      added.push(o);
+        // the file's tyre, its markings in the compound's colour (car.setCompound); with no far
+        // levels, an AI car draws it up close only and its coarse code tyre beyond
+        m.material = tyrePaint(car, o.material, o.geometry);
+        m.userData.tyre = 'file';
+        if (!far.length) m.userData.lod = 0;
+        car.tyreMeshes.push(m);
+        if (car.ai && car.compound) m.userData.tyreColor = new THREE.Color(car.compound.hex);
+      } else m.material = paint(livery, o.material, src.name);
+      m.userData.level = level;
+      out.push(m);
     });
+    return out;
+  };
+  const added = [], swaps = [], statics = [], lastExtras = [];
+  for (const src of scene.children) {
+    const name = src.name;
     const corner = name.startsWith('wheel') ? CORNERS.indexOf(name.slice(5)) : -1;
-    if (corner >= 0) {
-      // the wheel: into the spinning group of that corner, whose origin is the hub
-      const steer = car.parts[name];
-      hide(steer);
-      node.position.set(0, 0, 0);
-      car.wheels[corner].spin.add(node);
-      // the file's tyres blur with the wheel's spin (car.update sets userData.spinBlur), and the
-      // front wheels' open spokes behind a disc that fades in with it (spinDisc)
-      const w = car.wheels[corner];
-      w.blurMeshes = [];
-      node.traverse((o) => o.userData.tyre === 'file' && w.blurMeshes.push(o));
-      if (w.front) discs.push([w, node]);
-      continue;
-    }
     const id = HOME[name] ?? name;
-    const part = car.parts[id];
-    if (!part) {
-      console.warn(`car model: no part ${id} for node ${name}`);
-      continue;
+    let holder;
+    if (corner >= 0) {
+      // the wheel: into the spinning group of that corner, whose origin is the hub (as the node's)
+      hide(car.parts[name]);
+      holder = car.wheels[corner].spin;
+    } else {
+      const part = car.parts[id];
+      if (!part) {
+        console.warn(`car model: no part ${id} for node ${name}`);
+        continue;
+      }
+      for (const covered of [...(HOME[name] ? [] : [id]), ...(COVERS[name] ?? [])]) {
+        const p = car.parts[covered];
+        if (p) hide(p.children[0] ?? p);
+      }
+      holder = part.children[0]; // the part's inner group: car-frame coordinates
     }
-    for (const covered of [...(HOME[name] ? [] : [id]), ...(COVERS[name] ?? [])]) {
-      const p = car.parts[covered];
-      if (p) hide(p.children[0] ?? p);
-    }
-    part.children[0].add(node); // the part's inner group: car-frame coordinates
-    if (HINGED.includes(id)) rehinge(part, node);
+    // each level's meshes, straight in the holder (no group for the node: every object costs)
+    // (the far levels without the bits too small to see from 60 m: a flap's brackets)
+    const lv = [meshesOf(src, 0), ...far.map((f, i) => meshesOf(f.children.find((c) => c.name === name) ?? new THREE.Group(), i + 1).filter((o) => radius(o) >= 0.05))];
+    holder.add(...lv[0]);
+    if (HINGED.includes(id)) rehinge(car.parts[id], name, lv[0]);
+    // what moves on its own (the wheels, the suspension, the active aero's flaps) swaps its levels
+    // in place; the rest of the bodywork merges, but each part keeps its meshes for when it's hit.
+    // At the last level (150 m and more away, where a flap opening or a wheel turning is a pixel
+    // or less) the suspension and the flaps merge into the body too, and each wheel is one mesh.
+    const last = far.length >= 2 ? lv.length - 1 : -1;
+    if (corner >= 0) {
+      // the file's tyres blur with the wheel's spin (car.update sets userData.spinBlur), and a
+      // front wheel's open spokes fade behind a disc that comes in with it (spinDisc), up close
+      // only (no shadow: it's a see-through stand-in, so not with the meshes adopted below)
+      const w = car.wheels[corner];
+      if (w.front) {
+        const disc = spinDisc(w.sx);
+        holder.add(disc);
+        lv[0].push(disc);
+        if (!far.length && car.lodMeshes) car.lodMeshes.push({ o: disc, upTo: 0, from: 0 });
+      }
+      if (last > 0) lv[last] = oneWheel(car, name, lv[last]);
+      w.blurMeshes = lv.flat().filter((o) => o.userData.tyre === 'file' || o.userData.spinDisc);
+      if (far.length) swaps.push({ holder, levels: lv });
+    } else if (HINGED.includes(id) || id.startsWith('suspension')) {
+      if (far.length) swaps.push({ holder, levels: lv, ...(last > 0 && { whenMerged: [...lv.slice(0, last), NONE] }) });
+      if (last > 0) lastExtras.push(...lv[last]);
+    } else statics.push({ holder, levels: lv });
+    added.push(...lv.flat().filter((o) => !o.userData.spinDisc));
   }
   // the code's mirror glass and its camera, moved into the file's housings
   car.mirrors.forEach((m, i) => {
@@ -283,14 +363,113 @@ function skin(car, { scene, rainTip }) {
     const at = lamp.geometry.boundingBox.getCenter(new THREE.Vector3());
     rain.position.add(rainTip.clone().setZ(rainTip.z + 0.004).sub(at));
   }
-  car.adoptAssetMeshes(added);
-  for (const [w, at] of discs) {
-    const disc = spinDisc(w.sx);
-    at.add(disc);
-    w.blurMeshes.push(disc);
-    if (car.lodMeshes) car.lodMeshes.push({ o: disc, upTo: 0, from: 0 }); // (up close only)
-    if (car.lodLevel !== undefined) car.setLodLevel(car.lodLevel, true);
+  car.retireMeshes(gone);
+  const body = mergedBody(car, statics, far.length + 1, swaps, lastExtras);
+  for (const s of [...swaps, ...(body ? [body] : [])]) for (const l of s.levels) for (const o of l) o.userData.swapped = true;
+  car.setAssetLods(swaps, body);
+  car.adoptAssetMeshes([...added.filter((o) => o.userData.swapped || o.userData.level === 0), ...(body?.levels.flat() ?? [])]);
+}
+
+const merges = new Map(); // `${level} ${geometry ids}` -> the merged geometry (shared by every car)
+const NONE = [];
+
+/** A mesh's bounding radius (m). */
+function radius(o) {
+  if (!o.geometry.boundingSphere) o.geometry.computeBoundingSphere();
+  return o.geometry.boundingSphere.radius;
+}
+
+const wheels = new Map(); // wheel node name -> its one-mesh geometry at the last level (shared)
+
+/**
+ * A wheel's meshes (its last level) as one, in its tyre's material: the rim, its cover and spokes
+ * take the uv of a plain bit of the tyre (the middle of its tread), so they're dark rubber
+ * grey from where it's drawn (150 m and more), and the wheel costs one draw call, not three.
+ */
+function oneWheel(car, name, meshes) {
+  const tyre = meshes.find((o) => o.userData.tyre === 'file');
+  if (!tyre) return meshes;
+  if (!wheels.has(name)) {
+    // (the tread's middle: the vertex furthest from the hub nearest the wheel's centre plane)
+    const pos = tyre.geometry.attributes.position, v = new THREE.Vector3();
+    let best = 0, score = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      const k = Math.hypot(v.y, v.z) - 4 * Math.abs(v.x);
+      if (k > score) [best, score] = [i, k];
+    }
+    const plain = new THREE.Vector2().fromBufferAttribute(tyre.geometry.attributes.uv, best);
+    const geos = meshes.map((o) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', o.geometry.attributes.position);
+      g.setAttribute('normal', o.geometry.attributes.normal);
+      let uv = o.geometry.attributes.uv;
+      if (o !== tyre) {
+        uv = new THREE.Float32BufferAttribute(o.geometry.attributes.position.count * 2, 2);
+        for (let i = 0; i < uv.count; i++) uv.setXY(i, plain.x, plain.y);
+      }
+      g.setAttribute('uv', uv);
+      g.setIndex(o.geometry.index);
+      return g;
+    });
+    wheels.set(name, mergeGeometries(geos));
   }
+  const m = new THREE.Mesh(wheels.get(name), tyre.material);
+  m.name = name;
+  m.matrixAutoUpdate = false;
+  m.userData = { ...tyre.userData, asset: true, level: tyre.userData.level };
+  car.tyreMeshes.push(m);
+  return [m];
+}
+
+/**
+ * The static bodywork's meshes (statics: [{ holder, levels }], each holder a part's inner group)
+ * merged per material at each level, in a group for car.body: ~12 meshes for ~40, and one object
+ * per material rather than one per node and material. A part not in car.body's frame as built
+ * isn't merged (it swaps its levels as a moving part does, into `swaps`). Null if nothing merges.
+ */
+function mergedBody(car, statics, nLevels, swaps, lastExtras) {
+  car.group.updateMatrixWorld(true);
+  const toBody = car.body.matrixWorld.clone().invert();
+  const rel = new THREE.Matrix4(), I = new THREE.Matrix4();
+  const merge = [];
+  for (const s of statics) {
+    rel.multiplyMatrices(toBody, s.holder.matrixWorld);
+    if (rel.elements.every((e, i) => Math.abs(e - I.elements[i]) < 1e-6)) merge.push(s);
+    else {
+      console.warn(`car model: ${s.levels[0][0]?.name} isn't in the car frame as built; not merged`);
+      swaps.push(s);
+    }
+  }
+  if (!merge.length) return null;
+  // each merged part's own meshes: swapped in at its level while the merged body is off
+  for (const s of merge) swaps.push({ ...s, whenMerged: s.levels.map(() => NONE) });
+  const levels = [];
+  for (let level = 0; level < nLevels; level++) {
+    const byMat = new Map(); // material and attribute set -> meshes
+    const extras = nLevels > 2 && level === nLevels - 1 ? lastExtras : NONE;
+    for (const s of [...merge, { levels: { [level]: extras } }]) {
+      for (const o of s.levels[level]) {
+        const key = `${o.material.uuid} ${Object.keys(o.geometry.attributes).sort().join()} ${!!o.geometry.index}`;
+        if (!byMat.has(key)) byMat.set(key, []);
+        byMat.get(key).push(o);
+      }
+    }
+    levels.push([...byMat.values()].map((list) => {
+      const key = `${level} ${list.map((o) => o.geometry.uuid).sort().join()}`;
+      if (!merges.has(key)) merges.set(key, list.length > 1 ? mergeGeometries(list.map((o) => o.geometry)) : list[0].geometry);
+      const m = new THREE.Mesh(merges.get(key), list[0].material);
+      m.name = 'body';
+      m.matrixAutoUpdate = false;
+      m.userData = { asset: true, level, merged: list.map((o) => o.name) };
+      return m;
+    }).filter((m) => level < 2 || radius(m) >= 0.4)); // (from 150 m only the bigger shapes, as the code car)
+  }
+  const holder = new THREE.Group();
+  holder.name = 'assetBody';
+  holder.matrixAutoUpdate = false;
+  holder.add(...levels[0]);
+  return { holder, levels };
 }
 
 // Speed blur for the file's wheels. Turning faster than ~5 rev/s (about 40 km/h on the fronts)
@@ -455,14 +634,13 @@ const hinges = new Map(); // `${node name} ${x}` -> the leading edge there (shar
  * Move a flap part's pivot (see HINGED) to the leading edge of the file's flap at the code
  * pivot's span station: its foremost point within 2 cm of that x. The part keeps its pose.
  */
-function rehinge(part, node) {
+function rehinge(part, name, meshes) {
   const x = part.position.x; // (a part's position is in its parent's car-frame inner group)
-  const key = `${node.name} ${x}`;
+  const key = `${name} ${x}`;
   if (!hinges.has(key)) {
     const v = new THREE.Vector3();
     let best = null;
-    node.traverse((o) => {
-      if (!o.isMesh) return;
+    meshes.forEach((o) => {
       const pos = o.geometry.attributes.position; // car frame (prepare)
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i);

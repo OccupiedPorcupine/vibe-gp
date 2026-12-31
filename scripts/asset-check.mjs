@@ -24,6 +24,9 @@
 //   from its collision box (src/carShape.js BOXES), damage points (src/damage.js PARTS) and the
 //   code car's wing layout (src/carBody.js FRONT_WING / REAR_WING); see BOUNDS
 // - triangles and file size within budget
+// - the far levels of detail beside it (car-2026-lod1.glb, -lod2.glb, stage 6): the credit, no
+//   WebAssembly extension, the same nodes (the wheels on the same hubs) and materials, and at
+//   most LOD_SHARE of the file's triangles, each within LOD_BYTES
 // - the source model isn't in the repo (only the built file may be)
 //
 // Exits non-zero if any check fails.
@@ -42,6 +45,8 @@ const { FRONT_WING, REAR_WING } = await import('../src/carBody.js');
 const root = resolve(import.meta.dirname, '..');
 const file = resolve(root, process.argv[2] ?? 'public/models/car-2026.glb');
 const BUDGET = { bytes: 1.5e6, triangles: 72000 };
+// the far levels (src/carAsset.js lodUrls): the most of the near file's triangles each may have, and its size
+const LOD_SHARE = [0.3, 0.1], LOD_BYTES = 0.6e6;
 // the 2026 shape: overall width (m, without the wheels), front wing span over the endplates
 // (src/damage.js PARTS: endplates at ±0.897), and the height under which the rear wing has
 // nothing between its swan neck and endplates (the beam wing's place, under the main plane)
@@ -383,6 +388,45 @@ for (const m of json.meshes) for (const p of m.primitives) tris += (p.indices !=
 check('triangles within budget', tris <= BUDGET.triangles, `${tris}`);
 check('file size within budget', size <= BUDGET.bytes, `${size}`);
 
+// the far levels of detail beside the file
+const meshTris = (j, n) => (n.mesh !== undefined ? j.meshes[n.mesh].primitives : []).reduce((t, p) => t + (p.indices !== undefined ? j.accessors[p.indices].count : j.accessors[p.attributes.POSITION].count) / 3, 0)
+  + (n.children ?? []).reduce((t, c) => t + meshTris(j, j.nodes[c]), 0);
+const matNames = (j, n, out = new Set()) => {
+  for (const p of n.mesh !== undefined ? j.meshes[n.mesh].primitives : []) out.add(j.materials[p.material]?.name);
+  for (const c of n.children ?? []) matNames(j, j.nodes[c], out);
+  return out;
+};
+const lodLines = [];
+for (const [i, share] of LOD_SHARE.entries()) {
+  const lf = file.replace(/\.glb$/, `-lod${i + 1}.glb`), tag = `level ${i + 1}`;
+  let lg;
+  try {
+    lg = readFileSync(lf);
+  } catch {
+    check(`${tag} file there`, false, lf.replace(root + '/', ''));
+    continue;
+  }
+  const lj = JSON.parse(lg.subarray(20, 20 + lg.readUInt32LE(12)).toString());
+  const lcr = lj.asset?.copyright ?? '';
+  check(`${tag} credit`, lcr === cr && /CC BY 4\.0/.test(lj.asset?.extras?.license ?? '') && !!lj.asset?.extras?.changes, lcr);
+  const lbad = [...(lj.extensionsUsed ?? []), ...(lj.extensionsRequired ?? [])].filter((e) => !ALLOWED_EXT.includes(e));
+  check(`${tag} extensions need no WebAssembly`, lbad.length === 0, lbad.join(', '));
+  const ltop = lj.scenes[lj.scene ?? 0].nodes.map((k) => lj.nodes[k]);
+  check(`${tag} has the same nodes`, ltop.map((n) => n.name).sort().join() === [...names].sort().join(), ltop.map((n) => n.name).join(', '));
+  for (const n of top) {
+    const l = ltop.find((x) => x.name === n.name);
+    if (!l) continue;
+    const t0 = n.translation ?? [0, 0, 0], t1 = l.translation ?? [0, 0, 0];
+    check(`${tag} ${n.name} where the near one is`, t0.every((v, k) => Math.abs(v - t1[k]) < 1e-6) && (l.extras?.livery ?? null) === (n.extras?.livery ?? null));
+    const lm = [...matNames(lj, l)].filter((m) => !matNames(json, n).has(m));
+    check(`${tag} ${n.name} in the near one's materials`, lm.length === 0, lm.join(', '));
+  }
+  const lt = ltop.reduce((t, n) => t + meshTris(lj, n), 0), ls = statSync(lf).size;
+  check(`${tag} at most ${share} of the triangles`, lt <= share * tris, `${lt} of ${tris}`);
+  check(`${tag} file size within budget`, ls <= LOD_BYTES, `${ls}`);
+  lodLines.push(`${lf.replace(root + '/', '')}: ${ls} bytes, ${lt} triangles`);
+}
+
 // the source model stays out of git
 let tracked = '';
 try {
@@ -395,5 +439,6 @@ console.log(`body ${width.toFixed(3)} m wide without the wheels, front wing span
   + `its endplates ending ${foot.toFixed(3)} m up, ${(mainUnder - foot).toFixed(3)} m under the main plane`);
 console.log(`${file.replace(root + '/', '')}: ${size} bytes, ${tris} triangles, ${json.meshes.length} meshes, `
   + `${json.meshes.reduce((s, m) => s + m.primitives.length, 0)} primitives, ${json.materials.length} materials, ${json.images?.length ?? 0} images`);
+for (const l of lodLines) console.log(l);
 console.log(`${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
