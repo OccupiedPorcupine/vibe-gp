@@ -1,12 +1,12 @@
 // Spray behind cars in the rain (?rain=1, #139 item 4): a soft plume off each rear tyre.
 //  - One InstancedMesh of puffs for the whole grid (High 24 per car, Low 10; room for 24 cars). Every puff has
-//    a fixed seed and lives on a loop (about 0.6 s): it starts at a rear tyre and, as it ages, streams back
+//    a fixed seed and lives on a loop (about 0.45 s): it starts at a rear tyre and, as it ages, streams back
 //    along the car's heading, rises, spreads, and fades. The loop is in the vertex shader (`time`); the CPU only
 //    writes each car's position, heading and a strength per frame (a small instanced attribute), so a car is
 //    ~24 puffs and no per-particle work.
 //  - A puff is a camera-facing disc (turned about the vertical axis, so it stays upright), alpha-blended,
-//    depth-tested, fogged, dimmer at night. Cars beyond RANGE metres, slower than ~100 km/h, in the air or off
-//    the road's wet are skipped (strength 0 collapses the puff to nothing).
+//    depth-tested, fogged, dimmer at night. Cars beyond RANGE metres, slower than ~80 km/h or in the air (0.15 m)
+//    are skipped (strength 0 collapses the puff to nothing).
 //  - Lives here, not in car.js: it reads the physics states the race already holds.
 import * as THREE from 'three/webgpu';
 import {
@@ -45,9 +45,10 @@ export class Spray {
     const yaw = pose.z;
     const fwd = vec3(sin(yaw), 0, cos(yaw)), right = vec3(cos(yaw), 0, sin(yaw).negate());
     const speedLen = k.mul(FULL_SPEED - MIN_SPEED).add(MIN_SPEED); // ~speed, for the plume's length
-    const sideOff = s.y.mul(2).sub(1).mul(HALF_TRACK).add(s.z.sub(0.5).mul(age).mul(1.2));
+    // the two jets converge and widen with age, so behind the diffuser they merge into one wall of mist
+    const sideOff = s.y.mul(2).sub(1).mul(float(HALF_TRACK).mul(float(1).sub(age.mul(0.85)))).add(s.z.sub(0.5).mul(age).mul(3.2));
     const back = float(REAR - 0.3).sub(age.mul(speedLen.mul(0.1).add(2.5)));
-    const rise = float(0.1).add(age.mul(float(0.7).add(s.z.mul(0.6))));
+    const rise = float(0.1).add(age.mul(float(0.55).add(s.z.mul(0.45)))); // up to about the rear wing (~1 m)
     const centre = vec3(pose.x, ground.add(rise), pose.y).add(right.mul(sideOff)).add(fwd.mul(back));
     const toEye = centre.sub(cameraPosition);
     const dist = length(toEye);
