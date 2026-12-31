@@ -331,7 +331,7 @@ function markTopFlap(scene) {
   }
 }
 
-const AROUND_R = 0.05; // m: how far the shell's normals are smoothed for its paint (smoothAround)
+const AROUND_R = 0.05; // m: how far the shell's normals are smoothed for its paint (aroundAttributes)
 
 /**
  * The painted shell's `around` attribute (src/teams/livery.js around(): which way the surface
