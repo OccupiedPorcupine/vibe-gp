@@ -14,7 +14,7 @@ import { withRaceNumber } from './teams/livery.js';
 import { racerOf } from './drivers.js';
 import { useCarAsset, forgetCarAsset, BLUR_REVS } from './carAsset.js';
 import {
-  liveryMaterial, paintMaterial, carbonMaterial, carbonColor, CARBON_FINISH, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
+  liveryMaterial, paintMaterial, carbonMaterial, carbonColor, CARBON_FINISH, HALO_FINISH, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
 } from './materials.js';
 import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry, positionLocal, fract, mix, float } from 'three/tsl';
 import { DAMAGE } from './damage.js';
@@ -301,7 +301,7 @@ export class Car {
     this.mats = {
       tub, carbon, black, wings, sidepod: livery('sidepod'), engine: livery('engine'),
       fin: this.shape.fin ? livery('fin') : null,
-      halo: paint(team.colors.halo), tcam: paint(team.colors.tcam), helmet: paintMaterial(helmetColor(team, seat)),
+      halo: team.colors.halo == null ? paint(null) : liveryMaterial(tint(team.colors.halo), HALO_FINISH), tcam: paint(team.colors.tcam), helmet: paintMaterial(helmetColor(team, seat)),
     };
     this.parts = {}; // component id -> its group (see buildParts)
     this.buildParts();

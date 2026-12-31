@@ -36,7 +36,7 @@ import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyDecals } from './decals.js';
 import { withAroundFromNormal, withRaceNumber } from './teams/livery.js';
-import { liveryMaterial, tint, CARBON_FINISH, carbonColor } from './materials.js';
+import { liveryMaterial, tint, CARBON_FINISH, HALO_FINISH, carbonColor } from './materials.js';
 
 const query = () => new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 
@@ -816,7 +816,7 @@ function painter(car, scene) {
     switch (livery) {
       case 'monocoque': case 'sidepod': case 'engine': case 'floor':
         return once('bodywork', bodywork);
-      case 'halo': return once('halo', () => plain(team.colors.halo));
+      case 'halo': return once('halo', () => (team.colors.halo == null ? plain(null) : liveryMaterial(tint(team.colors.halo), HALO_FINISH)));
       case 'mirror': return car.mirrorPaint;
       case 'headrest': return once('headrest', () => plain(0x17181a));
       case 'frontWing':
