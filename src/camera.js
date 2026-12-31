@@ -8,7 +8,9 @@ const MODES = ['chase', 'far', 'cockpit', 'driver', 'tv'];
 // look is ~10 degrees down, as a seated driver's is, over the wheel to the road ahead.
 // fov: vertical, degrees (16:9 gives ~89 across, as a real onboard); speedFov: how much it
 // widens at speed (less than the outside views: the cockpit framing stays put).
-export const DRIVER_CAM = { eye: [0, 0.755, -0.03], look: [0, -2.8, 20], fov: 58, speedFov: 5 };
+// codeLift: the code-built car (?car=code, or until the model file is in) has its halo's hoop
+// higher over the driver: the eye sits that much higher in it, so the hoop still shows.
+export const DRIVER_CAM = { eye: [0, 0.755, -0.03], look: [0, -2.8, 20], fov: 58, speedFov: 5, codeLift: 0.05 };
 // the chase cams follow a car into the air a little behind, like a TV camera operator
 const AIR_FOLLOW = 3; // 1/s
 
@@ -88,8 +90,9 @@ export class CameraRig {
         // centre pillar ahead and both mirrors at the edges of the view
         const body = visual.body;
         body.updateWorldMatrix(true, false);
-        targetPos = body.localToWorld(new THREE.Vector3(...DRIVER_CAM.eye));
-        targetLook = body.localToWorld(new THREE.Vector3(...DRIVER_CAM.look));
+        const lift = visual.assetSkinned ? 0 : DRIVER_CAM.codeLift;
+        targetPos = body.localToWorld(new THREE.Vector3(...DRIVER_CAM.eye).setY(DRIVER_CAM.eye[1] + lift));
+        targetLook = body.localToWorld(new THREE.Vector3(...DRIVER_CAM.look).setY(DRIVER_CAM.look[1] + lift));
         stiffness = 1000;
         break;
       }
