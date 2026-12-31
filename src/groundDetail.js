@@ -3,7 +3,7 @@
 // "stones" or "cracked earth" is written once. Procedural only: no maps, no licences.
 // `p` is world xz; `n` a 0..1 noise (the caller samples its noise texture); `near` 0..1 fades
 // the detail out with distance so it never shimmers.
-import { float, vec2, sin, cos, abs, mix, smoothstep, fract, floor, dot, max, color } from 'three/tsl';
+import { float, vec2, sin, cos, abs, mix, smoothstep, fract, floor, dot, max, color, Fn, If, vec3 } from 'three/tsl';
 
 /** Wind ripples in sand: crests ~0.45 m apart, wandering with the noise, running one way. Returns 0..1 (1 = crest). */
 export const sandRipples = (p, n, near) => {
@@ -40,3 +40,28 @@ export const stoneJoints = (p, size, width, near) => {
 };
 
 export { mix, abs, color };
+
+/**
+ * Alpine meadow flowers (#357 Batch B): sparse yellow (buttercup, dandelion), white (daisy,
+ * yarrow) and violet (bellflower) specks, only on the rough meadow (not the mown run-off) and
+ * only near the camera. Takes the ground colour `c` (a vec3), the meadow weight `rough`
+ * (0..1) and the camera distance; returns the colour. The work is in a branch, so only
+ * meadow pixels within ~35 m pay for it. `c` is read before the branch (a texture-derived
+ * node first used inside it would be a sample in non-uniform flow, which WGSL rejects).
+ */
+export const alpineFlowers = (p, c, rough, dist) => {
+  const w = smoothstep(35.0, 10.0, dist).mul(rough);
+  return Fn(() => {
+    const c0 = c.toVar(), w0 = w.toVar();
+    const out = c0.toVar();
+    If(w0.greaterThan(0.001), () => {
+      const q = p.mul(0.6); // ~0.6 m cells, flowers ~12 cm across
+      const yellow = pebbles(q, 0.22, w0), white = pebbles(q.add(vec2(17.3, 5.9)), 0.16, w0), violet = pebbles(q.add(vec2(41.1, 23.7)), 0.07, w0);
+      let f = mix(c0, color(0xe6cf3c), yellow.mul(0.85));
+      f = mix(f, color(0xefece0), white.mul(0.85));
+      f = mix(f, color(0x8b6fc0), violet.mul(0.8));
+      out.assign(f);
+    });
+    return out;
+  })();
+};
