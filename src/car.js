@@ -1257,21 +1257,28 @@ export class Car {
       this.driverView = on;
       this.driverViewSwaps = this.lodSwaps;
       for (const m of this.helmet) m.visible = !on;
-      for (const m of this.headrestMeshes()) m.visible = !on;
+      // the model file's headrest: the padding round the helmet the eye sits in, from beside the
+      // head forward past the shoulders, so close to the eye it walls off the sides of the view
+      for (const m of this.assetMeshes('headrest')) m.visible = !on;
     }
     if (on && dash && this.wheel) this.wheel.update(dash.car, dash.info, dash.dt);
   }
 
-  /**
-   * The model file's headrest, at every level and merged or not (setAssetLods): the padding round
-   * the helmet the driver view's eye sits in, from beside the head forward past the shoulders, so
-   * close to the eye it walls off the sides of the view. Hidden with the helmet.
-   */
-  headrestMeshes() {
+  /** T-cam: hide the model file's camera pod (its cockpit node), which the camera sits on top of. */
+  setTcamView(on) {
+    if (this.tcamView !== on || this.tcamViewSwaps !== this.lodSwaps) {
+      this.tcamView = on;
+      this.tcamViewSwaps = this.lodSwaps;
+      for (const m of this.assetMeshes('cockpit')) m.visible = !on;
+    }
+  }
+
+  /** A node of the model file's meshes, at every level and merged or not (setAssetLods). */
+  assetMeshes(node) {
     const out = [];
     for (const s of this.lodSwaps ?? []) {
       for (const list of [...s.levels, ...(s.whenMerged ?? [])]) {
-        for (const m of list) if (m.name === 'headrest' || (m.userData.merged?.length && m.userData.merged.every((n) => n === 'headrest'))) out.push(m);
+        for (const m of list) if (m.name === node || (m.userData.merged?.length && m.userData.merged.every((n) => n === node))) out.push(m);
       }
     }
     return out;
