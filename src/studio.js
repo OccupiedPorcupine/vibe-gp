@@ -10,6 +10,7 @@
 //   &damage=1: a damaged car with its broken parts beside it (see damageTest);
 //   &boxes=1: the collision boxes and damage points over it
 //   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
+//   &car=glb: the model-file body (src/carAsset.js); &carurl=<url> another file
 //   view=shots: the fixed camera rig (src/carShots.js, scripts/car-shots.mjs) as a grid;
 //   view=shot-<name> one of its views (front34 side rear34 top cockpit chase)
 //
@@ -25,6 +26,7 @@ import { GTCar } from './gtCar.js';
 import { BOXES } from './carShape.js';
 import { PARTS } from './damage.js';
 import { SHOT_VIEWS, SHOT_ORDER } from './carShots.js';
+import { carAssetWanted, carAssetSettled } from './carAsset.js';
 
 setDecalResolution(4200); // close-ups for comparing against photos: the logos at full sharpness
 
@@ -50,6 +52,10 @@ const VIEWS = {
   ducts: { pos: [0.25, 0.75, 3.4], at: [0.7, 0.3, 1.75], fov: 28, label: 'front brake duct' },
   rearDucts: { pos: [0.15, 0.95, -3.4], at: [0.72, 0.4, -1.65], fov: 28, label: 'rear brake duct' },
   cannon: { pos: [-1.1, 0.95, -3.6], at: [0, 0.45, -2.35], fov: 26, label: 'cooling outlet and gearbox' },
+  wingSide: { pos: [3.2, 1.0, -2.05], at: [0, 0.82, -2.05], fov: 16, label: 'rear wing from the side' },
+  wingRear: { pos: [0, 1.0, -5.2], at: [0, 0.82, -2.1], fov: 16, label: 'rear wing from behind' },
+  wingSlots: { pos: [1.5, 1.45, -3.7], at: [0.15, 0.86, -2.08], fov: 20, label: 'rear wing elements and slots' },
+  wingTop: { pos: [0, 4.5, -2.05], at: [0, 0.8, -2.05], fov: 22, label: 'rear wing from above' },
 };
 for (const [k, v] of Object.entries(SHOT_VIEWS)) VIEWS[`shot-${k}`] = v;
 const SHOTS = SHOT_ORDER.map((k) => `shot-${k}`);
@@ -104,6 +110,8 @@ async function main() {
   const car = gt ? new GTCar() : new Car(team, { ai: q.has('ai') });
   scene.add(car.group);
   car.update(PARKED, 0, gt ? 'orange' : undefined);
+  // ?car=glb: the model-file body (src/carAsset.js), once loaded (or the code-built car if it fails)
+  if (carAssetWanted() && !gt) await carAssetSettled(20000);
   if (q.has('lod') && car.setLodLevel) car.setLodLevel(+q.get('lod'), true);
   if (q.has('aero') && car.setActiveAero) car.setActiveAero(+q.get('aero') || 1); // active aero opened
   if (q.has('explode') && car.parts) explode(car, +q.get('explode') || 0.4);

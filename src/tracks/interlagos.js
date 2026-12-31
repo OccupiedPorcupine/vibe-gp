@@ -42,7 +42,7 @@ export default {
   elevation, // m above sea level around the lap (real terrain, see the generated file)
   // green/yellow kerbs, the colours of Brazil (some also carry white)
   kerb: { colors: [0x1e9e3a, 0xffd100] },
-  scenery: {trees: 0.3, conifer: 0.1},
+  scenery: {trees: 0.3, conifer: 0.1, ground: 'tropical'},
   corners: [
     { name: "S do Senna", at: 8 },
     { name: "Curva do Sol", at: 38 },
