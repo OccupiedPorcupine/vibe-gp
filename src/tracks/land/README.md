@@ -89,7 +89,8 @@ barrier with its supports just beyond them.
 ## `stands`: where the grandstands are
 
 `stands: [[at, side, from, to, rows], ...]` (lap-relative like the run-off entries; `side`
-'L' / 'R'; `rows` of seats, default 12, 16 for a big main stand). With this list the game
+'L' / 'R'; `rows` of seats, default 12, 16 for a big main stand; an optional sixth `back` (extra metres
+between the barrier and the stand front, for a real stand that stands further back, default 0) and seventh `fill` (crowd fill 0..1, default 0.8). With this list the game
 puts stands only there (long ones split into stands of up to 150 m, each shortened to fit
 where needed); without it, it picks spots itself. A stand that would stand on the track,
 the pit lane or water is left out.
