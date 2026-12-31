@@ -89,7 +89,7 @@ export default {
   // laps of racing to the tyre cliff per compound (tyreWearRate in src/tyres.js)
   tyreLaps: { soft: 2.5, medium: 5, hard: 10 },
   tyreScrub: 1.03, // a racing lap's tyre wear here against the clean-driving rate (measured)
-  scenery: {trees: 0.5, conifer: 0.7},
+  scenery: {trees: 0.5, conifer: 0.7, forestFloor: true},
   corners: [
     { name: "RAVENOL-S", at: 18 },
     { name: "PAGID Racing Kurve", at: 57 },

@@ -134,11 +134,12 @@ export class Track {
     yield [0.12, 'Preparing the ground'];
     // ground: a terrain heightfield following the track's height, and flat grass verges
     // at road level out past the walls (the terrain drops just below them)
+    // (scenery.forestFloor: litter, moss and soil on the land raster's wooded cells, #357)
     // (scenery.paved: no sand or grass anywhere, painted asphalt run-off and paved ground)
     const sc = this.def.scenery ?? {};
     const grass = sc.paved
       ? pavedMaterial({ paint: sc.paint })
-      : grassMaterial(sc.ground ?? (sc.desert ? 'desert' : sc.dunes ? 'dunes' : sc.cityGround ?? sc.city ? 'city' : 'grass'));
+      : grassMaterial(sc.ground ?? (sc.desert ? 'desert' : sc.dunes ? 'dunes' : sc.cityGround ?? sc.city ? 'city' : 'grass'), !!sc.forestFloor);
     this.field = new TerrainField(P);
     yield [0.18, 'Mapping the land around it'];
     // real land cover (src/land.js): the terrain dips under its water, so before the mesh

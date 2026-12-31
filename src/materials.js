@@ -8,7 +8,7 @@ import {
   transformDirection, modelWorldMatrix,
 } from 'three/tsl';
 import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
-import { landSample, landShade } from './land.js';
+import { landSample, landShade, woodSample } from './land.js';
 import { ANISOTROPY, MOBILE } from './quality.js';
 import { sandRipples, pebbles, cracks, alpineFlowers } from './groundDetail.js';
 
@@ -243,7 +243,7 @@ export function kerbMaterial(stripes, [a, b] = [0xd81e1e, 0xf2f2f2]) {
  * strip of dusty compacted run-off, no mowing stripes), 'dunes' (coastal grass with sand
  * blow-outs) or 'city' (park grass worn into dusty, paved patches).
  */
-export function grassMaterial(ground = 'grass') {
+export function grassMaterial(ground = 'grass', forestFloor = false) {
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld.xz;
   const g = attribute('grass', 'vec4');
@@ -320,7 +320,7 @@ export function grassMaterial(ground = 'grass') {
   if (ground === 'alpine' && !MOBILE) c = alpineFlowers(p, c, mown.oneMinus(), dist);
   // desert: the ripples also shade the sand the land raster paints over the ground
   const detail = ground === 'desert' && !MOBILE ? sandRipples(p, mid, smoothstep(130.0, 15.0, dist)).sub(0.5).mul(0.3).add(1.0) : float(1);
-  const land = landBlend(c, mix(float(0.97), float(0.9), mown), detail);
+  const land = landBlend(c, mix(float(0.97), float(0.9), mown), detail, forestFloor);
   // steep ground (cut banks, cliffs, the sides of cuttings) is bare rock, whatever the land says:
   // layered strata by height, tinted per ground
   const slope = float(1).sub(normalWorld.y);
@@ -337,6 +337,7 @@ export function grassMaterial(ground = 'grass') {
   if (MOBILE) { /* Low: blade bump only */ }
   else if (ground === 'desert') bumpH = sandRipples(p, mid, smoothstep(70.0, 12.0, dist)).mul(1.6).add(blades.mul(near).mul(0.2));
   else if (ground === 'dry' || ground === 'dryfresh') bumpH = bumpH.add(cracks(p, mid, smoothstep(40.0, 8.0, dist)).mul(-0.5).mul(smoothstep(0.55, 0.8, mid)));
+  if (!MOBILE) bumpH = bumpH.add(land.floorH.mul(0.8));
   m.normalNode = bumpMap(bumpH, ground === 'desert' ? 0.5 : 0.35);
   return m;
 }
@@ -346,14 +347,31 @@ export function grassMaterial(ground = 'grass') {
  * a ground colour. The land's look is baked into a texture per track, so this is one
  * lookup plus a little grain. Returns { color, rough } nodes.
  */
-export function landBlend(base, baseRough, detail = float(1)) {
+export function landBlend(base, baseRough, detail = float(1), forest = false) {
   const grain = tnoise(positionWorld.xz, 1.3 / 16).b.sub(0.5).mul(0.16).add(1.0);
   const t = landSample.a;
+  let rgb = landSample.rgb, rough = mix(baseRough, float(0.9), t), wood = float(0), floorH = float(0);
+  if (forest && !MOBILE) {
+    // (#357) a forest floor over the painted canopy near the camera, only on the land raster's wooded cells (the
+    // mown run-off and verges are outside them): leaf litter in two browns, moss on the damper patches, bare dark soil
+    // in the gaps, pale fallen leaves/needles. Beyond ~70 m it is the canopy colour again (the trees are drawn there).
+    const p = positionWorld.xz, dist = length(cameraPosition.sub(positionWorld));
+    wood = woodSample.mul(smoothstep(75.0, 16.0, dist)).mul(t);
+    const lit = tnoise(p, 0.3).g, damp = tnoise(p, 0.045).r, soilN = tnoise(p, 0.25).b.mul(0.6).add(tnoise(p, 1.0).a.mul(0.4));
+    let f = mix(color(0x5a4630), color(0x735a3a), lit);
+    f = mix(f, color(0x3e5a22), smoothstep(0.48, 0.64, damp).mul(0.85)); // moss
+    f = mix(f, color(0x30251a), smoothstep(0.4, 0.2, soilN).mul(0.55)); // bare dark soil
+    const leaves = pebbles(p, 0.5, float(1));
+    f = mix(f, color(0x8a7048), leaves.mul(0.6)); // fallen leaves and needles
+    rgb = mix(rgb, f.mul(0.85).mul(t), wood.mul(0.9)); // (rgb is premultiplied by the coverage t)
+    rough = mix(rough, float(0.95), wood);
+    floorH = tnoise(p, 2.2).a.mul(0.5).add(leaves.mul(0.5)).mul(wood);
+  }
   // the texture is premultiplied (no-land texels are transparent black), so its filtered
   // and mipmapped colour is already weighted by coverage: add it, don't mix it in again
   // (which darkened every edge between land and plain ground)
   // (and in the shade of the trees, stands and buildings baked into the land: land.js bakeShade)
-  return { color: base.mul(t.oneMinus()).add(landSample.rgb.mul(grain)).mul(landShade).mul(detail), rough: mix(baseRough, float(0.9), t) };
+  return { color: base.mul(t.oneMinus()).add(rgb.mul(grain)).mul(landShade).mul(detail), rough, wood, floorH };
 }
 
 /**
