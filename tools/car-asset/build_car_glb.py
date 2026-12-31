@@ -406,6 +406,7 @@ for name, (ob, _) in parts.items():
 # ---- materials: strip the livery from painted parts ----
 PAINTED = {'main_body', 'halo', 'mirror', 'front_wing', 'front_wing_c', 'rear_wing', 'front_wheel_cover',
            'rear_wheel_cover', 'headrest'}
+UV_PAINTED = {'main_body'}  # painted from a livery texture in the source's uv layout (the rest: solid paint)
 
 def image_flat(img):
     """True if a normal map holds no real detail (all close to the flat 0.5, 0.5, 1)."""
@@ -429,6 +430,13 @@ def neutralise(mat):
         for l in list(bsdf.inputs[inp].links):
             nt.links.remove(l)
     bsdf.inputs['Base Color'].default_value = (0.6, 0.6, 0.6, 1)
+    if mat.name in UV_PAINTED:
+        # a 4 px grey stand-in map, so the shell keeps its uvs through gltfpack (which drops
+        # unused attributes): the game paints each team's livery texture in this uv layout
+        img = bpy.data.images.get('paint_uv') or bpy.data.images.new('paint_uv', 4, 4)
+        img.pixels = [0.6, 0.6, 0.6, 1.0] * 16
+        tn = nt.nodes.new('ShaderNodeTexImage'); tn.image = img
+        nt.links.new(tn.outputs['Color'], bsdf.inputs['Base Color'])
     bsdf.inputs['Roughness'].default_value = 0.35
     bsdf.inputs['Metallic'].default_value = 0.1
     nl = bsdf.inputs['Normal'].links
@@ -476,6 +484,33 @@ if not KEEP_NORMALS:
         if b:
             for l in list(b.inputs['Normal'].links):
                 m.node_tree.links.remove(l)
+
+# --bake-mesh: the painted shell (the main body's paint) as it is before the decimation, with its
+# uvs, to its own .glb: tools/car-asset/bake-liveries.mjs paints the teams' liveries into its uv
+# layout from it (its dense surface gives smooth normals, so the paint's edges come out clean)
+BAKE_MESH = arg('--bake-mesh')
+if BAKE_MESH:
+    shell = []
+    for name, (ob, _) in parts.items():
+        slots = [sl.material.name if sl.material else '' for sl in ob.material_slots]
+        if 'paint_main_body' not in slots:
+            continue
+        d = ob.copy(); d.data = ob.data.copy(); scene.collection.objects.link(d)
+        bm = bmesh.new(); bm.from_mesh(d.data)
+        bmesh.ops.delete(bm, geom=[f for f in bm.faces if slots[f.material_index] != 'paint_main_body'], context='FACES')
+        bm.to_mesh(d.data); bm.free(); d.data.update()
+        shell.append(d)
+    bpy.ops.object.select_all(action='DESELECT')
+    for d in shell:
+        d.select_set(True)
+    bpy.context.view_layer.objects.active = shell[0]
+    bpy.ops.object.join()
+    j = bpy.context.view_layer.objects.active
+    j.name = 'shell'
+    bpy.ops.export_scene.gltf(filepath=BAKE_MESH, export_format='GLB', export_yup=True, export_apply=True, use_selection=True,
+                              export_materials='NONE', export_texcoords=True, export_normals=True, export_tangents=False,
+                              export_lights=False, export_cameras=False)
+    bpy.data.objects.remove(j, do_unlink=True)
 
 # ---- decimate to the budget ----
 def tri_count(ob):
@@ -679,6 +714,35 @@ def with_brackets(half, flap):
     RESHAPE['frontBracketFaces'] = RESHAPE.get('frontBracketFaces', 0) + len(ids)
     return kept, merge(flap, moved)
 
+def mark_flap_ends(bm, ob):
+    """The flaps' inboard ends (which the hinge cut leaves with the centre section) in materials of
+    their own, so the game paints them as the flaps rather than as the main plane:
+    paint_front_wing_topflap on the top element, paint_front_wing_flap on the lower one (each the
+    higher or lower of the two largest loose parts; a bracket goes with the one nearer its height)."""
+    mats = [m.name if m else '' for m in ob.data.materials]
+    if 'paint_front_wing' not in mats:
+        return
+    slot = {}
+    for nm in ('paint_front_wing_flap', 'paint_front_wing_topflap'):
+        if nm not in mats:
+            m = bpy.data.materials.get(nm)
+            if m is None:
+                m = ob.data.materials[mats.index('paint_front_wing')].copy()
+                m.name = nm
+            ob.data.materials.append(m)
+            mats.append(nm)
+        slot[nm] = mats.index(nm)
+    isl = sorted((island_info(c) for c in islands(bm)), key=lambda i: -len(i['faces']))
+    if len(isl) < 2:
+        return
+    mid = lambda i: (i['y0'] + i['y1']) / 2
+    hi, lo = sorted(isl[:2], key=mid, reverse=True)
+    for i in isl:
+        top = i is hi or (i is not lo and abs(mid(i) - mid(hi)) < abs(mid(i) - mid(lo)))
+        for f in i['faces']:
+            f.material_index = slot['paint_front_wing_topflap' if top else 'paint_front_wing_flap']
+    RESHAPE['frontFlapEndFaces'] = RESHAPE.get('frontFlapEndFaces', 0) + len(bm.faces)
+
 def split_front_wing():
     bm = bm_of(parts['frontWing'][0])
     isl = [island_info(c) for c in islands(bm)]
@@ -699,6 +763,7 @@ def split_front_wing():
         tip, f = cut(flap_bm[k], (s * FW_PLATE_IN, 0, 0), (s, 0, 0))
         tip.free()  # inside the endplate
         out[f'frontFlap{k}'], inner = cut(f, (s * FW_HINGE, 0, 0), (s, 0, 0))
+        mark_flap_ends(inner, parts['frontWing'][0])
         rest = merge(rest, inner)  # the flaps' inboard ends: the centre section
         out[f'frontWing{k}'], out[f'frontFlap{k}'] = with_brackets(out[f'frontWing{k}'], out[f'frontFlap{k}'])
     out['frontWing'] = rest
