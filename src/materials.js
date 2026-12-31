@@ -5,6 +5,7 @@ import {
   positionWorld, positionWorldDirection, mx_noise_float, mx_fractal_noise_float, length, max,
   positionLocal, normalLocal, texture, attribute, cameraPosition, fwidth, bumpMap,
   positionGeometry, normalGeometry, normalWorld, uniform, mx_worley_noise_float, time, select, fog, atan, exp,
+  transformDirection, modelWorldMatrix,
 } from 'three/tsl';
 import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
 import { landSample, landShade } from './land.js';
@@ -630,6 +631,18 @@ export function layered(m, level) {
 }
 
 /**
+ * A horizontal coordinate along a wall, for streaks and pits (#355): on a vertical face the
+ * distance along its own face (p . tangent, from the world normal), so a wall at any bearing gets
+ * the same pattern; p.x + p.z was constant along the (1, -1) diagonal and smeared streaks into
+ * horizontal bands there. Horizontal faces (no tangent) use a mixed x/z coordinate instead.
+ * Built from the geometry normal (not normalWorld, which depends on the material's own bump).
+ */
+export const wallAlong = () => {
+  const n = transformDirection(normalLocal, modelWorldMatrix), p = positionWorld;
+  return mix(p.x.add(p.z.mul(1.618)), p.x.mul(n.z).sub(p.z.mul(n.x)), step(0.5, float(1).sub(abs(n.y))));
+};
+
+/**
  * Painted or bare concrete wall (#355), for buildings: ~1-8 m stains, rain runs down from the roof
  * line, fine pits with bump near the camera. A function of world position (merged meshes); Low
  * keeps the flat colour.
@@ -638,7 +651,7 @@ export function wallMaterial(hex, roughness = 0.85) {
   if (MOBILE) return simpleMaterial(hex, roughness);
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld, near = smoothstep(90.0, 20.0, length(cameraPosition.sub(positionWorld)));
-  const across = p.x.add(p.z);
+  const across = wallAlong();
   const blotch = tnoise(p.xz, 0.12).r.mul(0.6).add(tnoise(p.xz, 0.7).g.mul(0.4));
   const streak = smoothstep(0.5, 0.72, tnoise(vec2(across.mul(1.3), p.y.mul(0.12)), 1.0).g);
   const fine = tnoise(vec2(across.mul(3.0), p.y.mul(3.0)), 0.3).a;
@@ -658,7 +671,7 @@ export function shutterMaterial(hex, roughness = 0.55, metalness = 0.4) {
   if (MOBILE) return simpleMaterial(hex, roughness, metalness);
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld, near = smoothstep(60.0, 12.0, length(cameraPosition.sub(positionWorld)));
-  const across = p.x.add(p.z);
+  const across = wallAlong();
   const rib = smoothstep(0.0, 0.5, abs(fract(p.y.div(0.08)).sub(0.5)).mul(2.0)); // 0 on the groove, 1 on the crest
   const grime = smoothstep(0.45, 0.68, tnoise(vec2(across.mul(0.5), p.y.mul(0.4)), 0.5).r);
   const scuff = smoothstep(0.55, 0.75, tnoise(vec2(across.mul(1.5), p.y.mul(2.0)), 0.7).g).mul(0.6);
