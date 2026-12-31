@@ -1,7 +1,7 @@
 // Car studio (studio.html): one team's car on a turntable-style grid of fixed views, for
 // comparing the model against photos of the real car. Dev tool, not part of the game.
 //
-//   studio.html?team=<id>[&view=grid|detail|side|front|rear|top|three|threeRear|nose|pod|tail|corner|cornerTop|cornerFront|rearCorner|podSide|cockpit|cannon|ducts|rearDucts][&w=1600&h=1000][&webgl=1]
+//   studio.html?team=<id>[&view=grid|detail|side|front|rear|top|three|threeRear|nose|pod|tail|corner|cornerTop|cornerFront|wheel|wheelTop|rearCorner|podSide|cockpit|cannon|ducts|rearDucts][&w=1600&h=1000][&webgl=1]
 //   (webgl=1: the WebGL2 backend, as in the game; headless Chrome has no WebGPU adapter)
 //   (team=safetycar: the safety car, src/gtCar.js)
 //   &ai=1: the car as an AI car is built (merged meshes, LOD, shadow stand-in); &lod=0..2 its level
@@ -10,7 +10,7 @@
 //   &compound=soft|medium|hard: the tyres fitted (their sidewall markings);
 //   &damage=1: a damaged car with its broken parts beside it (see damageTest);
 //   &boxes=1: the collision boxes and damage points over it
-//   &debrischeck=1 (not with &car=code): skinning leaves every debris box where it was (see debrisCheck)
+//   &debrischeck=1 (not with &car=code): skinning leaves every debris box where it was, torn-off parts are whole at each level (see debrisCheck)
 //   &decalcheck=1 (not with &car=code): the wings' sponsor decals land on the file's parts (see decalCheck)
 //   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
 //   the model-file body (src/carAsset.js) by default, &car=code the code-built car; &carurl=<url> another file
@@ -50,6 +50,8 @@ const VIEWS = {
   corner: { pos: [2.4, 0.6, 2.9], at: [0.75, 0.35, 1.75], fov: 30, label: 'front corner' },
   cornerTop: { pos: [1.5, 2.6, 2.6], at: [0.55, 0.3, 1.65], fov: 30, label: 'front corner from above' },
   cornerFront: { pos: [0.9, 0.42, 4.6], at: [0.55, 0.32, 1.7], fov: 22, label: 'front corner from ahead' },
+  wheel: { pos: [3.4, 0.36, 1.75], at: [0.76, 0.34, 1.75], fov: 12, label: 'front-left wheel from the side' },
+  wheelTop: { pos: [0.95, 3.4, 1.751], at: [0.76, 0.3, 1.75], fov: 13, label: 'front-left wheel from above' },
   rearCorner: { pos: [2.6, 0.75, -3.4], at: [0.6, 0.4, -1.7], fov: 30, label: 'rear corner' },
   podSide: { pos: [3.4, 0.5, 0.2], at: [0.4, 0.42, -0.05], fov: 34, label: 'sidepod and floor edge' },
   cockpit: { pos: [1.4, 1.6, 1.2], at: [0, 0.78, -0.2], fov: 34, label: 'halo and engine cover' },
@@ -242,7 +244,8 @@ function damageTest(car, scene) {
  * &debrischeck=1 (the model-file car): skinning the car with the file must leave every part's debris
  * box (userData.debris, see car.setDebrisBoxes) where it was in the world, the re-hinged flaps'
  * (carAsset.js HINGED) included. A flap with no box of its own gets a probe box first, so its
- * pivot move is covered too. Logs and sets window.__debrisCheck { ok, worst (m), parts }.
+ * pivot move is covered too; and each torn-off part at each level (pieceDebris). Logs and sets
+ * window.__debrisCheck { ok, worst (m), parts, pieces }.
  */
 function debrisCentres(car) {
   for (const id of HINGED) car.parts[id].userData.debris ??= { c: [0.03, 0.02, -0.05], h: [0.05, 0.3, 0.05], probe: true };
@@ -264,8 +267,8 @@ function debrisCheck(car, before) {
     worst = Math.max(worst, d);
     parts[id] = { mm: +(d * 1000).toFixed(3), hinged: HINGED.includes(id), probe: !!p.userData.debris.probe };
   }
-  const wheels = wheelDebris(car);
-  window.__debrisCheck = { ok: worst < 0.001 && wheels.every((w) => w.ok), worst, skinned: !!car.assetSkinned, parts, wheels };
+  const pieces = pieceDebris(car);
+  window.__debrisCheck = { ok: worst < 0.001 && pieces.every((w) => w.ok), worst, skinned: !!car.assetSkinned, parts, pieces };
   console.log(`car model debris check: ${JSON.stringify(window.__debrisCheck)}`);
 }
 
@@ -283,25 +286,43 @@ function decalCheck(car) {
 }
 
 /**
- * Each wheel torn off (car.spawnDebris, as car.setDamage does) must carry the file's tyre and
- * rim, and no code tyre (the near one they replaced, an AI car's far one): counts the piece's
- * visible meshes.
+ * Each part that can come off, torn off (car.spawnDebris, as setWing / setDamage do) at each level
+ * of detail the car has (an AI car's 0..2), must be the part as built at the nearest level: the
+ * file's meshes (a wheel its tyre and rim, and no code tyre: not the near one they replaced, nor an
+ * AI car's old far one), none from a far level (carAsset.js swaps them) or the merged body, and all
+ * of them drawn. The car keeps its level and its merged body. Counts the piece's meshes.
  */
-function wheelDebris(car) {
+function pieceDebris(car) {
   const state = { vel: { x: 0, z: 0 }, yaw: 0, position: { x: 0, z: 0 } };
-  const out = car.wheels.map((w, i) => {
-    car.spawnDebris(w.steer, state, w.sx);
-    const piece = car.pieces.at(-1).obj;
-    const n = { fileTyre: 0, codeTyre: 0, file: 0 };
-    piece.traverseVisible((o) => {
-      if (!o.isMesh) return;
-      if (o.userData.tyre === 'file') n.fileTyre++;
-      else if (o.userData.tyre === 'code') n.codeTyre++;
-      else if (o.userData.asset) n.file++;
-    });
-    return { wheel: ['FL', 'FR', 'RL', 'RR'][i], ...n, ok: n.fileTyre > 0 && n.codeTyre === 0 && n.file > 0 };
-  });
-  car.clearDebris();
+  const parts = [
+    ...car.wheels.map((w, i) => [`wheel${['FL', 'FR', 'RL', 'RR'][i]}`, w.steer]),
+    ['frontWingL', car.wingSides[0].pivot], ['frontEndplateR', car.wingSides[1].endplate], ['rearWing', car.rearWingPivot],
+    ['floorEdgeL', car.floorEdges[0]], ['mirrorR', car.mirrors[1].group],
+  ];
+  const out = [];
+  for (const level of car.lodMeshes ? [0, 1, 2] : [0]) {
+    if (car.lodMeshes) car.setLodLevel(level, true);
+    const merged = car.merged;
+    for (const [id, part] of parts) {
+      car.spawnDebris(part, state, 1);
+      const piece = car.pieces.at(-1).obj;
+      const n = { fileTyre: 0, codeTyre: 0, file: 0, far: 0, hidden: 0 };
+      piece.traverseVisible((o) => {
+        if (!o.isMesh) return;
+        if (!o.layers.test({ mask: 1 })) n.hidden++;
+        if (o.userData.tyre === 'file') n.fileTyre++;
+        else if (o.userData.tyre === 'code') n.codeTyre++;
+        if (o.userData.asset) n.file++;
+        if (o.userData.level > 0 || o.name === 'body') n.far++;
+      });
+      const wheel = id.startsWith('wheel');
+      const ok = n.file > 0 && n.far === 0 && n.hidden === 0 && n.codeTyre === 0 && (!wheel || n.fileTyre > 0)
+        && car.merged === merged && (car.lodLevel ?? 0) === level;
+      out.push({ level, part: id, ...n, ok });
+    }
+    car.clearDebris();
+  }
+  if (car.lodMeshes) car.setLodLevel(0, true);
   return out;
 }
 
@@ -311,6 +332,7 @@ function wheelDebris(car) {
  * edges and diffuser) by half that, away from the middle of its parent's own meshes.
  */
 function explode(car, k) {
+  car.setMergedBody?.(false); // (the model file's merged body: each part with its own meshes)
   car.parts.powerUnit.visible = true; // (hidden under the engine cover on the car)
   car.group.updateMatrixWorld(true);
   // the middle of a part's own visible meshes (not those of the parts it carries)

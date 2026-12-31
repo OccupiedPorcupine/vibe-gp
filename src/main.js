@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { uniform, mix, pmremTexture } from 'three/tsl';
+import { uniform, mix, pmremTexture, vec3, float, dot } from 'three/tsl';
 import { Track } from './track.js';
 import { TRACKS } from './tracks/index.js';
 import { Car, MIRROR_LAYER, SHADOW_LAYER, PARKED, setLodScale } from './car.js';
@@ -52,7 +52,13 @@ const FLOOD_DIR = [0.12, 1, 0.18];
 // ?rain=auto (#139): the rain comes and goes (src/weather.js); `sky` 0..1 dims the day, thickens the haze and clouds it over (1 = ?rain=1)
 const weather = new Weather();
 const CLOUD0 = cloudCover.value;
-const lightK = () => 1 - 0.55 * weather.sky, hazeK = () => 1 + 1.2 * weather.sky;
+// Sunlit asphalt read navy (#436): the sun's share of the light was too small beside the sky's (sun and sky are about equal on a flat
+// surface; outdoors the sun is several times the sky), so dark surfaces took the blue of the sky. A clear sky now lifts the key light
+// and lowers the sky light (SUN_CLEAR / ENV_CLEAR), both fading out as the sky clouds over (rain and overcast stay as they were).
+const SUN_CLEAR = 0.8, ENV_CLEAR = 0.45;
+const lightK = () => (1 - 0.55 * weather.sky) * (1 + SUN_CLEAR * (1 - weather.sky));
+const envK = () => (1 - 0.3 * weather.sky) * (1 - ENV_CLEAR * (1 - weather.sky));
+const hazeK = () => 1 + 1.2 * weather.sky;
 if (RAIN) cloudCover.value = CLOUD0 + (1 - CLOUD0) * weather.sky;
 const MOON_DIR = [-0.5, 0.35, -0.6];
 const FLOOD_DIR_N = (() => { const l = Math.hypot(...FLOOD_DIR); return FLOOD_DIR.map((v) => v / l); })();
@@ -174,7 +180,7 @@ async function start() {
     day: {
       sky: skyNode(sunDirU),
       env: null, // setSun
-      envIntensity: 1.0 - 0.3 * weather.sky,
+      envIntensity: envK(),
       // aerial perspective (hazeNode): haze in the colour of the sky behind, thinning with
       // height; ~35% at 1 km, ~57% at 2 km, and all haze before the end of the terrain
       haze: 0.00042 * hazeK(),
@@ -312,7 +318,12 @@ async function start() {
   const mixc = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), Math.min(1, Math.max(0, t)));
   const duskEnv = () => {
     const g = new THREE.PMREMGenerator(renderer);
-    const t = g.fromScene(Object.assign(new THREE.Scene(), { backgroundNode: twilightSkyNode(sunDirU, MOON_DIR, nightU, sunsetU, { disc: false, ridges: false }) }), 0.0, 0.1, 100, { size: 256 }).texture;
+    const sky = twilightSkyNode(sunDirU, MOON_DIR, nightU, sunsetU, { disc: false, ridges: false });
+    // the sun is low from the start (6 degrees), so the sky's blue is nearly all the light a dark surface gets, and the pit-straight
+    // asphalt read navy (#428): the lit environment is pulled toward a warm grey, less so as the night sky takes over
+    const grey = vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))).mul(vec3(1.0, 0.9, 0.78));
+    const lit = mix(sky, grey, float(0.6).mul(float(1).sub(nightU)));
+    const t = g.fromScene(Object.assign(new THREE.Scene(), { backgroundNode: lit }), 0.0, 0.1, 100, { size: 256 }).texture;
     g.dispose();
     return t;
   };
@@ -330,6 +341,7 @@ async function start() {
     nightU.value = n;
     wetSpec.value = 0.35 + 0.65 * n;
     sunsetU.value = sunsetGlow(el);
+    scene.environmentIntensity = 1; // (the dusk environment keeps full strength: the sun is low, the sky is nearly all the light there is, see #428)
     floodU.value = Math.min(1, Math.max(0, (n - 0.2) / 0.55)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (n - 0.2) / 0.55)));
     const dayHaze = 0.00042 * hazeK();
     haze.density.value = dayHaze + (ATMOSPHERE.night.haze - dayHaze) * n;
@@ -367,7 +379,7 @@ async function start() {
     rainI.value = weather.rain;
     cloudCover.value = CLOUD0 + (1 - CLOUD0) * weather.sky;
     if (!atmoNight) {
-      scene.environmentIntensity = 1 - 0.3 * weather.sky;
+      scene.environmentIntensity = envK();
       if (!duskDef) {
         skyU.value = weather.sky; // (the day environment crossfades clear to overcast, see setSun)
         sun.intensity = ATMOSPHERE.day.key.intensity * lightK();
@@ -389,7 +401,7 @@ async function start() {
     // the haze is densest at the circuit's lowest ground (heights are from the start line)
     haze.base.value = track ? track.path.py.reduce((m, y) => Math.min(m, y), Infinity) : 0;
     sun.color.setHex(a.key.color);
-    sun.intensity = a.key.intensity;
+    sun.intensity = night ? a.key.intensity : a.key.intensity * lightK();
     keyDir = a.key.dir;
     renderer.toneMappingExposure = a.exposure;
     nightU.value = night ? 1 : 0;
@@ -1268,7 +1280,9 @@ async function start() {
     (watching?.car ?? car).setDriverView(driverView, driverView && {
       car: viewed,
       dt: paused ? 0 : dt,
-      info: view ? { position: view.position, cars: race.entries.length, lap: view.lap, laps: race.laps } : { lap: timer.lap },
+      // (the lap delta is your own: the timer runs for the player's car)
+      info: view ? { position: view.position, cars: race.entries.length, lap: view.lap, laps: race.laps, delta: watching ? null : timer.delta }
+        : { lap: timer.lap, delta: timer.delta },
     });
     if (watching) car.setDriverView(false);
     input.endFrame();
