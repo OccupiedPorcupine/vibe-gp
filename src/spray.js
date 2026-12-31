@@ -71,7 +71,9 @@ export class Spray {
   }
 
   /** `states`: the physics of every car (position {x,z}, yaw, speed, height, air); `eye`: the camera position. */
-  update(states, eye) {
+  /** `water` (0..1): how wet the ground is: a dry road throws no spray. */
+  update(states, eye, water = 1) {
+    const wf = Math.min(1, Math.max(0, (water - 0.25) / 0.45));
     const pose = this.pose, hgt = this.height;
     for (let c = 0; c < CARS; c++) {
       const p = states[c];
@@ -83,7 +85,7 @@ export class Spray {
         const fast = Math.min(1, Math.max(0, (v - MIN_SPEED) / (FULL_SPEED - MIN_SPEED)));
         const near = Math.min(1, Math.max(0, (RANGE - d) / (RANGE * 0.25)));
         const grounded = (p.air ?? 0) > 0.15 ? 0 : 1;
-        k = fast * near * grounded;
+        k = fast * near * grounded * wf;
       }
       for (let j = 0; j < PER; j++) {
         const i = (c * PER + j) * 4;

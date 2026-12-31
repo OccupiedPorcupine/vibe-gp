@@ -13,6 +13,7 @@ import {
 } from 'three/tsl';
 import { MOBILE } from './quality.js';
 import { nightU } from './night.js';
+import { rainI } from './materials.js';
 
 const COUNT = MOBILE ? 500 : 1500;
 const SIDE = 24, HEIGHT = 12, FALL = 11, LENGTH = 0.55;
@@ -41,7 +42,10 @@ export function buildRain() {
   const across = float(1).sub(abs(uv().x.mul(2).sub(1)).pow(2.0)); // soft edges across the streak
   const along = smoothstep(0.0, 0.3, uv().y).mul(smoothstep(1.0, 0.7, uv().y)); // and a tapered head and tail
   const level = mix(float(1), float(0.5), nightU);
-  mat.colorNode = vec4(vec3(0.62, 0.66, 0.72).mul(level), fade.mul(across).mul(along).mul(0.8));
+  // intensity: each streak has its own threshold, so a drizzle shows a thin share of them (the count stays fixed)
+  const h = s.x.mul(37.7).add(s.z.mul(91.3)).fract();
+  const vis = rainI.mul(1.25).sub(h).mul(6).clamp(0, 1).mul(mix(float(0.65), float(1), rainI));
+  mat.colorNode = vec4(vec3(0.62, 0.66, 0.72).mul(level), fade.mul(across).mul(along).mul(vis).mul(0.8));
 
   const mesh = new THREE.InstancedMesh(geo, mat, COUNT);
   const id = new THREE.Matrix4();

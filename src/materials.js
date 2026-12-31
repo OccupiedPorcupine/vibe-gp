@@ -88,8 +88,12 @@ export function squareWave(x) {
  * Rain (?rain=1, #139): ground surfaces go darker and glossier by the `wetness` uniform. Dry (no flag) the
  * helpers return their input untouched, so a dry shader is the one it always was (no terms, same output).
  */
-export const RAIN = new URLSearchParams(location.search).get('rain') === '1';
-export const wetness = uniform(RAIN ? 1 : 0);
+const RAIN_MODE = new URLSearchParams(location.search).get('rain');
+export const RAIN = RAIN_MODE === '1' || RAIN_MODE === 'auto'; // (?rain=1: heavy rain all race; ?rain=auto: it comes and goes, src/weather.js)
+export const RAIN_AUTO = RAIN_MODE === 'auto';
+export const wetness = uniform(RAIN && !RAIN_AUTO ? 1 : 0);
+/** How hard it rains (0..1): thins the falling drops; the spray follows the ground's wetness instead. */
+export const rainI = uniform(RAIN && !RAIN_AUTO ? 1 : 0);
 export const wetSpec = uniform(0.35);
 /** ?dry=0..1 (rain only, default 0.6): how much the racing line has dried by cars' passing (0 = wet all across). A guess. */
 export const DRY_LINE = RAIN ? Math.min(1, Math.max(0, parseFloat(new URLSearchParams(location.search).get('dry') ?? '0.6') || 0)) : 0;
@@ -120,12 +124,12 @@ export function asphaltMaterial({ street = false } = {}) {
   const line = smoothstep(0.22, 0.0, abs(across.sub(0.5)));
   // rain: the racing line is drier (cars wipe it), and puddles stand off the line in the low blobs of a slow noise (a guess:
   // there is no drainage model). `wet` is the local wetness 0..1, `puddle` the standing-water share.
-  const wet = RAIN ? float(1).sub(line.mul(DRY_LINE)) : null;
+  const wet = RAIN ? wetness.mul(float(1).sub(line.mul(DRY_LINE))) : null;
   const puddle = RAIN
     ? smoothstep(0.58, 0.72, mx_fractal_noise_float(p.mul(0.33), 2).mul(0.5).add(0.5)).mul(float(1).sub(line.mul(0.9)))
-      .mul(smoothstep(0.1, 0.16, uv().y)).mul(smoothstep(0.9, 0.84, uv().y)).mul(smoothstep(90.0, 40.0, dist))
+      .mul(smoothstep(0.7, 1.0, wetness)).mul(smoothstep(0.1, 0.16, uv().y)).mul(smoothstep(0.9, 0.84, uv().y)).mul(smoothstep(90.0, 40.0, dist))
     : null;
-  if (RAIN) m.specularIntensityNode = mix(wetSpec, wetSpec.mul(0.5385).add(0.4615), puddle); // (wetSpec: 0.35 by day, 1 at night, set from main.js; standing water is a mirror: up to 0.65 by day, 1 at night)
+  if (RAIN) m.specularIntensityNode = mix(float(1), mix(wetSpec, wetSpec.mul(0.5385).add(0.4615), puddle), wetness); // (wetSpec: 0.35 by day, 1 at night, set from main.js; standing water is a mirror: up to 0.65 by day, 1 at night)
   const lined0 = mix(base, color(0x1d1e20), line.mul(0.55));
   const lined = RAIN ? lined0.mul(mix(float(1), float(0.3), wet)).mul(mix(float(1), float(0.7), puddle)) : lined0;
   // painted white edge lines, their inner edges antialiased: the coverage of the line in
