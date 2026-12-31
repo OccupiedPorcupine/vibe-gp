@@ -32,7 +32,7 @@
 // level's meshes are swapped into the scene rather than hidden, as every object in it costs each
 // frame, and the code meshes the file replaces are taken out of the car.
 import * as THREE from 'three/webgpu';
-import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2, texture, uniform, length } from 'three/tsl';
+import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2, texture, uniform, length, attribute } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyDecals } from './decals.js';
 import { withAroundFromNormal, withRaceNumber } from './teams/livery.js';
@@ -207,7 +207,57 @@ function prepare(scene) {
     }
   }
   smoothAround(scene);
+  markTopFlap(scene);
   return { scene, rainTip: rainTip(scene) };
+}
+
+/**
+ * The front flaps' `topFlap` attribute (1 on the top element, 0 elsewhere), which painter paints
+ * in the team's wings.frontTopFlap: the file has the two flap elements in one mesh, the code-built
+ * car one mesh each. A flap mesh's loose parts (welded by position) are the elements: the top one
+ * is the higher of its two largest, and every other part (a bracket) goes with the element it's
+ * nearer in height. Every mesh of a flap node carries the attribute (painter's flap material reads it).
+ */
+function markTopFlap(scene) {
+  for (const top of scene.children) {
+    if (!top.name.startsWith('frontFlap')) continue;
+    top.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry, pos = g.attributes.position, idx = g.index;
+      const flag = new Float32Array(pos.count);
+      if (idx && /front_wing$/.test(o.material.name ?? '')) {
+        const weld = new Map(), id = new Int32Array(pos.count);
+        for (let i = 0; i < pos.count; i++) {
+          const k = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+          if (!weld.has(k)) weld.set(k, weld.size);
+          id[i] = weld.get(k);
+        }
+        const up = Int32Array.from({ length: weld.size }, (_, i) => i);
+        const find = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+        for (let t = 0; t < idx.count; t += 3) {
+          const a = find(id[idx.getX(t)]);
+          up[find(id[idx.getX(t + 1)])] = a;
+          up[find(id[idx.getX(t + 2)])] = find(a);
+        }
+        const parts = new Map(); // root -> [vertex count, sum of y]
+        for (let i = 0; i < pos.count; i++) {
+          const r = find(id[i]), p = parts.get(r) ?? [0, 0];
+          p[0]++;
+          p[1] += pos.getY(i);
+          parts.set(r, p);
+        }
+        const big = [...parts.entries()].sort((a, b) => b[1][0] - a[1][0]).slice(0, 2).map(([r, [n, y]]) => [r, y / n]);
+        if (big.length === 2) {
+          const [hi, lo] = big[0][1] > big[1][1] ? big : [big[1], big[0]];
+          for (let i = 0; i < pos.count; i++) {
+            const r = find(id[i]), [n, y] = parts.get(r), m = y / n;
+            flag[i] = r === hi[0] || (r !== lo[0] && Math.abs(m - hi[1]) < Math.abs(m - lo[1])) ? 1 : 0;
+          }
+        }
+      }
+      g.setAttribute('topFlap', new THREE.BufferAttribute(flag, 1));
+    });
+  }
 }
 
 // the livery parts the painted shell (painter's bodywork) covers
@@ -951,7 +1001,10 @@ function painter(car, scene) {
         // by part, as the code-built car paints them: the main plane, the flaps and the endplates,
         // each with the small brackets on it (the file's own flap material is only those)
         if (node.startsWith('frontEndplate')) return once('frontEndplate', () => solid(W.frontEndplate, ['frontEndplate']));
-        if (node.startsWith('frontFlap')) return once('frontFlaps', () => solid(W.frontFlaps, ['frontFlaps']));
+        // the flaps: the top element in the team's top-flap colour (markTopFlap)
+        if (node.startsWith('frontFlap')) return once('frontFlaps', () => (W.frontTopFlap === W.frontFlaps ? solid(W.frontFlaps, ['frontFlaps'])
+          : decorated(mix(W.frontFlaps == null ? carbon() : tint(W.frontFlaps), W.frontTopFlap == null ? carbon() : tint(W.frontTopFlap), attribute('topFlap', 'float')),
+            ['frontFlaps'], W.frontFlaps == null && W.frontTopFlap == null ? CARBON_FINISH : team.finish)));
         return once('frontMain', () => solid(W.frontMain, ['frontMain']));
       case 'rearWing':
         if (!name.includes('rear_wing')) return src;
