@@ -58,7 +58,7 @@ export default {
   elevation, // m above sea level around the lap (real terrain, see the generated file)
   // red/white kerbs
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
-  scenery: {trees: 0.1, conifer: 0.1, ground: 'dry', lowTrees: 0.6, dryTrees: true}, // Texas scrub: low live oak and mesquite, a few junipers
+  scenery: {trees: 0.1, conifer: 0.1, ground: 'dry'},
   corners: [
     { name: "Turn 1", at: 12 },
     { name: "Turn 2", at: 26 },

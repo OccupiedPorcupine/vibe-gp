@@ -44,7 +44,7 @@ export default {
   // red/white kerbs
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
   night: true, // raced under floodlights
-  scenery: {trees: 0, desert: true, conifer: 0, palms: 0.45, lowTrees: 0.45, dryTrees: true}, // Gulf: date palms and low acacia, no conifers
+  scenery: {trees: 0, desert: true},
   corners: [
     { name: "Turn 1", at: 20 },
     { name: "Turn 2", at: 35 },

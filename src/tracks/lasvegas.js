@@ -82,7 +82,7 @@ export default {
   // red/white kerbs
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
   night: true, // Saturday-night race on the Strip
-  scenery: {trees: 0, desert: true, city: true, conifer: 0, palms: 0.5, lowTrees: 0.5, dryTrees: true}, // desert city: palms and low desert trees
+  scenery: {trees: 0, desert: true, city: true},
   corners: [
     { name: "Turn 1", at: 10 },
     { name: "Koval Lane", at: 67 },
