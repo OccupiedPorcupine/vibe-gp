@@ -350,7 +350,7 @@ export class Car {
         o.geometry.computeBoundingSphere();
         o.getWorldScale(s);
         const r = o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z);
-        this.lodMeshes.push({ o, upTo: r >= 0.4 ? 2 : r >= 0.2 ? 1 : 0, from: 0 });
+        this.lodMeshes.push({ o, upTo: o.userData.lod ?? (r >= 0.4 ? 2 : r >= 0.2 ? 1 : 0), from: 0 });
       }
     }
     if (this.lodMeshes) this.setLodLevel(this.lodLevel, true);
@@ -913,6 +913,7 @@ export class Car {
     piece.visible = true;
     piece.traverse((o) => {
       o.layers.enable(0); // the part may be hidden by the LOD (setLod)
+      if (o.userData.lodFrom) o.visible = false; // (a far tyre: the near one shows on the piece)
       if (o.userData.casts) o.castShadow = true; // off the car, the shadow stand-in doesn't cover it
     });
     part.matrixWorld.decompose(piece.position, piece.quaternion, piece.scale);
@@ -1141,7 +1142,7 @@ export class Car {
       const corner = this.part(`suspension${id}`, this.body, susp.mount, { carbon: false });
       this.mesh(corner, susp.geo, carbon, 1);
       steer.rotation.order = 'YZX'; // steer and toe, then camber in the wheel's own frame
-      this.wheels.push({ steer, spin, radius: c.r, front: c.front, sx, toe: 0, camber: 0, drop: 0, corner, span: susp.span });
+      this.wheels.push({ steer, spin, radius: c.r, front: c.front, sx, toe: 0, camber: 0, drop: 0, corner, span: susp.span, drum });
     });
   }
 

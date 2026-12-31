@@ -30,7 +30,8 @@
 #    the front wing loses its endplate winglets and comes in to a 1.88 m span; and the floor and
 #    the lower bodywork are narrowed, the floor edge by 7.5 cm a side, tapering to nothing by
 #    0.45 m up (sidepods, nose, engine cover and floor tunnels stay the 2025 car's);
-#  - drops the tyres (--keep-tyres keeps them): the game's own show the compound on the sidewall;
+#  - keeps the tyres (--drop-tyres drops them; the game recolours their compound markings) and
+#    drops the front wheels' covers (2026 has none on the front axle);
 #  - strips the McLaren livery: painted parts get a neutral grey and lose their colour,
 #    roughness and metalness maps (those carry the sponsor shapes). Mechanical parts (tyres,
 #    rims, suspension, exhaust, cockpit) keep their colour, roughness and metalness maps;
@@ -49,7 +50,7 @@ TEX = int(arg('--tex', '1024'))
 REPORT = arg('--report')
 DEBUG = '--debug-colors' in argv
 KEEP_NORMALS = '--keep-normal-maps' in argv  # see below: off by default
-KEEP_TYRES = '--keep-tyres' in argv  # the game draws its own tyres (compound colours): off by default
+DROP_TYRES = '--drop-tyres' in argv  # the file's tyres are kept (carAsset.js recolours their compound markings)
 
 # ---- the game's car frame (src/car.js CAR_DIMS, src/carBody.js TYRE_WIDTH / CUTS) ----
 FRONT_AXLE, REAR_AXLE, HALF_TRACK = 1.75, -1.65, 0.8
@@ -369,15 +370,16 @@ for name, (ob, _) in parts.items():
             v.co = to_car(v.co)
     me.update()
 
-# the tyres go (after the hubs were found from them): the game keeps its own
-if not KEEP_TYRES:
-    for name, (ob, _) in parts.items():
-        if not name.startswith('wheel'):
-            continue
+# The front wheels lose their covers (2026: no wheel covers on the front axle; the rears keep
+# theirs), and with --drop-tyres every wheel its tyre (the game then draws its own)
+WHEEL_DROP = {'F': {'front_wheel_cover'}, 'R': set()}
+for name, (ob, _) in parts.items():
+    if name.startswith('wheel'):
+        drop = WHEEL_DROP[name[5]] | ({'front_tire', 'rear_tire'} if DROP_TYRES else set())
         slots = [sl.material.name if sl.material else '' for sl in ob.material_slots]
         bm = bmesh.new()
         bm.from_mesh(ob.data)
-        gone = [f for f in bm.faces if slots[f.material_index] in ('front_tire', 'rear_tire')]
+        gone = [f for f in bm.faces if slots[f.material_index] in drop]
         bmesh.ops.delete(bm, geom=gone, context='FACES')
         bm.to_mesh(ob.data)
         bm.free()
@@ -484,7 +486,7 @@ for name, (ob, _) in list(parts.items()):
 wsum = sum(t * w for _, _, _, t, w in pieces)
 # what the steps after the decimation add (the rear endplates, the cuts into parts and their
 # caps) comes out of the budget first, so the file ends up within it
-AFTER_DECIMATION = 2500
+AFTER_DECIMATION = 3000
 for name, p, mname, t, w in pieces:
     ratio = min(1.0, (BUDGET - AFTER_DECIMATION) * w / wsum)
     if ratio < 0.999:
@@ -722,6 +724,55 @@ def split_floor():
     replace_part('floor', out)
 split_floor()
 RESHAPE['capFaces'] = CAPS[0]
+
+# The front rims' spokes (after the decimation, which would wreck them). The file's front rims
+# are only an outer ring behind their covers, which 2026 cars don't have on the front axle: a
+# barrel, a hub and RIM_SPOKES spokes, dished from the hub out to the ring, in a dark satin metal.
+RIM_SPOKES = 10
+def add_spokes(ob, s):
+    me = ob.data
+    mat = bpy.data.materials.get('rim_spokes')
+    if mat is None:
+        mat = bpy.data.materials.new('rim_spokes')
+        mat.use_nodes = True
+        b = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        b.inputs['Base Color'].default_value = (0.02, 0.02, 0.022, 1)
+        b.inputs['Metallic'].default_value = 0.7
+        b.inputs['Roughness'].default_value = 0.32
+    me.materials.append(mat)
+    slot = len(me.materials) - 1
+    bm = bmesh.new(); bm.from_mesh(me)
+    faces = []
+    def ring(r, x, n):  # wheel frame (Blender): x across, the wheel turning in y-z
+        return [bm.verts.new((x, r * math.cos(2 * math.pi * k / n), r * math.sin(2 * math.pi * k / n))) for k in range(n)]
+    def band(a, b, inward):
+        n = len(a)
+        for k in range(n):
+            q = (a[k], a[(k + 1) % n], b[(k + 1) % n], b[k])
+            faces.append(bm.faces.new(q if inward else q[::-1]))
+    # the barrel (seen from inside the wheel), and the hub behind the nut
+    out, inn = ring(0.186, s * 0.066, 32), ring(0.186, -s * 0.125, 32)
+    band(out, inn, s > 0)
+    h0, h1 = ring(0.062, s * 0.034, 16), ring(0.062, s * 0.052, 16)
+    band(h1, h0, s < 0)
+    faces.append(bm.faces.new(h1 if s > 0 else h1[::-1]))
+    # the spokes: a box each, tapering out to the ring and dished outwards
+    for k in range(RIM_SPOKES):
+        a = 2 * math.pi * (k + 0.5) / RIM_SPOKES
+        u, w = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+        vs = []
+        for r, half, x in ((0.055, 0.012, 0.046), (0.19, 0.008, 0.07)):
+            for dx in (-0.006, 0.006):
+                for side in (-1, 1):
+                    vs.append(bm.verts.new((s * (x + dx), r * u[0] + side * half * w[0], r * u[1] + side * half * w[1])))
+        box = bmesh.ops.convex_hull(bm, input=vs)
+        faces += [f for f in box['geom'] if isinstance(f, bmesh.types.BMFace)]
+    for f in faces:
+        f.material_index = slot
+    bmesh.ops.recalc_face_normals(bm, faces=faces[32:])  # (not the barrel's: it faces inwards)
+    bm.to_mesh(me); bm.free(); me.update()
+for name in ('wheelFL', 'wheelFR'):
+    add_spokes(parts[name][0], 1 if name.endswith('L') else -1)
 
 after = sum(tri_count(ob) for ob, _ in parts.values())
 
