@@ -62,7 +62,7 @@ const NOISE_TEX = (() => {
   return t;
 })();
 /** Sample the noise texture at world xz `p` scaled by `s` (texture tiles per metre). */
-const tnoise = (p, s) => texture(NOISE_TEX, p.mul(s));
+export const tnoise = (p, s) => texture(NOISE_TEX, p.mul(s));
 
 /**
  * ~10 cm grain for tarmac and paving, in 0..1. Taken from the mipmapped noise texture
@@ -204,9 +204,11 @@ export function kerbMaterial(stripes, [a, b] = [0xd81e1e, 0xf2f2f2]) {
   const dist = length(cameraPosition.sub(positionWorld));
   const near = smoothstep(70.0, 18.0, dist);
   const across = uv().y;
-  // paint chips: ~0.5 m patches with ragged edges (fine noise on top), denser towards the track
-  const patch = tnoise(p, 1 / 6).r.mul(0.55).add(tnoise(p, 1.3).b.mul(0.2)).add(tnoise(p, 5.0).a.mul(0.25));
-  const chip = smoothstep(0.58, 0.63, patch.add(smoothstep(1.2, 0.0, across).mul(0.1))).mul(near);
+  // paint chips: small flecks (~10-25 cm) from fine noise, concentrated on the tyres' line (a band
+  // ~0.1-0.9 m out from the track edge) with only the odd fleck elsewhere
+  const tyreLine = smoothstep(0.0, 0.25, across).mul(smoothstep(1.15, 0.7, across));
+  const patch = tnoise(p, 1 / 8).r.mul(0.2).add(tnoise(p, 2.2).b.mul(0.4)).add(tnoise(p, 0.35).a.mul(0.4));
+  const chip = smoothstep(0.7, 0.75, patch.add(tyreLine.mul(0.1))).mul(near);
   // rubber: streaks along the kerb (stretched noise), heaviest on the inside half
   const streak = tnoise(vec2(uv().x, across.mul(7.0)), 1 / 11).g;
   const rubber = smoothstep(0.44, 0.64, streak.mul(0.7).add(smoothstep(1.4, 0.0, across).mul(0.5))).mul(near.mul(0.7).add(0.3));
