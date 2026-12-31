@@ -866,6 +866,7 @@ const DECAL_NODES = {
   frontEndplate: ['frontEndplateL'], frontMain: ['frontWing', 'frontWingL', 'frontWingR'], frontFlaps: ['frontFlapL', 'frontFlapR'],
   rearMain: ['rearWing'], rearFlap: ['rearFlap'], rearEndplate: ['rearEndplateL'],
 };
+const DECAL_FIT = 0.9;
 // the axes of a decal's `at` by its facing, as decals.js projects it
 const AT_AXES = { side: ['z', 'y'], rear: ['x', 'y'], top: ['x', 'z'] };
 
@@ -888,23 +889,124 @@ function ownBounds(group) {
 
 /** Each wing decal of `car`'s team moved onto the file's part (see DECAL_NODES). */
 function placeDecals(car, scene) {
-  return (car.team.sponsors ?? []).map((d) => {
+  const all = car.team.sponsors ?? [];
+  return all.map((d) => {
     const ids = DECAL_NODES[d.part];
     if (!ids) return d;
     const bounds = (groups) => groups.reduce((b, g) => { const o = ownBounds(g); return o ? (b ? b.union(o) : o) : b; }, null);
     const code = bounds(ids.map((id) => car.parts[id]).filter(Boolean));
     const file = bounds(ids.map((id) => ({ children: [scene.getObjectByName(id)].filter(Boolean) })));
     if (!code || !file) return d;
-    const at = d.at.slice();
+    const at = d.at.slice(), axes = AT_AXES[d.facing ?? 'side'];
     let k = 1;
-    AT_AXES[d.facing ?? 'side'].forEach((ax, i) => {
+    axes.forEach((ax, i) => {
       if (ax === 'x') return;
       const c0 = code.min[ax], c1 = code.max[ax], f0 = file.min[ax], f1 = file.max[ax];
       at[i] = f0 + ((at[i] - c0) / (c1 - c0)) * (f1 - f0);
       k = Math.min(k, (f1 - f0) / (c1 - c0));
     });
+    // a side logo (the endplates'): as large as the team's own size if that fits on the file's
+    // plate, else as large as fits, slid to where it fits (sideFit): shrunk with the part's
+    // bounds, the rear endplates' logos came out too small to read, and clipped by its outline
+    if ((d.facing ?? 'side') === 'side') {
+      // (two logos on one part: each in its own share of the part's height, the higher one above)
+      const mates = all.filter((o) => o.part === d.part && (o.facing ?? 'side') === 'side').sort((a, b) => b.at[1] - a.at[1]);
+      const f = sideFit(ids.map((id) => scene.getObjectByName(id)).filter(Boolean), at, d.size, [mates.indexOf(d), mates.length]);
+      if (f) return { ...d, at: f.at, size: d.size.map((s) => s * f.scale), ...(f.angle && { angle: f.angle }), on: { id: ids.join(' '), box: file } };
+    }
     return { ...d, at, size: d.size.map((s) => s * k), on: { id: ids.join(' '), box: file } };
   });
+}
+
+/**
+ * Where a side decal of size `size` ([along z, up y]) goes on the nodes' surface, as large as
+ * fits up to that size: over the decal's length the part must cover its height at every z (the
+ * part's height cut at each DECAL_SLICE along z, of which the decal takes DECAL_FIT), sliding along
+ * the part from `at` ([z, y]) to where it fits largest (the nearest such place), and as near
+ * `at`'s height as the part allows there; with `strips` decals on the part, within the
+ * `strip`th share of its height from the top; turned to follow the part's slant if it has one.
+ * { at, scale, angle }, or null if nothing fits.
+ */
+const DECAL_SLICE = 0.01;
+const slicesOf = new Map(); // node uuids -> { z0, lo[], hi[] } (each file's own, shared)
+function sideFit(nodes, at, size, [strip, strips] = [0, 1]) {
+  const key = nodes.map((n) => n.uuid).join();
+  if (!slicesOf.has(key)) {
+    // the part's side-facing triangles cut at the middle of each slice: the height of the cut there
+    const tris = [];
+    for (const nd of nodes) nd.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.attributes.position, idx = o.geometry.index;
+      const at = (i) => new THREE.Vector3().fromBufferAttribute(pos, idx ? idx.getX(i) : i);
+      const count = idx ? idx.count : pos.count;
+      const n = new THREE.Vector3(), e = new THREE.Vector3();
+      for (let t = 0; t < count; t += 3) {
+        const tri = [at(t), at(t + 1), at(t + 2)];
+        // (only the faces a side logo is printed on: not the plate's rolled top or its edges)
+        n.subVectors(tri[1], tri[0]).cross(e.subVectors(tri[2], tri[0])).normalize();
+        if (Math.abs(n.x) > 0.8) tris.push(tri);
+      }
+    });
+    if (!tris.length) return null;
+    const zs = tris.flat().map((p) => p.z);
+    const z0 = Math.min(...zs), n = Math.ceil((Math.max(...zs) - z0) / DECAL_SLICE) + 1;
+    const lo = new Float32Array(n).fill(Infinity), hi = new Float32Array(n).fill(-Infinity);
+    for (const t of tris) {
+      const tz0 = Math.min(t[0].z, t[1].z, t[2].z), tz1 = Math.max(t[0].z, t[1].z, t[2].z);
+      for (let i = Math.max(0, Math.ceil((tz0 - z0) / DECAL_SLICE - 0.5)); i < n; i++) {
+        const z = z0 + (i + 0.5) * DECAL_SLICE;
+        if (z > tz1) break;
+        for (let e = 0; e < 3; e++) {
+          const a = t[e], b = t[(e + 1) % 3];
+          if ((a.z - z) * (b.z - z) > 0 || a.z === b.z) continue;
+          const y = a.y + ((z - a.z) / (b.z - a.z)) * (b.y - a.y);
+          lo[i] = Math.min(lo[i], y);
+          hi[i] = Math.max(hi[i], y);
+        }
+      }
+    }
+    slicesOf.set(key, { z0, lo, hi });
+  }
+  const { z0, lo, hi } = slicesOf.get(key), n = lo.length;
+  // the plate's slant (dy/dz of the middle of its height, least squares; none under 0.1), which
+  // the decal follows: heights are measured from that slanted line (y - g z), along which a decal
+  // of height h at angle t takes h / cos t and its length l takes l cos t along z
+  const zi = (i) => z0 + (i + 0.5) * DECAL_SLICE;
+  let sz = 0, sy = 0, szz = 0, szy = 0, c = 0;
+  for (let i = 0; i < n; i++) {
+    if (lo[i] > hi[i]) continue;
+    const z = zi(i), y = (lo[i] + hi[i]) / 2;
+    sz += z; sy += y; szz += z * z; szy += z * y; c++;
+  }
+  let g = c > 2 ? (c * szy - sz * sy) / (c * szz - sz * sz) : 0;
+  if (!Number.isFinite(g) || Math.abs(g) < 0.1) g = 0;
+  const angle = Math.atan(-g), cos = Math.cos(angle);
+  // the height the part covers at every slice of [i0, i1], from the slanted line
+  const band = (i0, i1) => {
+    let a = -Infinity, b = Infinity;
+    for (let i = i0; i <= i1; i++) {
+      if (i < 0 || i >= n || lo[i] > hi[i]) return null;
+      a = Math.max(a, lo[i] - g * zi(i));
+      b = Math.min(b, hi[i] - g * zi(i));
+    }
+    if (b <= a) return null;
+    const h = (b - a) / strips; // (this decal's share of the height: strip 0 the top)
+    return [b - (strip + 1) * h, b - strip * h];
+  };
+  let best = null;
+  for (let s = 1; s > 0.2 && !best; s -= 0.05) {
+    const w = Math.ceil((size[0] * s * cos + size[1] * s * Math.abs(Math.sin(angle))) / DECAL_SLICE);
+    const need = (size[1] * s) / cos;
+    for (let i = 0; i + w <= n; i++) {
+      const b = band(i, i + w - 1);
+      if (!b || need > DECAL_FIT * (b[1] - b[0])) continue;
+      const z = z0 + (i + w / 2) * DECAL_SLICE;
+      if (best && Math.abs(z - at[0]) >= Math.abs(best.at[0] - at[0])) continue;
+      const m = ((1 - DECAL_FIT) * (b[1] - b[0])) / 2, y = Math.min(b[1] - need / 2 - m, Math.max(b[0] + need / 2 + m, at[1] - g * z));
+      best = { scale: s, at: [z, y + g * z], angle };
+    }
+  }
+  return best;
 }
 
 /**
