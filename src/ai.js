@@ -482,6 +482,8 @@ const PIT_CORNER = 1; // share of the tyres' cornering grip a pit-bound car coun
 const PIT_QUEUE = 30; // s a car may wait in the lane behind another before the stuck timer counts it (a wedged car still gets out)
 // a car pinned on a wall (touching, under speed m/s for after s) backs off for back s (#312)
 // a car spun round (pointing more than slip rad from where it is going, or facing back along the road) above minSpeed m/s: no throttle, brake (#312)
+// a pass under way (the overtake state, in the blocker's branch of driveNormal) keeps its side when closing faster than this (m/s) within this distance (m)
+const HOLD = { closing: 6, d: 20 };
 const SPIN = { minSpeed: 8, slip: 0.9, brake: 0.6 };
 const PINNED = { speed: 1, after: 0.4, back: 1.2 };
 const WEAR_RATIO_MIN = 0.1, WEAR_RATIO_MAX = 1.6; // the set worn this far before its ratio of real wear to wearDist is read, and the most it scales pit planning by
@@ -1056,6 +1058,13 @@ export class AIDriver {
       if (beside) side = besideDl > 0 ? -1 : 1;
       if ((side > 0 ? roomL : roomR) < 3 && !beside) side = -side; // no room that side after all (with a car alongside the other side is its: it stays behind)
       want = Math.max(there.right, Math.min(there.left, blockerLat + side * (3.2 + blockerExtra))) - blockerLine;
+      // closing fast on it and close: a pass that is on does not come back across towards its line (the car ahead covering, or the
+      // pass called off, at 8-10 m/s closing was most of the rear-end hard contacts, #463): it keeps the room it has, and the
+      // follow cap brakes it in line if the room is gone
+      if (this.state === 'overtake' && blockerD < HOLD.d && v - blocker.speed > HOLD.closing) {
+        const sepNow = side * (car.lateral - blockerLat);
+        if (sepNow > 0 && side * (lineLat + want - blockerLat) < sepNow) want = clampLat(blockerLat + side * sepNow) - lineLat;
+      }
     } else if (beside) {
       // alongside: hold our side, give each other a car's width
       const side = besideDl > 0 ? -1 : 1; // the other car is left of us: lean right
