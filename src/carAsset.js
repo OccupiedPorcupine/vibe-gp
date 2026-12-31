@@ -1,0 +1,328 @@
+// The car body from a model file (issue #364, stage 1): public/models/car-2026.glb, built by
+// tools/car-asset/build.mjs from "F1 2025 McLaren MCL39" by shunqi (CC BY 4.0; the credit is in
+// the README, the settings' Controls tab and the file's own metadata).
+//
+// Behind ?car=glb for now: without it nothing here runs. With it, every Car (car.js) asks for
+// the file when it's built; until the file has loaded, and for good if it fails to, the car
+// keeps its code-built body. Once loaded, each car's code-built meshes are swapped for the
+// file's, part by part: the file's nodes are named after car.parts ids (src/carParts.js) and
+// each goes inside that part's group, so the pivots, the damage poses, the debris, the active
+// aero and the wheel spin and steer all stay the code's. Body nodes keep their vertices in the
+// car frame, which the liveries and sponsor decals paint by (positionLocal); wheel nodes have
+// their origin on the hub.
+//
+// Where a file node covers more than one part (a front wing half also holds that side's flap
+// and endplate, the floor its edges and the diffuser), the covered parts' code meshes are
+// hidden too. The tyres stay the code's (their sidewalls show the compound). Parts the file has
+// nothing for (radiators, power unit, uprights, rain light)
+// keep their code-built meshes. Stage 3 splits the rest.
+import * as THREE from 'three/webgpu';
+import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2 } from 'three/tsl';
+import { applyDecals } from './decals.js';
+import { withAroundFromNormal, withRaceNumber } from './teams/livery.js';
+import { liveryMaterial, tint, CARBON_FINISH, carbonColor } from './materials.js';
+
+const query = () => new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+
+/** ?car=glb: the model-file body (stage 1 of #364 keeps it behind this flag). */
+export const carAssetWanted = () => query().get('car') === 'glb';
+
+const BASE = (typeof import.meta.env !== 'undefined' && import.meta.env.BASE_URL) || '/';
+/** The file; ?carurl= points at another (a dev check: a missing one shows the fallback). */
+const assetUrl = () => query().get('carurl') ?? `${BASE}models/car-2026.glb`;
+
+// The file's nodes that aren't parts themselves, and the part they ride on
+const HOME = { cockpit: 'survivalCell', headrest: 'survivalCell' };
+// The parts whose code-built meshes a file node stands in for (besides its own id)
+const COVERS = {
+  frontWingL: ['frontWing', 'frontFlapL', 'frontEndplateL'],
+  frontWingR: ['frontWing', 'frontFlapR', 'frontEndplateR'],
+  rearWing: ['rearWingMount', 'rearFlap', 'rearEndplateL', 'rearEndplateR'],
+  floor: ['floorEdgeL', 'floorEdgeR', 'diffuser'],
+  nose: ['noseCams'],
+  cockpit: ['tcam'],
+};
+const CORNERS = ['FL', 'FR', 'RL', 'RR'];
+// The mirror glass in the file's housings (measured off its mirrorL node; the right one mirrors
+// it): the left glass's centre, size, and the toe of the housing's back face (outer end aft)
+const GLASS = { x: 0.58, y: 0.732, z: 0.616, w: 0.18, h: 0.048, toe: 0.235 };
+
+let asset = null; // { scene } once loaded
+let loading = null; // the load's promise (resolves to the asset or null)
+const waiting = new Set(); // cars built before the file was in
+
+/**
+ * Start loading the file (once). Resolves to the asset, or null if it failed: the cars then
+ * keep their code-built bodies.
+ */
+export function loadCarAsset() {
+  loading ??= (async () => {
+    const url = assetUrl();
+    try {
+      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+      const loader = new GLTFLoader();
+      // decode the textures through <img> rather than fetch() + createImageBitmap: the Pages
+      // build's Content Security Policy lets images (img-src) but not fetch (connect-src) read
+      // the blob: URLs the loader makes of the file's embedded images
+      loader.register((parser) => {
+        parser.textureLoader = new THREE.TextureLoader(parser.options.manager);
+        return { name: 'vgp_imageTextures' };
+      });
+      const gltf = await loader.loadAsync(url);
+      asset = prepare(gltf.scene);
+    } catch (e) {
+      console.warn(`car model ${url} didn't load: the cars keep their code-built bodies`, e);
+      asset = null;
+    }
+    for (const car of waiting) if (asset) skin(car, asset);
+    waiting.clear();
+    return asset;
+  })();
+  return loading;
+}
+
+/**
+ * Wait for the file, at most `ms` (the loading screen gives it a moment so a race starts on
+ * the new body; a slower load is applied when it comes in).
+ */
+export function carAssetSettled(ms = 3000) {
+  if (!carAssetWanted()) return Promise.resolve(null);
+  return Promise.race([loadCarAsset(), new Promise((r) => setTimeout(() => r(null), ms))]);
+}
+
+/** Car calls this when it's built: skins it now if the file is in, else once it is. */
+export function useCarAsset(car) {
+  if (!carAssetWanted()) return;
+  if (asset) skin(car, asset);
+  else {
+    waiting.add(car);
+    loadCarAsset();
+  }
+}
+
+/** A disposed car stops waiting for the file. */
+export function forgetCarAsset(car) {
+  waiting.delete(car);
+}
+
+/**
+ * Once per file: undo gltfpack's position quantization (it puts a dequantizing transform on a
+ * child of each named node) so each mesh's own positions are metres in the car frame again, as
+ * the livery paint and the decals need; mark what every car shares.
+ */
+function prepare(scene) {
+  scene.updateMatrixWorld(true);
+  const m = new THREE.Matrix4();
+  scene.traverse((o) => {
+    if (!o.isMesh) return;
+    // the file's vertex data is quantized (KHR_mesh_quantization: integer positions, normals
+    // and uvs): all of it to plain floats, which the WebGPU backend's pipelines expect
+    const g = o.geometry;
+    for (const [name, a] of Object.entries(g.attributes)) {
+      if (a.array instanceof Float32Array && !a.normalized && !a.isInterleavedBufferAttribute) continue;
+      const f = new THREE.Float32BufferAttribute(a.count * a.itemSize, a.itemSize);
+      const get = [a.getX, a.getY, a.getZ, a.getW];
+      for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f.array[i * a.itemSize + c] = get[c].call(a, i);
+      g.setAttribute(name, f);
+    }
+    o.updateMatrix();
+    if (!o.matrix.equals(m.identity())) {
+      const pos = o.geometry.attributes.position;
+      const f = new THREE.Float32BufferAttribute(pos.count * 3, 3);
+      const v = new THREE.Vector3();
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrix);
+        f.setXYZ(i, v.x, v.y, v.z);
+      }
+      o.geometry.setAttribute('position', f);
+      o.geometry.computeBoundingSphere();
+      o.geometry.computeBoundingBox();
+      o.position.set(0, 0, 0);
+      o.quaternion.identity();
+      o.scale.set(1, 1, 1);
+      o.updateMatrix();
+    }
+    o.userData.asset = true; // its geometry is shared by every car (car.dispose leaves it)
+    for (const mat of Array.isArray(o.material) ? o.material : [o.material]) mat.userData.assetShared = true;
+  });
+  return { scene, rainTip: rainTip(scene) };
+}
+
+/** Where the model's crash structure ends: the centre of its rear-most 3 cm on the centre line. */
+function rainTip(scene) {
+  const floor = scene.getObjectByName('floor');
+  if (!floor) return null;
+  const v = new THREE.Vector3();
+  const pts = [];
+  floor.traverse((o) => {
+    if (!o.isMesh) return;
+    const pos = o.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) if (Math.abs(v.fromBufferAttribute(pos, i).x) < 0.07) pts.push(v.clone());
+  });
+  if (!pts.length) return null;
+  const zMin = Math.min(...pts.map((p) => p.z));
+  const tip = pts.filter((p) => p.z < zMin + 0.03);
+  const ys = tip.map((p) => p.y);
+  return new THREE.Vector3(0, (Math.min(...ys) + Math.max(...ys)) / 2, zMin);
+}
+
+/** Swap `car`'s code-built meshes for the file's, painted in its team's livery. */
+function skin(car, { scene, rainTip }) {
+  if (car.assetSkinned) return;
+  car.assetSkinned = true;
+  const paint = painter(car);
+  // the code's tyres stay too: their sidewalls show the compound fitted (the file's are always
+  // soft-red), and an AI car's have a coarse far level of detail
+  const keep = new Set([...(car.helmet ?? []), ...car.mirrors.map((m) => m.glass), ...car.tyreMeshes]);
+  // hide a part's own code-built meshes (not those of the parts it carries)
+  const hide = (o) => {
+    for (const c of o.children) {
+      if (c.userData.part) continue;
+      if (c.isMesh && !keep.has(c)) c.visible = false;
+      hide(c);
+    }
+  };
+  const added = [];
+  for (const src of scene.children) {
+    const node = src.clone();
+    const name = node.name;
+    const livery = node.userData.livery ?? null;
+    const drop = [];
+    node.traverse((o) => {
+      if (!o.isMesh) return;
+      if (/_tire$/.test(o.material.name ?? '')) return void drop.push(o);
+      o.material = paint(livery, o.material);
+      added.push(o);
+    });
+    for (const o of drop) o.removeFromParent();
+    const corner = name.startsWith('wheel') ? CORNERS.indexOf(name.slice(5)) : -1;
+    if (corner >= 0) {
+      // the wheel: into the spinning group of that corner, whose origin is the hub
+      const steer = car.parts[name];
+      hide(steer);
+      node.position.set(0, 0, 0);
+      car.wheels[corner].spin.add(node);
+      continue;
+    }
+    const id = HOME[name] ?? name;
+    const part = car.parts[id];
+    if (!part) {
+      console.warn(`car model: no part ${id} for node ${name}`);
+      continue;
+    }
+    for (const covered of [...(HOME[name] ? [] : [id]), ...(COVERS[name] ?? [])]) {
+      const p = car.parts[covered];
+      if (p) hide(p.children[0] ?? p);
+    }
+    part.children[0].add(node); // the part's inner group: car-frame coordinates
+  }
+  // the code's mirror glass and its camera, moved into the file's housings
+  car.mirrors.forEach((m, i) => {
+    const s = i === 0 ? 1 : -1;
+    m.glass.position.set(s * GLASS.x, GLASS.y, GLASS.z);
+    m.glass.rotation.set(0, Math.PI + s * GLASS.toe, 0);
+    m.glass.geometry.computeBoundingBox();
+    const size = m.glass.geometry.boundingBox.getSize(new THREE.Vector3());
+    m.glass.scale.set(GLASS.w / size.x, GLASS.h / size.y, 1);
+    if (m.camera) {
+      m.camera.position.set(s * GLASS.x, GLASS.y, GLASS.z - 0.01);
+      m.camera.aspect = GLASS.w / GLASS.h;
+      m.camera.updateProjectionMatrix();
+    }
+  });
+  // the code-built rain light sat on the old crash structure, behind this one: move it onto the tip
+  const rain = car.parts.rainLight;
+  const lamp = rain?.children[0]?.children.find((c) => c.isMesh);
+  if (rainTip && lamp) {
+    if (!lamp.geometry.boundingBox) lamp.geometry.computeBoundingBox();
+    const at = lamp.geometry.boundingBox.getCenter(new THREE.Vector3());
+    rain.position.add(rainTip.clone().setZ(rainTip.z + 0.004).sub(at));
+  }
+  car.adoptAssetMeshes(added);
+}
+
+/**
+ * The car's materials for the file's meshes: its team's livery on the painted ones (by each
+ * node's `livery` extra and the source material's name), the file's own on the rest.
+ */
+/**
+ * Bare carbon on the file's meshes: their painted parts carry no uvs (nothing textures them),
+ * so the weave is projected in the car frame along the surface's main axis, ~5.5 mm a tow.
+ */
+function carbon() {
+  const p = positionLocal.mul(180);
+  const n = abs(normalLocal);
+  const side = step(max(n.y, n.z), n.x); // facing sideways: the weave in the z-y plane
+  const top = step(n.z, n.y).mul(side.oneMinus()); // facing up or down: z-x
+  return carbonColor(mix(mix(vec2(p.x, p.y), vec2(p.z, p.x), top), vec2(p.z, p.y), side));
+}
+
+function painter(car) {
+  const team = car.team, W = team.wings, kit = car.liveryKit;
+  const cache = new Map();
+  const once = (key, make) => {
+    if (!cache.has(key)) cache.set(key, make());
+    return cache.get(key);
+  };
+  // paint with the decals of several of the code-built car's parts (a file mesh can span
+  // what are separate parts there: the rear wing's main plane, flap and endplates)
+  const decorated = (base, partsOf, finish = team.finish) => {
+    const decals = (team.sponsors ?? []).filter((s) => partsOf.includes(s.part));
+    if (!decals.length) return liveryMaterial(base, finish);
+    const { node, textures } = applyDecals(base, decals);
+    car.textures.push(...textures);
+    return liveryMaterial(node, finish);
+  };
+  const solid = (hex, partsOf = []) => (hex == null ? decorated(carbon(), partsOf, CARBON_FINISH) : decorated(tint(hex), partsOf));
+  // the car's solid paint; its bare carbon (null) with the projected weave
+  const plain = (hex) => (hex == null ? once('carbon', () => liveryMaterial(carbon(), CARBON_FINISH)) : kit.paint(hex));
+
+  // The painted shell is one material: which livery part paints a point goes by where it is
+  // (soft masks in the car frame), not by which node it's in, so there's no stair-stepped seam
+  // where the mesh was cut into parts along its triangles.
+  const bodywork = () => {
+    const p = positionLocal;
+    const nodes = withAroundFromNormal(() => withRaceNumber(kit.raceNumber,
+      () => ({ mono: team.body('monocoque'), side: team.body('sidepod'), engine: team.body('engine') })));
+    const band = (x, a, b, s) => smoothstep(a - s, a + s, x).mul(smoothstep(b + s, b - s, x));
+    const sidepod = smoothstep(0.25, 0.29, abs(p.x)).mul(band(p.z, -1.2, 0.55, 0.03)).mul(band(p.y, 0.115, 0.62, 0.02));
+    const engine = smoothstep(-0.13, -0.17, p.z).mul(sidepod.oneMinus());
+    const floor = smoothstep(0.125, 0.105, p.y).max(smoothstep(-1.58, -1.62, p.z).mul(smoothstep(0.31, 0.29, p.y)));
+    let c = mix(nodes.mono, nodes.side, sidepod);
+    c = mix(c, nodes.engine, engine);
+    c = mix(c, carbon(), floor);
+    // the cockpit's inner walls (facing the centre line, inside the opening): bare carbon, as on
+    // the real car; the monocoque's paint and decals would show through from the outside
+    // and its tub floor below the rim
+    const wall = smoothstep(0.05, -0.15, normalLocal.x.mul(sign(p.x))).max(smoothstep(0.64, 0.6, p.y));
+    const inside = band(p.z, 0.0, 0.85, 0.03).mul(smoothstep(0.46, 0.5, p.y)).mul(smoothstep(0.34, 0.3, abs(p.x))).mul(wall);
+    c = mix(c, carbon(), inside);
+    const decals = (team.sponsors ?? []).filter((s) => ['monocoque', 'sidepod', 'engine'].includes(s.part));
+    if (decals.length) {
+      const { node, textures } = applyDecals(c, decals);
+      car.textures.push(...textures);
+      c = mix(node, carbon(), inside);
+    }
+    return liveryMaterial(c, team.finish);
+  };
+
+  return (livery, src) => {
+    const name = src.name ?? '';
+    switch (livery) {
+      case 'monocoque': case 'sidepod': case 'engine': case 'floor':
+        return once('bodywork', bodywork);
+      case 'halo': return once('halo', () => plain(team.colors.halo));
+      case 'mirror': return car.mirrorPaint;
+      case 'headrest': return once('headrest', () => plain(0x17181a));
+      case 'frontWing':
+        return name.includes('front_wing_c')
+          ? once('frontFlaps', () => solid(W.frontFlaps, ['frontFlaps']))
+          : once('frontMain', () => solid(W.frontMain, ['frontMain', 'frontEndplate']));
+      case 'rearWing':
+        return name.includes('rear_wing') ? once('rearWing', () => solid(W.rearMain, ['rearMain', 'rearFlap', 'rearEndplate'])) : src;
+      default:
+        if (name.includes('wheel_cover')) return once('cover', () => plain(team.colors.wheelCover ?? 0x111111));
+        return src;
+    }
+  };
+}

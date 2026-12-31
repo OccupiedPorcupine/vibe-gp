@@ -174,7 +174,7 @@ export class Track {
     const edgeL = (i) => Math.min(P.hwI[i], P.wallL[i]), edgeR = (i) => -Math.min(P.hwI[i], P.wallR[i]);
     this.roadEdges = [edgeR, edgeL]; // for roadHeight()
     const road = this.strip(edgeR, edgeL, ROAD_TOP, (lat, i) => (lat + P.hwI[i]) / (P.hwI[i] * 2));
-    g.add(this.mesh(road, layered(asphaltMaterial({ street: !!sc.city }), 1)));
+    g.add(this.mesh(road, layered(asphaltMaterial({ street: !!(sc.street ?? sc.city) }), 1)));
 
     // kerbs on each side of every corner run (none where the pit wall or pit lane takes their place)
     const kerbMat = layered(kerbMaterial(1 / 4, this.def.kerb?.colors), 2); // one stripe pair every 4 m
