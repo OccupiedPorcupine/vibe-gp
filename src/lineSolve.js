@@ -21,18 +21,18 @@ const WEIGHT_POWER = 3, WEIGHT_MAX = 100; // (a weight above ~15 would mean a pa
 
 // GAMMA: a weight on the offsets' own second difference. Without it the line crosses the road in a chicane as the straightest
 // diagonal and the car, which follows with some lag, runs 2 m past its edge (Jeddah, Monaco: no clean lap to learn from).
-const GAMMA = 0.3;
+const GAMMA = 0.3; // (a per-sample weight can be passed to minCurvatureLine)
 
 const ACTIVE_MAX = 25; // steps of the active set a solve may take (it settles in about 10-20; what is left changes a few samples by cm)
 const BW = 4; // half bandwidth of the matrix in the folded order (0, M-1, 1, M-2, ...) that makes the cyclic band a plain band
 
-function solveLevel(P, hi, lo, D, init, rounds) {
+function solveLevel(P, hi, lo, D, init, rounds, gam = null) {
   const N = P.N, M = Math.floor(N / D);
   const nx = new Float64Array(M), nz = new Float64Array(M), cx = new Float64Array(M), cz = new Float64Array(M);
-  const h = new Float64Array(M), l = new Float64Array(M);
+  const h = new Float64Array(M), l = new Float64Array(M), gm = new Float64Array(M).fill(GAMMA);
   for (let j = 0; j < M; j++) {
     const i = j * D;
-    nx[j] = P.leftX(i); nz[j] = P.leftZ(i); cx[j] = P.px[i]; cz[j] = P.pz[i]; h[j] = Math.max(0, hi[i]); l[j] = Math.min(0, lo[i]);
+    nx[j] = P.leftX(i); nz[j] = P.leftZ(i); cx[j] = P.px[i]; cz[j] = P.pz[i]; h[j] = Math.max(0, hi[i]); l[j] = Math.min(0, lo[i]); if (gam) gm[j] = gam[i];
   }
   const x = Float64Array.from({ length: M }, (_, j) => Math.min(h[j], Math.max(l[j], init[j * D])));
   const wrap = (i) => (i < 0 ? i + M : i >= M ? i - M : i);
@@ -70,8 +70,8 @@ function solveLevel(P, hi, lo, D, init, rounds) {
       H1[a] += d01; H1[i] += d12; H2[a] += d02;
     }
     for (let i = 0; i < M; i++) { // GAMMA: (x[i-1] - 2 x[i] + x[i+1])^2 on each sample
-      const a = wrap(i - 1), c = wrap(i + 1);
-      H0[a] += GAMMA; H0[i] += 4 * GAMMA; H0[c] += GAMMA; H1[a] -= 2 * GAMMA; H1[i] -= 2 * GAMMA; H2[a] += GAMMA;
+      const a = wrap(i - 1), c = wrap(i + 1), G = gm[i];
+      H0[a] += G; H0[i] += 4 * G; H0[c] += G; H1[a] -= 2 * G; H1[i] -= 2 * G; H2[a] += G;
     }
     for (let i = 0; i < M; i++) H0[i] += 1e-9;
     // active set (primal-dual): the offsets held at a limit are those the energy still pushes into it
@@ -135,8 +135,8 @@ function cholSolve(AB, rhs, sol, z, M) {
 }
 
 /** The minimum-curvature offsets (m, left +) for the track path P within hi[i] (left) and lo[i] (right, negative). */
-export function minCurvatureLine(P, hi, lo) {
+export function minCurvatureLine(P, hi, lo, gamma = null) {
   let lat = new Float64Array(P.N);
-  for (const { D, rounds } of LEVELS) lat = solveLevel(P, hi, lo, D, lat, rounds);
+  for (const { D, rounds } of LEVELS) lat = solveLevel(P, hi, lo, D, lat, rounds, gamma);
   return lat;
 }

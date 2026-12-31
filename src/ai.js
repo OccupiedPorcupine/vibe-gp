@@ -132,6 +132,37 @@ export const AI_SEG = 20; // m: the learned speed profile (scripts/ai-learn.mjs)
  */
 export const LINE = { minCurv: !/[?&]line=old\b/.test(globalThis.location?.search ?? '') && !globalThis.process?.env?.OLDLINE };
 
+// how much more smoothness the line gets at speed (see fastSmoothness): up to 1 + FAST_GAMMA times GAMMA, between corner speeds FG_LO and FG_HI m/s
+const FAST_GAMMA = 3, FG_LO = 45, FG_HI = 70, FG_W = 40;
+/** The line's smoothness weight per sample: GAMMA (src/lineSolve.js) times 1..(1 + FAST_GAMMA), by the corner speed (the slowest corner within FG_W m: below FG_LO m/s none, FG_HI m/s and over all), or null if nowhere. */
+function fastSmoothness(P, lat, gripUse) {
+  const N = P.N, X = new Float64Array(N), Z = new Float64Array(N), head = new Float64Array(N), seg = new Float64Array(N);
+  for (let i = 0; i < N; i++) { X[i] = P.px[i] + P.leftX(i) * lat[i]; Z[i] = P.pz[i] + P.leftZ(i) * lat[i]; }
+  for (let i = 0; i < N; i++) { const j = P.wrap(i + 1); seg[i] = Math.hypot(X[j] - X[i], Z[j] - Z[i]) || P.ds; head[i] = Math.atan2(X[j] - X[i], Z[j] - Z[i]); }
+  const g = (v) => PARAMS.baseGrip + PARAMS.downforceGrip * v * v;
+  const v = new Float64Array(N);
+  for (let i = 0; i < N; i++) {
+    const a = P.wrap(i - 3), c = P.wrap(i + 3);
+    let span = 0;
+    for (let m = -3; m < 3; m++) span += seg[P.wrap(i + m)];
+    const dh = Math.atan2(Math.sin(head[c] - head[a]), Math.cos(head[c] - head[a]));
+    const kk = Math.max(Math.abs(dh) / span, 1e-5);
+    let u = 10;
+    for (let n = 0; n < 25; n++) u = Math.sqrt((g(u) * gripUse) / kk);
+    v[i] = Math.min(95, u);
+  }
+  const w = Math.max(1, Math.round(FG_W / P.ds)), out = new Float64Array(N);
+  let any = false;
+  for (let i = 0; i < N; i++) {
+    let m = Infinity;
+    for (let k = -w; k <= w; k++) m = Math.min(m, v[P.wrap(i + k)]); // the slowest corner near: a long straight between two slow corners is not fast
+    const t = Math.min(1, Math.max(0, (m - FG_LO) / (FG_HI - FG_LO)));
+    out[i] = 0.3 * (1 + FAST_GAMMA * t * t * (3 - 2 * t));
+    if (t > 0) any = true;
+  }
+  return any ? out : null;
+}
+
 export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PACE_MC : AI_PACE)[P.def?.id] } = {}) {
   const N = P.N;
   const lat = new Float64Array(N);
@@ -154,7 +185,14 @@ export function racingLine(P, { gripUse = 1.15, learned = (LINE.minCurv ? AI_PAC
   const k = Math.max(1, Math.round(12 / P.ds));
   const lx = (i) => P.leftX(i), lz = (i) => P.leftZ(i);
   const qx = (i) => P.px[i] + lx(i) * lat[i], qz = (i) => P.pz[i] + lz(i) * lat[i];
-  if (LINE.minCurv) lat.set(minCurvatureLine(P, hi, lo)); else
+  if (LINE.minCurv) {
+    lat.set(minCurvatureLine(P, hi, lo));
+    // a quick change of side at speed (a chicane, an S) is where the car lags the line: it is metres behind it and runs off the asphalt on
+    // the far side (Jeddah s1343-1420: the car 2.5 m outside the line at 180 km/h, then 4 m inside it, #420). The offsets' own smoothness weight
+    // (GAMMA) is raised where the corner speed is high, and the line solved again, so it crosses the road more gently there.
+    const gamma = fastSmoothness(P, lat, gripUse);
+    if (gamma) lat.set(minCurvatureLine(P, hi, lo, gamma));
+  } else
   for (let it = 0; it < 600; it++) {
     for (let i = 0; i < N; i++) {
       const a = P.wrap(i - k), b = P.wrap(i + k);
