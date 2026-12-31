@@ -1,106 +1,93 @@
-// The player's steering wheel, seen from the driver view: a 2026-style carbon wheel with rubber
-// grips held in gloved hands, shift paddles behind, labelled buttons, two thumb rotaries and
-// three numbered rotary dials, a row of shift lights over a dash display (speed, gear, lap
-// delta, position, tyre temperatures, battery, assists), turning with the front wheels.
-// Body frame (+Z forward, +Y up, +X left), facing the driver. Built for the player's car only
-// (and an AI car watched from its driver view); the display is only redrawn while the driver
-// view is on. Our own layout and labels, after the features real F1 wheels share.
+// The player's steering wheel and the driver's arms, seen from the driver view: a 2026-style
+// carbon wheel (sculpted rubber grips, a raised display bezel, labelled buttons, two thumb
+// rotaries and three numbered rotary dials, shift and clutch paddles) held in gloved hands, with
+// a row of shift lights over a dash display (speed, gear, lap delta, position, tyre temperatures,
+// battery, assists), turning with the front wheels. Built for the player's car only (and an AI
+// car watched from its driver view); the display is only redrawn while the driver view is on. Our
+// own layout and labels, after the features real F1 wheels share (src/wheelLayout.js).
 //
-// Two canvas textures: the wheel's printed face (labels, dial numbers; drawn once), and the
-// display (shift lights and screen; redrawn every REDRAW), so a redraw uploads only the display.
-// The buttons and dial pointers, and the gloves and cuffs, are vertex-coloured: one mesh each.
+// The wheel's and the arms' meshes come from public/models/cockpit.glb (tools/cockpit-asset/: the
+// wheel modelled to the layout, the arms made with MPFB from MakeHuman's CC0 body), loaded once
+// and shared; until it has loaded (or if it can't), there's no wheel. Two canvas textures: the
+// wheel's printed face (labels, dial numbers; drawn once), and the display (shift lights and
+// screen; redrawn every REDRAW), so a redraw uploads only the display. The arms are one skinned
+// mesh: each hand rides on the wheel, each arm reaches it as src/armReach.js works out.
 import * as THREE from 'three/webgpu';
-import { float, texture } from 'three/tsl';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { tubeGeometry, sphereGeometry } from './geometry.js';
-import { plateGeometry } from './carGeometry.js';
+import { float, mix, texture, uniform, vertexColor } from 'three/tsl';
 import { simpleMaterial } from './materials.js';
+import {
+  AT, LEAN, GRIP, PANEL, BUTTONS, DIALS, DIAL, THUMBS, THUMB, FACE_BOX, FACE_PX, CW, FH, DISP,
+} from './wheelLayout.js';
+import { DRIVER_CAM } from './driverCam.js';
+import { reachTable, reachAt } from './armReach.js';
 
-// centre of the wheel, and how far it leans back towards the driver's eyes: low, a little over
-// 0.3 m in front of the driver view's eye (driverCam.js)
-const AT = [0, 0.615, 0.44];
-const LEAN = 0.32; // rad
-const RATIO = 4; // steering wheel turns per front wheel turn (full lock ~125 degrees)
-const THICK = 0.026;
-const FACE = -THICK / 2; // the face towards the driver is at -Z
+const BASE = (typeof import.meta.env !== 'undefined' && import.meta.env.BASE_URL) || '/';
 const REDRAW = 1 / 20; // s between display updates
-const ARM = [0.29, 0.27]; // upper arm, forearm (m)
+// The steering wheel turns RATIO times the front wheels' steer, eased past KNEE towards MAX
+// (rad): real F1 wheels have about 150-180 degrees of lock each way (the Monaco hairpin takes
+// nearly all of it, arms crossed), but this car's lock comes at walking pace (in a spin, in the
+// gravel), where a crossed forearm would only hide the way out; ~105 degrees at full lock
+const RATIO = 4;
+const KNEE = 1.31, MAX = 1.92;
 
-// Layout in the driver's view: (sx, y) m from the wheel's centre, sx + to the driver's right
-// (the wheel frame's -X). The carbon body's half outline (right side; mirrored), top to bottom:
-const OUTLINE = [
-  [0, 0.088], [0.09, 0.088], [0.118, 0.082], [0.136, 0.068], [0.15, 0.04], [0.156, 0], [0.153, -0.05], [0.142, -0.085],
-  [0.122, -0.103], [0.1, -0.103], [0.086, -0.09], [0.07, -0.098], [0, -0.1],
-];
-// the display: shift lights over the screen
-const PANEL = { w: 0.152, h: 0.088, y: 0.022 };
-// buttons: [sx, y, colour, label]
-const BUTTONS = [
-  [-0.097, 0.056, 0x2bb24c, 'N'], [-0.097, 0.03, 0xf4f4f4, 'PIT'], [-0.097, 0.004, 0xf2c200, 'RADIO'], [-0.097, -0.022, 0x9aa1ad, 'BB−'],
-  [0.097, 0.056, 0xff7a00, 'OT'], [0.097, 0.03, 0x2f6fe0, 'AERO'], [0.097, 0.004, 0x1fb5c4, 'DRINK'], [0.097, -0.022, 0x9aa1ad, 'BB+'],
-  [-0.093, -0.064, 0xd8202a, 'BOX'], [0.093, -0.064, 0x2bb24c, 'OK'],
-];
-// the three numbered rotary dials below the screen: [sx, label, position (1..12), segment colours]
-const DIALS = [
-  [-0.048, 'STRAT', 3, ['#e8452c', '#f2a516', '#f6dd2b', '#57c84d']],
-  [0, 'MULTI', 7, ['#3a8dff', '#ffffff', '#9a5cff', '#2ec4c9']],
-  [0.048, 'TORQ', 10, ['#57c84d', '#2ec4c9', '#f2a516', '#e8452c']],
-];
-const DIAL = { y: -0.058, knob: 0.0105, ring: [0.0128, 0.0158], nums: 0.0198 };
-// two small thumb rotaries in the top corners: [sx, label, position (1..8), pointer colour]
-const THUMBS = [[-0.12, 'ENG', 5, 0xff7a00], [0.12, 'DIFF', 3, 0x3a8dff]];
-const THUMB = { y: 0.052, r: 0.0085 };
+let cockpit; // the loaded model: a promise of its parts, or null if it didn't load
 
-// The face's canvas: the outline's bounds at FACE_PX px/m; the display's
-const FACE_BOX = { x0: -0.158, y1: 0.09, w: 0.316, h: 0.195 };
-const FACE_PX = 2025;
-const CW = 640, FH = 395;
-const DISP = { w: 512, h: 296 };
+/** Load public/models/cockpit.glb and the arms' textures (once). */
+function loadCockpit() {
+  cockpit ??= (async () => {
+    try {
+      const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js');
+      const loader = new GLTFLoader();
+      const tex = new THREE.TextureLoader();
+      const map = (name, srgb) => new Promise((resolve, reject) => {
+        const t = tex.load(`${BASE}models/${name}`, () => resolve(t), undefined, reject);
+        t.flipY = false; // (glTF's uvs: v down from the top)
+        t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+        t.anisotropy = 4;
+      });
+      const [gltf, albedo, normal] = await Promise.all([loader.loadAsync(`${BASE}models/cockpit.glb`), map('hands-albedo.webp', true), map('hands-normal.webp', false)]);
+      const scene = gltf.scene;
+      scene.updateMatrixWorld(true);
+      const parts = { meshes: [], arms: null, albedo, normal };
+      scene.traverse((o) => {
+        if (o.isSkinnedMesh) parts.arms = o;
+        else if (o.isMesh) parts.meshes.push({ geometry: o.geometry, material: o.material.name, matrix: o.matrixWorld.clone() });
+      });
+      if (!parts.arms) throw new Error('no arms in the model');
+      return parts;
+    } catch (e) {
+      console.warn("the steering wheel's model didn't load: the driver view has no wheel", e);
+      return null;
+    }
+  })();
+  return cockpit;
+}
+
+/** The grip at t (0 top .. 1 bottom) on side (+1 left): { centre, axis (up the grip) }, unturned. */
+function gripAt(t, side) {
+  const P = GRIP.path, f = t * (P.length - 1), i = Math.min(P.length - 2, Math.floor(f)), k = f - i;
+  const [x0, y0] = P[i], [x1, y1] = P[i + 1];
+  return {
+    centre: new THREE.Vector3((x0 + (x1 - x0) * k) * side, y0 + (y1 - y0) * k, GRIP.z),
+    axis: new THREE.Vector3((x0 - x1) * side, y0 - y1, 0).normalize(),
+  };
+}
 
 export class SteeringWheel {
-  /** carbon: the car's carbon material; accent / sleeve: the gloves' cuff and the race suit (hex). */
-  constructor(carbon, { accent = 0xff8000, sleeve = 0x1c1d22 } = {}) {
+  /**
+   * carbon: the car's carbon material; accent / sleeve: the gloves' strap and the race suit (hex);
+   * modelCar: whether the car is (by now) the model file's, not the code-built one (see fit).
+   */
+  constructor(carbon, { accent = 0xff8000, sleeve = 0x1c1d22, modelCar = () => true } = {}) {
     this.group = new THREE.Group(); // tilted towards the driver
-    this.group.position.set(...AT);
     this.group.rotation.x = LEAN; // top forward, face tipped up towards the eyes
+    this.modelCar = modelCar;
+    this.code = null; // (fitted on the first steer)
     this.spin = new THREE.Group(); // turns with the steering, hands and all
     this.group.add(this.spin);
+    this.carbon = carbon;
     this.materials = [];
-    this.geometries = [];
-    const mat = (m) => (this.materials.push(m), m);
-    const mesh = (geo, m, pos, rot) => {
-      this.geometries.push(geo);
-      const o = new THREE.Mesh(geo, m);
-      if (pos) o.position.set(...pos);
-      if (rot) o.rotation.set(...rot);
-      this.spin.add(o);
-      return o;
-    };
-    const X = (sx) => -sx; // the driver's right is the wheel frame's -X
-
-    // carbon body (the outline in the wheel frame; plateGeometry lays it flat, so stand it up)
-    const outline = [...OUTLINE.slice(0, -1).map(([sx, y]) => [X(sx), y]), ...OUTLINE.slice(1).reverse().map(([sx, y]) => [sx, y])];
-    mesh(plateGeometry(outline, THICK, 'y', 0), carbon, null, [-Math.PI / 2, 0, 0]);
-    // a short column into the dash
-    mesh(tubeGeometry([[0, -0.02, 0.01], [0, -0.03, 0.12]], 0.022, 10), carbon);
-    // shift paddles behind the grips (up on the right, down on the left), their tips showing
-    // past the top of the grips, and the clutch paddles under them
-    const paddles = [];
-    for (const s of [1, -1]) {
-      const up = [[0.07, 0.05], [0.15, 0.062], [0.176, 0.058], [0.182, 0.04], [0.172, 0.022], [0.07, 0.016]];
-      const clutch = [[0.05, -0.03], [0.13, -0.035], [0.14, -0.05], [0.125, -0.062], [0.05, -0.058]];
-      for (const [shape, dz] of [[up, 0.012], [clutch, 0.024]]) {
-        const g = plateGeometry(shape.map(([sx, y]) => [X(s * sx), y]), 0.004, 'y', 0);
-        g.rotateX(-Math.PI / 2).translate(0, 0, THICK / 2 + dz);
-        paddles.push(g);
-      }
-    }
-    mesh(mergeGeometries(paddles.map(clean)), carbon);
-    // rubber grips down the sides
-    const rubber = mat(simpleMaterial(0x161616, 0.9));
-    const grips = [1, -1].map((s) => clean(tubeGeometry(
-      [[X(s * 0.142), 0.052, 0.004], [X(s * 0.15), 0.02, 0.004], [X(s * 0.151), -0.03, 0.004], [X(s * 0.142), -0.08, 0.004]], 0.019, 12)));
-    mesh(mergeGeometries(grips), rubber);
+    this.angle = 0;
 
     // the printed face (drawn once, uploaded once) and the display (redrawn): a canvas each
     const canvasTexture = (w, h) => {
@@ -110,124 +97,173 @@ export class SteeringWheel {
       const t = new THREE.CanvasTexture(c);
       t.colorSpace = THREE.SRGBColorSpace;
       t.anisotropy = 8;
+      t.flipY = false; // (the model's uvs: glTF's, v down from the top)
       return t;
     };
     this.faceTex = canvasTexture(CW, FH);
     drawFace(this.faceTex.image.getContext('2d'));
     this.tex = canvasTexture(DISP.w, DISP.h);
     this.ctx = this.tex.image.getContext('2d');
-    // the face: the outline just in front of the carbon, lit like it
-    const face = mat(new THREE.MeshStandardNodeMaterial());
-    face.colorNode = texture(this.faceTex).rgb;
-    face.roughnessNode = float(0.55);
-    mesh(faceGeometry(outline), face);
-    // the display glows (unlit, no fog, not tone mapped)
-    const screen = mat(new THREE.MeshBasicNodeMaterial({ fog: false }));
-    screen.colorNode = texture(this.tex).rgb.mul(float(1.15));
-    screen.toneMapped = false;
-    const panel = new THREE.PlaneGeometry(PANEL.w, PANEL.h); // its uvs: the whole display canvas
-    // turned to face -Z, which also puts its +u on the driver's right, as the canvas draws it
-    mesh(panel, screen, [0, PANEL.y, FACE - 0.0012], [0, Math.PI, 0]);
-
-    // buttons, the dials' pointers and the thumb rotaries' ticks: one vertex-coloured mesh
-    const caps = [];
-    const coloured = (g, hex) => paint(clean(g), hex);
-    for (const [sx, y, hex] of BUTTONS) {
-      caps.push(coloured(new THREE.CylinderGeometry(0.0075, 0.0078, 0.007, 18).rotateX(Math.PI / 2).translate(X(sx), y, FACE - 0.0035), hex));
-    }
-    const knobs = [];
-    const dialAngle = (pos, n) => Math.PI * (1.25 - (1.5 * (pos - 1)) / (n - 1)); // 1 at lower left round to n at lower right
-    for (const [sx, , pos] of DIALS) {
-      knobs.push(clean(new THREE.CylinderGeometry(DIAL.knob, DIAL.knob * 1.06, 0.012, 24).rotateX(Math.PI / 2).translate(X(sx), DIAL.y, FACE - 0.006)));
-      const a = dialAngle(pos, 12);
-      const tick = new THREE.BoxGeometry(0.0026, DIAL.knob * 0.95, 0.002).translate(0, DIAL.knob * 0.45, 0).rotateZ(-(a - Math.PI / 2));
-      caps.push(coloured(tick.translate(X(sx), DIAL.y, FACE - 0.0125), 0xffffff));
-    }
-    for (const [sx, , pos, hex] of THUMBS) {
-      knobs.push(clean(new THREE.CylinderGeometry(THUMB.r, THUMB.r, 0.01, 18).rotateX(Math.PI / 2).translate(X(sx), THUMB.y, FACE - 0.005)));
-      const a = dialAngle(pos, 8);
-      const tick = new THREE.BoxGeometry(0.0024, THUMB.r * 0.9, 0.002).translate(0, THUMB.r * 0.45, 0).rotateZ(-(a - Math.PI / 2));
-      caps.push(coloured(tick.translate(X(sx), THUMB.y, FACE - 0.0105), hex));
-    }
-    const capMat = mat(simpleMaterial(0xffffff, 0.4));
-    capMat.vertexColors = true;
-    mesh(mergeGeometries(caps), capMat);
-    mesh(mergeGeometries(knobs), mat(simpleMaterial(0x2a2b2e, 0.45, 0.5)));
-
-    // gloved hands on the grips, the thumbs over the face and the cuffs (in the team's colour)
-    // towards the driver (local -Z is towards the eyes): one vertex-coloured mesh, turning
-    // with the wheel. The arms don't turn with it: each reaches from its shoulder (fixed, below
-    // the eyes) to its wrist wherever the wheel has taken it, the elbow bent out and down (see
-    // steer)
-    const gloves = [];
-    const GLOVE = 0x232428;
-    this.arms = [];
-    const sleeveMat = mat(simpleMaterial(sleeve, 0.85));
-    // a unit length of sleeve along +Y, stretched from one joint to the next
-    const limb = new THREE.CylinderGeometry(0.027, 0.034, 1, 14, 1, true).translate(0, 0.5, 0);
-    this.geometries.push(limb);
-    for (const s of [1, -1]) {
-      const x = (sx) => X(s * sx);
-      gloves.push(paint(clean(sphereGeometry(1, 16, 12, [0.03, 0.05, 0.034]).translate(x(0.151), -0.004, 0.004)), GLOVE));
-      gloves.push(paint(clean(sphereGeometry(1, 12, 8, [0.026, 0.03, 0.026]).translate(x(0.142), 0.03, -0.006)), GLOVE)); // the top of the fist
-      gloves.push(paint(clean(tubeGeometry([[x(0.14), 0.012, FACE - 0.011], [x(0.126), 0.016, FACE - 0.013], [x(0.116), 0.018, FACE - 0.011]], 0.0085, 10)), GLOVE));
-      gloves.push(paint(clean(sphereGeometry(0.0088, 10, 8).translate(x(0.116), 0.018, FACE - 0.011)), GLOVE));
-      gloves.push(paint(clean(tubeGeometry([[x(0.154), -0.028, -0.006], [x(0.162), -0.046, -0.05]], 0.029, 14)), accent));
-      const upper = new THREE.Mesh(limb, sleeveMat), fore = new THREE.Mesh(limb, sleeveMat);
-      upper.scale.set(1.25, 1, 1.25);
-      this.group.add(upper, fore);
-      this.arms.push({
-        upper, fore,
-        shoulder: new THREE.Vector3(x(0.2), -0.19, -0.32),
-        wrist: new THREE.Vector3(x(0.162), -0.046, -0.05),
-        pole: new THREE.Vector3(x(1), -0.6, 0).normalize(),
-      });
-    }
-    const gloveMat = mat(simpleMaterial(0xffffff, 0.85));
-    gloveMat.vertexColors = true;
-    mesh(mergeGeometries(gloves), gloveMat);
-    this._v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-    this._up = new THREE.Vector3(0, 1, 0);
-    this.steer(0);
+    // (the suit's colour a shade down: the sleeve is in the cockpit's shadow and fills much of the
+    // view at a big lock)
+    this.tints = { sleeve: uniform(new THREE.Color(sleeve).multiplyScalar(0.6)), strap: uniform(new THREE.Color(accent)) };
 
     this.soc = 0.9; // the battery's charge (display only, see update)
     this.wait = 0;
     this.draw(null);
+    loadCockpit().then((parts) => {
+      if (parts && !this.disposed) this.build(parts);
+    });
+  }
 
+  /** The wheel's and the arms' meshes, from the loaded model. */
+  build(parts) {
+    const mat = (m) => (this.materials.push(m), m);
+    const face = mat(new THREE.MeshStandardNodeMaterial());
+    face.colorNode = texture(this.faceTex).rgb;
+    face.roughnessNode = float(0.55);
+    // the display glows (unlit, no fog, not tone mapped)
+    const screen = mat(new THREE.MeshBasicNodeMaterial({ fog: false }));
+    screen.colorNode = texture(this.tex).rgb.mul(float(1.15));
+    screen.toneMapped = false;
+    const caps = mat(simpleMaterial(0xffffff, 0.4));
+    caps.vertexColors = true;
+    const byName = {
+      carbon: this.carbon,
+      rubber: mat(simpleMaterial(0x141416, 0.92)),
+      face,
+      screen,
+      caps,
+      trim: mat(simpleMaterial(0x2a2b2e, 0.42, 0.55)),
+    };
+    for (const { geometry, material, matrix } of parts.meshes) {
+      const m = new THREE.Mesh(geometry, byName[material] ?? this.carbon);
+      matrix.decompose(m.position, m.quaternion, m.scale);
+      this.spin.add(m);
+    }
+
+    // the arms: the glove's and the sleeve's texture, the sleeve tinted the team's colour and
+    // the glove's wrist strap its accent (the vertex colour's red and green)
+    const glove = mat(new THREE.MeshStandardNodeMaterial());
+    const vc = vertexColor();
+    // (the glove's dark knit lifted a little, so its shape reads in the cockpit's shade)
+    glove.colorNode = texture(parts.albedo).rgb.mul(mix(float(1.6), this.tints.sleeve, vc.r)).mul(mix(float(1), this.tints.strap, vc.g));
+    glove.normalMap = parts.normal;
+
+    glove.roughnessNode = float(0.82);
+    const src = parts.arms;
+    const rest = new Map(); // bone name: its rest matrix in the wheel frame
+    for (const b of src.skeleton.bones) rest.set(b.name, b.matrixWorld.clone());
+    const bones = src.skeleton.bones.map((b) => {
+      const n = new THREE.Bone();
+      n.name = b.name;
+      return n;
+    });
+    const arms = new THREE.SkinnedMesh(src.geometry, glove);
+    // (the inverse bind matrices carry the quantized positions' scale and offset)
+    arms.bind(new THREE.Skeleton(bones, src.skeleton.boneInverses.map((m) => m.clone())), src.bindMatrix.clone());
+    arms.frustumCulled = false; // (its bounds are the rest pose's)
+    this.group.add(arms);
+    const get = (name) => bones.find((b) => b.name === name);
+    const v = () => new THREE.Vector3(), q = () => new THREE.Quaternion();
+    this.arms = ['L', 'R'].map((side) => {
+      const r = (k) => {
+        const m = rest.get(`${k}_${side}`), p = v(), o = q();
+        m.decompose(p, o, v());
+        return { p, q: o };
+      };
+      const upper = r('upper'), fore = r('fore'), hand = r('hand');
+      // the hand rides on the wheel, as it was modelled
+      const handBone = get(`hand_${side}`);
+      handBone.position.copy(hand.p);
+      handBone.quaternion.copy(hand.q);
+      this.spin.add(handBone);
+      const upperBone = get(`upper_${side}`), foreBone = get(`fore_${side}`);
+      this.group.add(upperBone, foreBone);
+      return {
+        upperBone, foreBone, handBone,
+        upperRest: upper.q, upperDir: fore.p.clone().sub(upper.p).normalize(),
+        // the forearm's rest turn relative to the hand's, and its direction in the hand's frame
+        foreInHand: hand.q.clone().invert().multiply(fore.q),
+        foreDirHand: hand.p.clone().sub(fore.p).normalize().applyQuaternion(hand.q.clone().invert()),
+        handRest: hand.q, wrist: hand.p.clone(),
+        lengths: [upper.p.distanceTo(fore.p), fore.p.distanceTo(hand.p)],
+        shoulder: upper.p, side: side === 'L' ? 1 : -1,
+      };
+    });
+    for (const arm of this.arms) arm.grip = gripAt(GRIP.hand, arm.side);
+    this._pose = { elbow: v(), roll: 0 };
+    this._v = [v(), v(), v(), v(), v()];
+    this._q = [q(), q(), q(), q()];
     this.group.traverse((o) => {
       if (o.isMesh) o.castShadow = o.receiveShadow = false;
     });
+    if (this.code !== null) this.fit(this.code);
+    this.steer(this.angle);
+  }
+
+  /**
+   * Sit the wheel for the car: the code-built car's driver sits further back in its cockpit (its
+   * eye: DRIVER_CAM.codeEye), wheel and all; and work out the arms' poses through the turn for
+   * the eye of the driver view (src/armReach.js).
+   */
+  fit(code) {
+    this.code = code;
+    const [up, fwd] = code ? DRIVER_CAM.codeEye : [0, 0];
+    this.group.position.set(AT[0], AT[1], AT[2] + fwd);
+    if (!this.arms) return;
+    this.group.updateMatrix();
+    const toWheel = this.group.matrix.clone().invert();
+    const v = (a) => new THREE.Vector3(a[0], a[1] + up, a[2] + fwd).applyMatrix4(toWheel);
+    const eye = v(DRIVER_CAM.eye);
+    const ahead = v(DRIVER_CAM.look).sub(eye).normalize();
+    const right = new THREE.Vector3(0, 1, 0).applyQuaternion(this.group.quaternion.clone().invert()).cross(ahead).negate().normalize();
+    const tanY = Math.tan((DRIVER_CAM.fov / 2) * Math.PI / 180);
+    const view = { eye, fwd: ahead, right, up: new THREE.Vector3().crossVectors(right, ahead), tanY, tanX: (tanY * 16) / 9 };
+    for (const arm of this.arms) arm.table = reachTable(arm, arm.grip, view, MAX);
   }
 
   /** Turn with the front wheels (rad of front wheel steer, + is left). */
   steer(angle) {
+    this.angle = angle;
+    const code = !this.modelCar();
+    if (code !== this.code) this.fit(code);
     // + steer turns left: the top of the wheel moves to the car's left (+X); seen from the
     // driver (looking +Z) that is anticlockwise
-    const a = -angle * RATIO;
+    let a = Math.abs(angle) * RATIO;
+    if (a > KNEE) a = KNEE + (MAX - KNEE) * Math.tanh((a - KNEE) / (MAX - KNEE));
+    a *= -Math.sign(angle);
     this.spin.rotation.z = a;
-    // each arm: two bones (ARM: upper arm, forearm) from the shoulder to the wrist, the elbow
-    // where they meet, on the side its pole points to
-    const c = Math.cos(a), sn = Math.sin(a), [w, dir, p, elbow] = this._v;
-    for (const { upper, fore, shoulder, wrist, pole } of this.arms) {
-      w.set(wrist.x * c - wrist.y * sn, wrist.x * sn + wrist.y * c, wrist.z);
-      dir.subVectors(w, shoulder);
-      const d = Math.min(Math.max(dir.length(), ARM[0] - ARM[1] + 0.01), ARM[0] + ARM[1] - 0.001);
-      dir.normalize();
-      const along = (ARM[0] ** 2 - ARM[1] ** 2 + d * d) / (2 * d);
-      p.copy(pole).addScaledVector(dir, -pole.dot(dir)).normalize();
-      elbow.copy(shoulder).addScaledVector(dir, along).addScaledVector(p, Math.sqrt(Math.max(0, ARM[0] ** 2 - along ** 2)));
-      this.bone(upper, shoulder, elbow);
-      this.bone(fore, elbow, w);
+    if (!this.arms) return;
+    // each arm: the hand where the wheel has taken it, rolled round the grip; the forearm from
+    // the wrist to the elbow armReach found, keeping the hand's turn about its length; the upper
+    // arm from the elbow back towards the shoulder, which gives (out of sight) for the arm's
+    // length, and only swings
+    const spinQ = this.spin.quaternion;
+    const [w, s, elbow, t, u] = this._v;
+    const [handQ, ref, swing, roll] = this._q;
+    const pose = this._pose;
+    for (const arm of this.arms) {
+      const { lengths: [l1, l2], grip, handBone } = arm;
+      reachAt(arm.table, a, pose);
+      roll.setFromAxisAngle(grip.axis, pose.roll);
+      handBone.position.copy(arm.wrist).sub(grip.centre).applyQuaternion(roll).add(grip.centre);
+      handBone.quaternion.copy(roll).multiply(arm.handRest);
+      w.copy(handBone.position).applyQuaternion(spinQ);
+      handQ.copy(spinQ).multiply(handBone.quaternion);
+      u.copy(arm.foreDirHand).applyQuaternion(handQ); // the forearm's way, turned with the hand
+      t.subVectors(pose.elbow, w).normalize();
+      elbow.copy(w).addScaledVector(t, l2);
+      s.subVectors(arm.shoulder, elbow).normalize();
+      // the upper arm
+      arm.upperBone.position.copy(elbow).addScaledVector(s, l1);
+      arm.upperBone.quaternion.copy(swing.setFromUnitVectors(arm.upperDir, s.negate())).multiply(arm.upperRest);
+      // the forearm: from the hand's turn, swung to point from the elbow to the wrist
+      ref.copy(handQ).multiply(arm.foreInHand);
+      t.negate();
+      arm.foreBone.position.copy(elbow);
+      arm.foreBone.quaternion.copy(swing.setFromUnitVectors(u, t)).multiply(ref);
     }
-  }
-
-  /** Stretch a limb mesh from a to b. */
-  bone(m, a, b) {
-    const v = this._v[1].subVectors(b, a); // (dir is done with by now)
-    const len = v.length();
-    m.position.copy(a);
-    m.quaternion.setFromUnitVectors(this._up, v.divideScalar(len));
-    m.scale.y = len;
   }
 
   /**
@@ -381,57 +417,16 @@ export class SteeringWheel {
   }
 
   dispose() {
-    for (const g of this.geometries) g.dispose();
+    this.disposed = true;
     for (const m of this.materials) m.dispose();
     this.tex.dispose();
     this.faceTex.dispose();
   }
 }
 
-/** Only the attributes every part has (so they merge), indexed. */
-function clean(g) {
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k);
-  if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
-  if (!g.attributes.normal) g.computeVertexNormals();
-  return g.index ? g : g.setIndex([...Array(g.attributes.position.count).keys()]);
-}
-
-/** A vertex colour (linear) over the whole of g. */
-function paint(g, hex) {
-  const c = new THREE.Color(hex);
-  const n = g.attributes.position.count;
-  const a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3);
-  g.setAttribute('color', new THREE.Float32BufferAttribute(a, 3));
-  return g;
-}
-
 /** The canvas spot of a point on the face (wheel frame x, y). */
 function facePx(x, y) {
   return [(-x - FACE_BOX.x0) * FACE_PX, (FACE_BOX.y1 - y) * FACE_PX];
-}
-
-/** The face: the body's outline (wheel frame) just in front of it, facing the driver, uvs on the face's canvas. */
-function faceGeometry(outline) {
-  const pts = outline.map(([x, y]) => new THREE.Vector2(x, y));
-  const tris = THREE.ShapeUtils.triangulateShape(pts, []);
-  const positions = [], uvs = [], index = [];
-  for (const p of pts) {
-    positions.push(p.x, p.y, FACE - 0.0004);
-    const [u, v] = facePx(p.x, p.y);
-    uvs.push(u / CW, 1 - v / FH);
-  }
-  for (const [a, b, c] of tris) {
-    // facing -Z: clockwise seen from +Z
-    const cross = (pts[b].x - pts[a].x) * (pts[c].y - pts[a].y) - (pts[b].y - pts[a].y) * (pts[c].x - pts[a].x);
-    index.push(...(cross > 0 ? [a, c, b] : [a, b, c]));
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(pts.flatMap(() => [0, 0, -1]), 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.setIndex(index);
-  return g;
 }
 
 /** The printed face, drawn once: carbon, the screen's bezel, button labels, the dials' numbered rings. */
