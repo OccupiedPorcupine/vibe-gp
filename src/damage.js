@@ -114,7 +114,7 @@ export const DAMAGE = {
   landTyre: 0.5, // ... and its tyre, by the hit past this
   landShare: 0.3, // share of a tyre's hit the anti-roll bar passes to the other tyre on its axle
   // cascades (CarDamage.cascade, #353 stage 5): what a part failing does to the parts it is mounted to, once each
-  endplateWeak: 0.12, // a lost endplate leaves its wing half this much more damaged: the mainplane loses its edge
+  endplateWeak: 0.06, // a lost endplate leaves its wing half this much more damaged: the mainplane loses its edge (small: the front wing already breaks easily, #454)
   suspFloor: 0.2, // a broken suspension arm tears into the floor edge on its side ...
   suspSidepod: 0.3, // ... and, on the front, strikes the sidepod
   suspPuncture: 0.6, // ... and the wheel on it is punctured (as a hit this hard)
