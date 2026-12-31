@@ -256,7 +256,7 @@ export class Track {
     yield [0.88, 'Finishing touches', jobs && (async () => {
       await groundDone;
       const trees = await treesDone;
-      if (trees) plantTrees(trees, g);
+      if (trees) plantTrees(trees, g, !!this.def.scenery?.dryTrees);
       bakeShade(trees);
     })];
     // tunnels (after everything else: their shade mask darkens every material beneath them)
