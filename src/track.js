@@ -1,6 +1,7 @@
 // Builds the 3D circuit (terrain, road, kerbs, walls, start gantry, grid) for any track
 // definition, using the centreline maths in trackPath.js. Everything follows the
 // track's height profile (TrackPath.py); the road is level across its width.
+import { sunFor } from './sun.js';
 import * as THREE from 'three/webgpu';
 import { VOL, airGlow } from './beams.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -230,7 +231,7 @@ export class Track {
     const treeInfo = { length: P.length, bounds: P.bounds() };
     const treesDone = jobs ? lost(jobs.trees(P, this.field, this.stands, this.def.id, this.def.scenery, city?.occCells),
       () => placeTrees(treeInfo, this.field, this.stands, this.def.id, this.def.scenery, city?.occupied, this.land)) : null;
-    const bakeShade = (trees) => this.land?.bakeShade({ trees: trees ?? {}, buildings: city?.built ?? [], stands: this.stands });
+    const bakeShade = (trees) => this.land?.bakeShade({ sun: sunFor(this.def).dir, trees: trees ?? {}, buildings: city?.built ?? [], stands: this.stands });
     if (!treesDone) {
       const trees = buildTrees(P, this.field, this.stands, g, this.def.id, this.def.scenery, city?.occupied, this.land);
       buildStandIns(P, this.field, g, this.def.id, this.def.scenery, this.land);

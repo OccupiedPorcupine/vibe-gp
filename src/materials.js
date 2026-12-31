@@ -737,7 +737,7 @@ function daySky(d, sunDir, { sunDisc = false, clouds = false, ridges = false } =
   const h = max(d.y, 0.0);
   const horizon = color(0xcfe3f2), zenith = color(0x3a76c4);
   let sky = mix(horizon, zenith, h.pow(0.55));
-  const sun = max(d.dot(vec3(...sunDir).normalize()), 0.0);
+  const sun = max(d.dot((Array.isArray(sunDir) ? vec3(...sunDir) : sunDir).normalize()), 0.0);
   const glow = sun.pow(12.0).mul(0.25);
   sky = sky.add(color(0xfff1d0).mul(glow));
   // distant ridgelines: under the clouds, over the sky; their haze is the horizon's colour here
@@ -766,6 +766,8 @@ function daySky(d, sunDir, { sunDisc = false, clouds = false, ridges = false } =
  * IBL environment. `sunDisc: false` drops the bright disc so a directional light can stand
  * in for it.
  */
+/** The sun's direction as a uniform, set per circuit (src/sun.js): the sky, haze and environment read it, so a new sun needs no new shader. */
+export const sunDirU = uniform(new THREE.Vector3(0.45, 0.8, 0.35));
 export function skyNode(sunDir, { sunDisc = true, clouds = true, ridges = true } = {}) {
   const d = positionWorldDirection;
   const sky = daySky(d, sunDir, { sunDisc, clouds, ridges });

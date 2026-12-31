@@ -12,9 +12,10 @@ import { LapTimer, StartLights, formatTime } from './race.js';
 import { Hud, MAP_MODES } from './hud.js';
 import { Settings } from './settings.js';
 import { setHorizon } from './horizon.js';
-import { skyNode, nightSkyNode, hazeNode, haze, setLayerOffsets } from './materials.js';
+import { skyNode, nightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
 import { setFloodMask, nightU, setGlow, FloodlightPool } from './night.js';
 import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR, SHADOW_HALF } from './land.js';
+import { sunFor } from './sun.js';
 const SHADOW_AHEAD = 13; // m: the shadow box's centre ahead of the viewed car
 import { LoadingBar, nextFrame } from './loading.js';
 import { CARDS } from './tracks/cards.js';
@@ -146,10 +147,17 @@ async function start() {
     envScene.backgroundNode = node;
     return pmrem.fromScene(envScene, 0.0, 0.1, 100, { size: 512 }).texture;
   };
+  // (the day environment is rebuilt when a circuit's sun differs from the last one: setSun)
+  const dayEnv = () => {
+    const g = new THREE.PMREMGenerator(renderer);
+    const t = g.fromScene(Object.assign(new THREE.Scene(), { backgroundNode: skyNode(sunDirU, { sunDisc: false, ridges: false }) }), 0.0, 0.1, 100, { size: 512 }).texture;
+    g.dispose();
+    return t;
+  };
   const ATMOSPHERE = {
     day: {
-      sky: skyNode(SUN_DIR),
-      env: envOf(skyNode(SUN_DIR, { sunDisc: false, ridges: false })),
+      sky: skyNode(sunDirU),
+      env: envOf(skyNode(sunDirU, { sunDisc: false, ridges: false })),
       envIntensity: 1.0,
       // aerial perspective (hazeNode): haze in the colour of the sky behind, thinning with
       // height; ~35% at 1 km, ~57% at 2 km, and all haze before the end of the terrain
@@ -169,7 +177,7 @@ async function start() {
     },
   };
   pmrem.dispose();
-  scene.fogNode = hazeNode(SUN_DIR, nightU);
+  scene.fogNode = hazeNode(sunDirU, nightU);
 
   const camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.1, 4000);
   // Graphics: High draws the main view through post-processing (src/post.js); null elsewhere
@@ -241,6 +249,25 @@ async function start() {
   // point lights at the floodlight towers nearest the camera (night races only)
   const floods = new FloodlightPool();
   scene.add(floods.group);
+
+  // the circuit's sun (src/sun.js): its direction for the sky, haze, environment and the key light,
+  // the light a little warmer and dimmer the lower the sun. Night races keep the default sun
+  // (their key is the floodlight). The day environment is rebuilt only when the sun moved.
+  let sunKey = SUN_DIR.join();
+  function setSun(def) {
+    const s = def ? sunFor(def) : { dir: SUN_DIR, elevation: 54.5 };
+    const key = s.dir.map((v) => v.toFixed(4)).join();
+    sunDirU.value.set(...s.dir);
+    const k = Math.min(1, Math.max(0, (s.elevation - 15) / 40)); // 0 at 15 degrees, 1 from 55
+    ATMOSPHERE.day.key.dir = s.dir;
+    ATMOSPHERE.day.key.color = new THREE.Color(0xffe0b8).lerp(new THREE.Color(0xfff2dd), k).getHex();
+    ATMOSPHERE.day.key.intensity = 2.2 * (0.78 + 0.22 * k);
+    if (key !== sunKey) {
+      sunKey = key;
+      ATMOSPHERE.day.env?.dispose?.();
+      ATMOSPHERE.day.env = dayEnv();
+    }
+  }
 
   function setAtmosphere(night) {
     const a = night ? ATMOSPHERE.night : ATMOSPHERE.day;
@@ -808,6 +835,7 @@ async function start() {
     setHorizon(skyline, def.id);
     crews = new PitCrews(track.path.pit);
     scene.add(track.group, crews.group);
+    setSun(def);
     setAtmosphere(!!def.night);
     applyGrade(def);
     setFloodMask(track.floodMask ?? null);
@@ -958,6 +986,7 @@ async function start() {
     showroom.rotation.x = -Math.PI / 2;
     showroom.receiveShadow = true;
     scene.add(showroom);
+    setSun(null);
     setAtmosphere(false);
     sun.position.set(keyDir[0] * 100, keyDir[1] * 100, keyDir[2] * 100);
     document.getElementById('menu').classList.add('showroom');
