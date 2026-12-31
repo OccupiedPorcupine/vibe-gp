@@ -486,6 +486,7 @@ const SPIN = { minSpeed: 8, slip: 0.9, brake: 0.6 };
 const PINNED = { speed: 1, after: 0.4, back: 1.2 };
 const WEAR_RATIO_MIN = 0.1, WEAR_RATIO_MAX = 1.6; // the set worn this far before its ratio of real wear to wearDist is read, and the most it scales pit planning by
 const PIT_TURN = { start: 1.25, end: 0.25, min: 16, wide: 23.5 }; // the turn-in across to the box, in box spacings before it (and its least length, m)
+const PIT_OFFLANE = { window: 2, dist: 10 }; // off the lane before the box: less than dist m along it in window s is a lost stop too
 const PIT_LOST = 2; // s off the lane before reaching the box (knocked back onto the track): the stop is off
 const PIT_MARKS_WAIT = 3; // s stopped at the box but off its marks (the crew never comes): give up the stop
 const MEDIUM_LIFE = 0.6; // share of the race distance a set of mediums lasts (see Race)
@@ -1452,6 +1453,14 @@ export class AIDriver {
       const onTrack = !car.onPitLane && Math.abs(car.lateral) < P.hwI[iT] + 1 && walledHere && !this.rec;
       pt.offLane = onTrack && !pt.served ? (pt.offLane ?? 0) + dt : 0;
       if (pt.offLane > PIT_LOST) return this.abandonPit('missedEntry');
+      // off the lane before the box and going nowhere (dragged along or stopped against the wall between
+      // the track and the lane, which the timer above never counts: it is only on the track by the margin):
+      // under PIT_OFFLANE.dist m of progress in PIT_OFFLANE.window s is the same lost stop (served or not: past the box in lane terms is not the lane)
+      if (!car.onPitLane && !this.rec) {
+        const w = (pt.crawl ??= { t: 0, s: sl });
+        w.t += dt;
+        if (w.t >= PIT_OFFLANE.window) { const moved = sl - w.s; pt.crawl = { t: 0, s: sl }; if (moved < PIT_OFFLANE.dist) return this.abandonPit('missedEntry'); }
+      } else pt.crawl = null;
       // back out on the track at the far end: race from here, holding the pit side of the
       // track until up to speed (see REJOIN_SEEN), then merging onto the line gently
       if (sl >= pit.length - 3 || (sl > pit.limitEnd && !car.onPitLane && Math.abs(car.lateral) < P.hwNear(car.trackIndex))) {

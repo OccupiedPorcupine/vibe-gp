@@ -27,7 +27,7 @@
 #  - reshapes it towards 2026: a three-element rear wing with no beam wing (the main plane and two
 #    copies of the flap, 50/25/25 of the chord, slotted), on a 1.02 m span between new flat
 #    endplates (the model's endplates and flap tips cut off);
-#    the front wing loses its endplate winglets and comes in to a 1.88 m span; and the floor and
+#    the front wing loses its endplate winglets and comes in to a 1.794 m span; and the floor and
 #    the lower bodywork are narrowed, the floor edge by 7.5 cm a side, tapering to nothing by
 #    0.45 m up (sidepods, nose, engine cover and floor tunnels stay the 2025 car's);
 #  - keeps the tyres (--drop-tyres drops them; the game recolours their compound markings) and
@@ -53,7 +53,10 @@ KEEP_NORMALS = '--keep-normal-maps' in argv  # see below: off by default
 DROP_TYRES = '--drop-tyres' in argv  # the file's tyres are kept (carAsset.js recolours their compound markings)
 
 # ---- the game's car frame (src/car.js CAR_DIMS, src/carBody.js TYRE_WIDTH / CUTS) ----
-FRONT_AXLE, REAR_AXLE, HALF_TRACK = 1.75, -1.65, 0.8
+FRONT_AXLE, REAR_AXLE, HALF_TRACK = 1.75, -1.65, 0.7625
+# the hubs the model's suspension reaches as it is (where the wheels sat until #366 brought the
+# track in): its corners are pulled in by the difference, so the arms still end in the wheels
+SUSP_HUB = 0.8
 RADIUS = {'F': 0.34, 'R': 0.36}
 TYRE_W = {'F': 0.28, 'R': 0.375}
 NOSE_CUT = 2.0  # CUTS.nose: the nose ahead of the front bulkhead
@@ -245,18 +248,19 @@ move_x(O['rear_wing'], rear_wing_x)
 # Front wing: the 2026 span, FW_SPAN wide over the endplates' outer faces. The 2025 winglets
 # on the endplates' outer faces go; then the wing is pulled in: the centre section under the
 # nose (|x| < FW_KEEP) stays, the elements outboard of it are squeezed and the endplates
-# (|x| > FW_PLATE) are moved in whole, so they keep their thickness.
-FW_SPAN = 1.88  # m: as src/damage.js PARTS puts the endplates (±0.94), inside the 1.9 m car
+# (|x| > FW_PLATE) are moved in and narrowed to the code car's plate, FW_PLATE_IN to FW_SPAN / 2.
+FW_SPAN = 1.794  # m: the endplates' outer faces at ±0.897, as src/damage.js PARTS and carShape.js BOXES (#366)
+FW_PLATE_IN = 0.866  # src/carBody.js FRONT_WING.span (0.865), the endplate's inner face, + 1 mm
 FW_KEEP, FW_PLATE = 0.25, 0.97
 RESHAPE['frontWingletFaces'] = drop_islands(O['front_wing'], lambda x0, x1, y0, y1: x0 > 1.0 and x1 > 1.03)
 fw_out = max(abs(v.co.x) for v in O['front_wing'].data.vertices)
-fw_shift = FW_SPAN / 2 - fw_out
-fw_scale = (FW_PLATE + fw_shift - FW_KEEP) / (FW_PLATE - FW_KEEP)
+fw_scale = (FW_PLATE_IN - FW_KEEP) / (FW_PLATE - FW_KEEP)
+fw_plate = (FW_SPAN / 2 - FW_PLATE_IN) / (fw_out - FW_PLATE)  # the plate's narrowing
 def front_wing_x(c):
     a = abs(c.x)
     if a <= FW_KEEP:
         return c.x
-    a = FW_KEEP + (a - FW_KEEP) * fw_scale if a < FW_PLATE else a + fw_shift
+    a = FW_KEEP + (a - FW_KEEP) * fw_scale if a < FW_PLATE else FW_PLATE_IN + (a - FW_PLATE) * fw_plate
     return math.copysign(a, c.x)
 move_x(O['front_wing'], front_wing_x)
 RESHAPE['frontWingSpan'] = round(2 * max(abs(v.co.x) for v in O['front_wing'].data.vertices), 4)
@@ -368,6 +372,13 @@ for name, (ob, _) in parts.items():
     else:
         for v in me.vertices:
             v.co = to_car(v.co)
+        if name.startswith('suspension'):
+            # in to the hubs at HALF_TRACK: from the body mounts (unmoved) out to the outer ends
+            xs = [abs(v.co.x) for v in me.vertices]
+            a0, a1 = min(xs), max(xs)
+            k = (a1 - (SUSP_HUB - HALF_TRACK) - a0) / (a1 - a0)
+            for v in me.vertices:
+                v.co.x = math.copysign(a0 + (abs(v.co.x) - a0) * k, v.co.x)
     me.update()
 
 # The front wheels lose their covers (2026: no wheel covers on the front axle; the rears keep
@@ -637,7 +648,6 @@ def replace_part(name, pieces):
 # the hinge to the endplate, cut off at the endplate's inner face); the endplates
 # (frontEndplateL/R, outboard of FW_PLATE_IN: the plate with its foot and top fins).
 FW_HINGE = 0.3
-FW_PLATE_IN = FW_PLATE + fw_shift  # the endplates' inner faces (moved in with them)
 def tree(verts):
     verts = list(verts)
     t = kdtree.KDTree(len(verts))
