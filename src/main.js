@@ -52,7 +52,13 @@ const FLOOD_DIR = [0.12, 1, 0.18];
 // ?rain=auto (#139): the rain comes and goes (src/weather.js); `sky` 0..1 dims the day, thickens the haze and clouds it over (1 = ?rain=1)
 const weather = new Weather();
 const CLOUD0 = cloudCover.value;
-const lightK = () => 1 - 0.55 * weather.sky, hazeK = () => 1 + 1.2 * weather.sky;
+// Sunlit asphalt read navy (#436): the sun's share of the light was too small beside the sky's (sun and sky are about equal on a flat
+// surface; outdoors the sun is several times the sky), so dark surfaces took the blue of the sky. A clear sky now lifts the key light
+// and lowers the sky light (SUN_CLEAR / ENV_CLEAR), both fading out as the sky clouds over (rain and overcast stay as they were).
+const SUN_CLEAR = 0.8, ENV_CLEAR = 0.45;
+const lightK = () => (1 - 0.55 * weather.sky) * (1 + SUN_CLEAR * (1 - weather.sky));
+const envK = () => (1 - 0.3 * weather.sky) * (1 - ENV_CLEAR * (1 - weather.sky));
+const hazeK = () => 1 + 1.2 * weather.sky;
 if (RAIN) cloudCover.value = CLOUD0 + (1 - CLOUD0) * weather.sky;
 const MOON_DIR = [-0.5, 0.35, -0.6];
 const FLOOD_DIR_N = (() => { const l = Math.hypot(...FLOOD_DIR); return FLOOD_DIR.map((v) => v / l); })();
@@ -174,7 +180,7 @@ async function start() {
     day: {
       sky: skyNode(sunDirU),
       env: null, // setSun
-      envIntensity: 1.0 - 0.3 * weather.sky,
+      envIntensity: envK(),
       // aerial perspective (hazeNode): haze in the colour of the sky behind, thinning with
       // height; ~35% at 1 km, ~57% at 2 km, and all haze before the end of the terrain
       haze: 0.00042 * hazeK(),
@@ -335,6 +341,7 @@ async function start() {
     nightU.value = n;
     wetSpec.value = 0.35 + 0.65 * n;
     sunsetU.value = sunsetGlow(el);
+    scene.environmentIntensity = 1; // (the dusk environment keeps full strength: the sun is low, the sky is nearly all the light there is, see #428)
     floodU.value = Math.min(1, Math.max(0, (n - 0.2) / 0.55)) ** 2 * (3 - 2 * Math.min(1, Math.max(0, (n - 0.2) / 0.55)));
     const dayHaze = 0.00042 * hazeK();
     haze.density.value = dayHaze + (ATMOSPHERE.night.haze - dayHaze) * n;
@@ -372,7 +379,7 @@ async function start() {
     rainI.value = weather.rain;
     cloudCover.value = CLOUD0 + (1 - CLOUD0) * weather.sky;
     if (!atmoNight) {
-      scene.environmentIntensity = 1 - 0.3 * weather.sky;
+      scene.environmentIntensity = envK();
       if (!duskDef) {
         skyU.value = weather.sky; // (the day environment crossfades clear to overcast, see setSun)
         sun.intensity = ATMOSPHERE.day.key.intensity * lightK();
@@ -394,7 +401,7 @@ async function start() {
     // the haze is densest at the circuit's lowest ground (heights are from the start line)
     haze.base.value = track ? track.path.py.reduce((m, y) => Math.min(m, y), Infinity) : 0;
     sun.color.setHex(a.key.color);
-    sun.intensity = a.key.intensity;
+    sun.intensity = night ? a.key.intensity : a.key.intensity * lightK();
     keyDir = a.key.dir;
     renderer.toneMappingExposure = a.exposure;
     nightU.value = night ? 1 : 0;
