@@ -89,7 +89,7 @@ export default {
   ],
   kerb: { colors: [0xd0201c, 0xf2f2f2] }, // red/white seen at 3600-3700; elsewhere the photo shows white/dark dashes (one colour pair only)
   ground: 'paved',
-  scenery: { trees: 0, paved: true, illuminated: true, city: true, tall: 1.4, sea: 'west', paint: [0x4a4c50, 0x4a4c50] }, // paint: plain grey verge behind the walls
+  scenery: { trees: 0, conifer: 0, palms: 0.6, lowTrees: 0.5, dryTrees: true, paved: true, illuminated: true, city: true, tall: 1.4, sea: 'west', paint: [0x4a4c50, 0x4a4c50] }, // paint: plain grey verge behind the walls
   areas: [
     // the spit 4550-5300: the road and promenade between the track and the sea wall. OSM's coastline
     // is already within ~10 m of the photo here; this mainly gives the strip a concrete look

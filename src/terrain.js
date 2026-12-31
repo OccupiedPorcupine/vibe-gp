@@ -182,18 +182,19 @@ function treeMaterial(tipLight, clumpScale) {
 export function buildTrees(P, field, stands, group, trackId, scenery, occupied = null, land = null) {
   const items = placeTrees({ length: P.length, bounds: P.bounds() }, field, stands, trackId, scenery, occupied, land);
   if (!items) return null;
-  return plantTrees(items, group);
+  return plantTrees(items, group, !!scenery?.dryTrees);
 }
 
 /** The instanced meshes of the trees `items` (placeTrees' result), added to `group`; returns items. */
-export function plantTrees(items, group) {
+export function plantTrees(items, group, dry = false) {
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   const pos = new THREE.Vector3(), scl = new THREE.Vector3();
   const c = new THREE.Color();
   const kinds = [
     ['conifer', coniferGeometry(), [0x2c4a30, 0x365632, 0x284530], 0.3, 18],
-    ['broadleaf', broadleafGeometry(), [0x426a29, 0x527633, 0x5d7d2e, 0x4a6e31], 0.55, 9],
-    ['palm', palmGeometry(), [0x4f7a2e, 0x5d8a34, 0x6b8f3a], 0.5, 14],
+    // (dryTrees: the dusty olive-grey of acacia, mesquite and date palms in a dry climate)
+    ['broadleaf', broadleafGeometry(), dry ? [0x76794a, 0x84854f, 0x6b7345, 0x8e8b56] : [0x426a29, 0x527633, 0x5d7d2e, 0x4a6e31], 0.55, 9],
+    ['palm', palmGeometry(), dry ? [0x587338, 0x667e3f, 0x728445] : [0x4f7a2e, 0x5d8a34, 0x6b8f3a], 0.5, 14],
   ];
   // one instanced mesh per 300 m tile, so the view, the mirrors and the (small) shadow
   // frustum each cull whole tiles instead of drawing every tree every time

@@ -100,6 +100,11 @@ class Post {
     this.grade?.set(name, strength);
   }
 
+  /** The grade between two presets, `t` of the way (a twilight race: day to night along its dusk). */
+  blendGrade(a, b, t, strength = 1) {
+    this.grade?.blend(a, b, t, strength);
+  }
+
   /** Draw the main view (in place of renderer.render(scene, camera)). */
   render() {
     if (this.dead) {

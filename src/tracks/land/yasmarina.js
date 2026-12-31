@@ -144,7 +144,7 @@ export default {
   ],
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
   ground: 'paved',
-  scenery: { desert: false, palms: true, trees: 0.02, illuminated: true },
+  scenery: { desert: false, palms: 0.6, conifer: 0, lowTrees: 0.5, dryTrees: true, trees: 0.02, illuminated: true }, // Gulf: date palms and low acacia, no conifers
   areas: [
     // Yas Hotel hardstanding: the wings (landmarks/yasmarina.js) stand on it; the generated OSM building crosses the
     // track so the game drops it, which would leave sea under the east ring
