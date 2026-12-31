@@ -128,8 +128,8 @@ export const probe = { cause: 'wall', closing: 0, depth: 0 };
 // The points come from the car model's zones (carZones.js, scripts/fit-zones.mjs; #353 stage 2).
 const Zn = ZONES;
 export const PARTS = [
-  // front wing: the endplate's front and rear ends on its outer face, and the mainplane's leading edge
-  ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.0, give: D.frontWingGive, pts: [[Zn.frontEndplateL.x[1], Zn.frontEndplateL.y[1]], [Zn.frontEndplateL.x[0], Zn.frontEndplateL.y[1]], [Zn.frontWingL.x[1], Zn.frontWingL.y[0]]].map(([x, y]) => [x, y * sideY(s)]) })),
+  // front wing: the endplate's front (as far out as the mainplane's leading edge: the model's endplate ends 0.2 m behind it, the tuned damage model has them level) and rear ends on its outer face, and the mainplane's leading edge
+  ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.0, give: D.frontWingGive, pts: [[Zn.frontWingL.x[1], Zn.frontEndplateL.y[1]], [Zn.frontEndplateL.x[0], Zn.frontEndplateL.y[1]], [Zn.frontWingL.x[1], Zn.frontWingL.y[0]]].map(([x, y]) => [x, y * sideY(s)]) })),
   // rear wing: the trailing edge and the endplates' leading edge, both sides
   { part: 'rearWing', i: null, k: 1.2, give: D.rearWingGive, pts: [[Zn.rearEndplateL.x[0], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[0], -Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], -Zn.rearEndplateL.y[1]]] },
   // power unit / gearbox: behind it only the rear crash structure and the wing
