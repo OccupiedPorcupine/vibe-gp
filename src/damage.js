@@ -101,7 +101,6 @@ export const DAMAGE = {
   mirrorCrush: 0.5, // ... and takes the mirror past this much
   noseWing: 0.5, // share of a hit on the nose's tip that each front wing half takes
   diffuser: 0.5, // share of a hit on the gearbox that the floor (diffuser) on that side takes
-  wingCrush: 0.2, // m a wing is crushed past its limit (ai.js) for a full hit: a fast clip snaps it, a steady shove bends it
   // landings (landing()): how hard a corner was hit, as the speed of a quarter of the car
   // landing on it (physics.js: the push it took over a quarter of the car's mass)
   landMin: 3, // m/s: softer than this is free (≈ a 0.5 m drop: the suspension takes it)
@@ -120,6 +119,9 @@ export const DAMAGE = {
  */
 const D = DAMAGE;
 const sideY = (s) => (s ? -1 : 1);
+/** Where the damage being added comes from, for the events (scripts/ai-check.mjs WINGLOG): set by the caller just before. */
+export const probe = { cause: 'wall', closing: 0, depth: 0 };
+
 // The points come from the car model's zones (carZones.js, scripts/fit-zones.mjs; #353 stage 2).
 const Zn = ZONES;
 export const PARTS = [
@@ -423,6 +425,6 @@ export class CarDamage {
     if (side === null) this[part] = after;
     else this[part][side] = after;
     if (part === 'tyre' && after >= D.failFrom && before < D.failFrom) this.scheduleFailure(side, after);
-    this.events.push({ part, side, before, level: after });
+    this.events.push({ part, side, before, level: after, amount, cause: probe.cause, closing: probe.closing, depth: probe.depth });
   }
 }

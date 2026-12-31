@@ -48,7 +48,7 @@
 import { CAR_DIMS, WHEELS } from './car.js';
 import { KERB_WIDTH, PIT, SAUSAGE } from './trackPath.js';
 import { SURFACES, TYRE, COMPOUNDS, tyreForce, tempGrip, wearGrip, peakForce, rollingCoef, tyreWearRate, tyreWork } from './tyres.js';
-import { CarDamage, DAMAGE } from './damage.js';
+import { CarDamage, DAMAGE, probe } from './damage.js';
 import { carBoxes, boxGone, GROUND } from './carShape.js';
 
 const G = 9.81;
@@ -789,7 +789,7 @@ export class CarPhysics {
       // car's turn about the rear wheels is stopped), less the rebound's share. The tail or
       // a wing tip breaks from the speed it hits the road at.
       if (g.wheel !== null) this.landPush[g.wheel] += c.J / (c.vin > A.bounceSpeed ? 1 + A.bounce : 1);
-      else if (this.damageOn) this.damage.landing(g, c.vin, tilt);
+      else if (this.damageOn) { probe.cause = 'landing'; this.damage.landing(g, c.vin, tilt); }
       if (!worst || c.vin > worst.vin) worst = c;
     }
     // each tyre's hit: its push over the window (the anti-roll bars share it with the other
@@ -800,6 +800,7 @@ export class CarPhysics {
       for (let c = 0; c < 4; c++) {
         const hit = ((1 - DAMAGE.landShare) * push[c] + DAMAGE.landShare * push[c ^ 1]) / q;
         if (hit - done[c] / q < 0.15) continue;
+        probe.cause = 'landing';
         this.damage.landing(GROUND[c], hit, tilt, done[c] / q);
         done[c] = hit * q;
       }
@@ -962,7 +963,7 @@ export class CarPhysics {
       let f = (w.front ? B_REAR : A_FRONT) / L / 2 * mg + k * w.c + cc * w.cv;
       if (w.c > SU.travel) {
         f += SU.stopK * (w.c - SU.travel) + SU.stopC * Math.max(0, w.cv);
-        if (!w.stopped && w.cv > SU.stopDamage && this.damageOn) this.damage.landing(GROUND[i], w.cv, 0);
+        if (!w.stopped && w.cv > SU.stopDamage && this.damageOn) { probe.cause = 'landing'; this.damage.landing(GROUND[i], w.cv, 0); }
         w.stopped = true;
       } else w.stopped = false;
       F[i] = f;
@@ -1441,6 +1442,7 @@ export class CarPhysics {
     // which way the wall faces the car decides which front parts take the hit
     if (this.damageOn) {
       const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
+      probe.cause = 'wall';
       this.damage.impact(nx * sin + nz * cos, nx * cos - nz * sin, close);
     }
   }

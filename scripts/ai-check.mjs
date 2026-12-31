@@ -9,6 +9,7 @@
 //   BOARDS=0 node scripts/ai-check.mjs ...      the braking boards beside the track can't be hit (src/boards.js; they are by default, as in the game)
 //   DEPLOG=1100-1330 node scripts/ai-check.mjs ...   each car's first frame off the asphalt between those track metres: the 4 s before it (lateral, road limits,
 //                                               line, state, steering offset, brake, cars within 30 m), and a PASS line per car entering the stretch (how it came in)
+//   WINGLOG=1 node scripts/ai-check.mjs ...     every front-wing damage event with its cause (car/snap/crush/wall/landing/debris), closing speed and overlap; a WING line with the tally
 //   PINLOG=1 node scripts/ai-check.mjs ...      the same for a car pinning against a wall; HITS=1 lists every 50 m bin of wall hits
 //
 // Also prints the racecraft counters (scripts/race-metrics.mjs: passes by class, failed attempts, defend moves, time
@@ -132,6 +133,7 @@ const dt = 1 / 120;
 const metrics = new RaceMetrics(race, CONTACTS);
 let hold = 3.6;
 const tyreDamage = { punctures: 0, wheels: 0 };
+const wingLog = []; // WINGLOG=1: every front-wing damage event (cause, closing speed, overlap, level before and after)
 const tSim = performance.now();
 let frames = 0;
 while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length && race.time < Math.max(60 * 20, (laps * P.length) / 25)) { // 20 min, or 25 m/s on average on a long lap
@@ -144,6 +146,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
     for (; (e._ev ??= 0) < ev.length; e._ev++) {
       if (ev[e._ev].part === 'puncture') tyreDamage.punctures++;
       else if (ev[e._ev].part === 'wheel') tyreDamage.wheels++;
+      else if (ev[e._ev].part === 'wing' && process.env.WINGLOG) wingLog.push({ t: +race.time.toFixed(1), car: e.racer.code, lap: e.lap, ...ev[e._ev] });
     }
   }
   let ctl = race.player.driver.drive(race.entries, holding ? 0 : race.sinceGreen, dt);
@@ -377,3 +380,15 @@ if (process.env.HITS) console.log('HITS', JSON.stringify([...globalThis.__hits].
 if (process.env.OFFLOG && globalThis.__off) console.log('OFFBINS ' + JSON.stringify([...globalThis.__off].sort((a, b) => a[0] - b[0]).map(([b, t]) => [b * 50, +t.toFixed(1)])));
 
 if (process.env.SPINLOG) { const by = {}; for (const e of race.entries) { const d = e.driver, k = e.style?.name ?? '?'; const o = (by[k] ??= { snaps: 0, drawn: 0, caught: 0, mistakes: 0 }); o.snaps += d.snaps ?? 0; o.drawn += d.snapsDrawn ?? 0; o.caught += d.snapsCaught ?? 0; o.mistakes += d.mistakes ?? 0; } console.log('SNAPS ' + JSON.stringify(by)); }
+
+if (process.env.WINGLOG) {
+  // a half is lost when its level reaches 1 (broken off), an endplate when it passes ENDPLATE_OFF; per cause, the event that did it
+  const by = {};
+  for (const w of wingLog) {
+    const c = (by[w.cause] ??= { events: 0, endplate: 0, half: 0 });
+    c.events++;
+    if (w.before < 0.4 && w.level >= 0.4 && w.level < 1) c.endplate++;
+    if (w.before < 1 && w.level >= 1) c.half++;
+  }
+  console.log('WING ' + JSON.stringify({ track: id, seed: +(process.env.SEED ?? 1), level, by, lost: wingLog.filter((w) => w.before < 1 && w.level >= 1).map((w) => ({ t: w.t, car: w.car, lap: w.lap, cause: w.cause, before: +w.before.toFixed(2), closing: +w.closing.toFixed(1), depth: +w.depth.toFixed(2) })) }));
+}
