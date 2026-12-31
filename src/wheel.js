@@ -11,13 +11,15 @@
 // and shared; until it has loaded (or if it can't), there's no wheel. Two canvas textures: the
 // wheel's printed face (labels, dial numbers; drawn once), and the display (shift lights and
 // screen; redrawn every REDRAW), so a redraw uploads only the display. The arms are one skinned
-// mesh: each hand rides on the wheel, each arm reaches it from a fixed shoulder (see steer).
+// mesh: each hand rides on the wheel, each arm reaches it as src/armReach.js works out.
 import * as THREE from 'three/webgpu';
 import { float, mix, texture, uniform, vertexColor } from 'three/tsl';
 import { simpleMaterial } from './materials.js';
 import {
-  AT, LEAN, PANEL, BUTTONS, DIALS, DIAL, THUMBS, THUMB, FACE_BOX, FACE_PX, CW, FH, DISP,
+  AT, LEAN, GRIP, PANEL, BUTTONS, DIALS, DIAL, THUMBS, THUMB, FACE_BOX, FACE_PX, CW, FH, DISP,
 } from './wheelLayout.js';
+import { DRIVER_CAM } from './driverCam.js';
+import { reachTable, reachAt } from './armReach.js';
 
 const BASE = (typeof import.meta.env !== 'undefined' && import.meta.env.BASE_URL) || '/';
 const REDRAW = 1 / 20; // s between display updates
@@ -27,7 +29,6 @@ const REDRAW = 1 / 20; // s between display updates
 // gravel), where a crossed forearm would only hide the way out; ~105 degrees at full lock
 const RATIO = 4;
 const KNEE = 1.31, MAX = 1.92;
-const ELBOW_TOP = -0.1; // m (wheel frame): the elbows no higher (about the bottom of the view)
 
 let cockpit; // the loaded model: a promise of its parts, or null if it didn't load
 
@@ -62,12 +63,26 @@ function loadCockpit() {
   return cockpit;
 }
 
+/** The grip at t (0 top .. 1 bottom) on side (+1 left): { centre, axis (up the grip) }, unturned. */
+function gripAt(t, side) {
+  const P = GRIP.path, f = t * (P.length - 1), i = Math.min(P.length - 2, Math.floor(f)), k = f - i;
+  const [x0, y0] = P[i], [x1, y1] = P[i + 1];
+  return {
+    centre: new THREE.Vector3((x0 + (x1 - x0) * k) * side, y0 + (y1 - y0) * k, GRIP.z),
+    axis: new THREE.Vector3((x0 - x1) * side, y0 - y1, 0).normalize(),
+  };
+}
+
 export class SteeringWheel {
-  /** carbon: the car's carbon material; accent / sleeve: the gloves' strap and the race suit (hex). */
-  constructor(carbon, { accent = 0xff8000, sleeve = 0x1c1d22 } = {}) {
+  /**
+   * carbon: the car's carbon material; accent / sleeve: the gloves' strap and the race suit (hex);
+   * modelCar: whether the car is (by now) the model file's, not the code-built one (see fit).
+   */
+  constructor(carbon, { accent = 0xff8000, sleeve = 0x1c1d22, modelCar = () => true } = {}) {
     this.group = new THREE.Group(); // tilted towards the driver
-    this.group.position.set(...AT);
     this.group.rotation.x = LEAN; // top forward, face tipped up towards the eyes
+    this.modelCar = modelCar;
+    this.code = null; // (fitted on the first steer)
     this.spin = new THREE.Group(); // turns with the steering, hands and all
     this.group.add(this.spin);
     this.carbon = carbon;
@@ -89,7 +104,9 @@ export class SteeringWheel {
     drawFace(this.faceTex.image.getContext('2d'));
     this.tex = canvasTexture(DISP.w, DISP.h);
     this.ctx = this.tex.image.getContext('2d');
-    this.tints = { sleeve: uniform(new THREE.Color(sleeve)), strap: uniform(new THREE.Color(accent)) };
+    // (the suit's colour a shade down: the sleeve is in the cockpit's shadow and fills much of the
+    // view at a big lock)
+    this.tints = { sleeve: uniform(new THREE.Color(sleeve).multiplyScalar(0.6)), strap: uniform(new THREE.Color(accent)) };
 
     this.soc = 0.9; // the battery's charge (display only, see update)
     this.wait = 0;
@@ -129,7 +146,8 @@ export class SteeringWheel {
     // the glove's wrist strap its accent (the vertex colour's red and green)
     const glove = mat(new THREE.MeshStandardNodeMaterial());
     const vc = vertexColor();
-    glove.colorNode = texture(parts.albedo).rgb.mul(mix(float(1), this.tints.sleeve, vc.r)).mul(mix(float(1), this.tints.strap, vc.g));
+    // (the glove's dark knit lifted a little, so its shape reads in the cockpit's shade)
+    glove.colorNode = texture(parts.albedo).rgb.mul(mix(float(1.6), this.tints.sleeve, vc.r)).mul(mix(float(1), this.tints.strap, vc.g));
     glove.normalMap = parts.normal;
 
     glove.roughnessNode = float(0.82);
@@ -155,10 +173,6 @@ export class SteeringWheel {
         return { p, q: o };
       };
       const upper = r('upper'), fore = r('fore'), hand = r('hand');
-      // the elbow bends the way the model's does: away from the shoulder-wrist line, as it is there
-      const reach = hand.p.clone().sub(upper.p).normalize();
-      const pole = fore.p.clone().sub(upper.p);
-      pole.addScaledVector(reach, -pole.dot(reach)).normalize();
       // the hand rides on the wheel, as it was modelled
       const handBone = get(`hand_${side}`);
       handBone.position.copy(hand.p);
@@ -167,27 +181,53 @@ export class SteeringWheel {
       const upperBone = get(`upper_${side}`), foreBone = get(`fore_${side}`);
       this.group.add(upperBone, foreBone);
       return {
-        upperBone, foreBone,
+        upperBone, foreBone, handBone,
         upperRest: upper.q, upperDir: fore.p.clone().sub(upper.p).normalize(),
         // the forearm's rest turn relative to the hand's, and its direction in the hand's frame
         foreInHand: hand.q.clone().invert().multiply(fore.q),
         foreDirHand: hand.p.clone().sub(fore.p).normalize().applyQuaternion(hand.q.clone().invert()),
         handRest: hand.q, wrist: hand.p.clone(),
         lengths: [upper.p.distanceTo(fore.p), fore.p.distanceTo(hand.p)],
-        shoulder: upper.p, pole,
+        shoulder: upper.p, side: side === 'L' ? 1 : -1,
       };
     });
-    this._v = [v(), v(), v(), v(), v(), v(), v()];
+    for (const arm of this.arms) arm.grip = gripAt(GRIP.hand, arm.side);
+    this._pose = { elbow: v(), roll: 0 };
+    this._v = [v(), v(), v(), v(), v()];
     this._q = [q(), q(), q(), q()];
     this.group.traverse((o) => {
       if (o.isMesh) o.castShadow = o.receiveShadow = false;
     });
+    if (this.code !== null) this.fit(this.code);
     this.steer(this.angle);
+  }
+
+  /**
+   * Sit the wheel for the car: the code-built car's driver sits further back in its cockpit (its
+   * eye: DRIVER_CAM.codeEye), wheel and all; and work out the arms' poses through the turn for
+   * the eye of the driver view (src/armReach.js).
+   */
+  fit(code) {
+    this.code = code;
+    const [up, fwd] = code ? DRIVER_CAM.codeEye : [0, 0];
+    this.group.position.set(AT[0], AT[1], AT[2] + fwd);
+    if (!this.arms) return;
+    this.group.updateMatrix();
+    const toWheel = this.group.matrix.clone().invert();
+    const v = (a) => new THREE.Vector3(a[0], a[1] + up, a[2] + fwd).applyMatrix4(toWheel);
+    const eye = v(DRIVER_CAM.eye);
+    const ahead = v(DRIVER_CAM.look).sub(eye).normalize();
+    const right = new THREE.Vector3(0, 1, 0).applyQuaternion(this.group.quaternion.clone().invert()).cross(ahead).negate().normalize();
+    const tanY = Math.tan((DRIVER_CAM.fov / 2) * Math.PI / 180);
+    const view = { eye, fwd: ahead, right, up: new THREE.Vector3().crossVectors(right, ahead), tanY, tanX: (tanY * 16) / 9 };
+    for (const arm of this.arms) arm.table = reachTable(arm, arm.grip, view, MAX);
   }
 
   /** Turn with the front wheels (rad of front wheel steer, + is left). */
   steer(angle) {
     this.angle = angle;
+    const code = !this.modelCar();
+    if (code !== this.code) this.fit(code);
     // + steer turns left: the top of the wheel moves to the car's left (+X); seen from the
     // driver (looking +Z) that is anticlockwise
     let a = Math.abs(angle) * RATIO;
@@ -195,56 +235,32 @@ export class SteeringWheel {
     a *= -Math.sign(angle);
     this.spin.rotation.z = a;
     if (!this.arms) return;
-    // each arm: the hand where the wheel has taken it, and two bones from the shoulder to the
-    // wrist. Of the elbows that join them (a circle round the shoulder-wrist line), the one that
-    // keeps the wrist straightest: where the forearm would be if it turned with the hand, but no
-    // higher than ELBOW_TOP, so the forearm rises from the bottom of the view rather than across
-    // it (the wrist bends the rest of the way). The forearm keeps the hand's turn about its length,
-    // the upper arm only swings; a hand out of reach brings the shoulder towards it
+    // each arm: the hand where the wheel has taken it, rolled round the grip; the forearm from
+    // the wrist to the elbow armReach found, keeping the hand's turn about its length; the upper
+    // arm from the elbow back towards the shoulder, which gives (out of sight) for the arm's
+    // length, and only swings
     const spinQ = this.spin.quaternion;
-    const [w, dir, s, elbow, t, u, vv] = this._v;
-    const [handQ, ref, swing] = this._q;
+    const [w, s, elbow, t, u] = this._v;
+    const [handQ, ref, swing, roll] = this._q;
+    const pose = this._pose;
     for (const arm of this.arms) {
-      const { lengths: [l1, l2] } = arm;
-      w.copy(arm.wrist).applyQuaternion(spinQ);
-      handQ.copy(spinQ).multiply(arm.handRest);
-      t.copy(arm.foreDirHand).applyQuaternion(handQ); // the forearm's way, turned with the hand
-      dir.subVectors(w, arm.shoulder);
-      const reach = l1 + l2 - 0.002;
-      s.copy(arm.shoulder);
-      if (dir.length() > reach) s.addScaledVector(dir, 1 - reach / dir.length());
-      dir.subVectors(w, s);
-      const d = Math.max(dir.length(), Math.abs(l1 - l2) + 0.01);
-      dir.divideScalar(dir.length());
-      const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d);
-      const r = Math.sqrt(Math.max(0, l1 * l1 - along * along));
-      // the circle: centre s + dir * along, radius r, in the plane across dir (axes u, vv)
-      elbow.copy(w).addScaledVector(t, -l2).sub(s); // the wanted elbow, from the shoulder
-      u.copy(elbow).addScaledVector(dir, -elbow.dot(dir));
-      if (u.lengthSq() < 1e-8) u.copy(arm.pole).addScaledVector(dir, -arm.pole.dot(dir));
-      u.normalize();
-      vv.crossVectors(dir, u);
-      let th = 0;
-      const cy = s.y + dir.y * along, ry = Math.hypot(u.y, vv.y) * r;
-      if (ry > 1e-6 && cy + r * u.y > ELBOW_TOP) {
-        // the elbow's height round the circle: cy + ry cos(th - phi); keep it at most ELBOW_TOP
-        const phi = Math.atan2(vv.y, u.y), c = (ELBOW_TOP - cy) / ry;
-        if (c <= -1) th = phi + Math.PI;
-        else {
-          const k = Math.acos(c), a1 = phi + k, a2 = phi - k;
-          const wrap = (x) => Math.atan2(Math.sin(x), Math.cos(x));
-          th = Math.abs(wrap(a1)) < Math.abs(wrap(a2)) ? a1 : a2;
-        }
-      }
-      elbow.copy(s).addScaledVector(dir, along).addScaledVector(u, r * Math.cos(th)).addScaledVector(vv, r * Math.sin(th));
+      const { lengths: [l1, l2], grip, handBone } = arm;
+      reachAt(arm.table, a, pose);
+      roll.setFromAxisAngle(grip.axis, pose.roll);
+      handBone.position.copy(arm.wrist).sub(grip.centre).applyQuaternion(roll).add(grip.centre);
+      handBone.quaternion.copy(roll).multiply(arm.handRest);
+      w.copy(handBone.position).applyQuaternion(spinQ);
+      handQ.copy(spinQ).multiply(handBone.quaternion);
+      u.copy(arm.foreDirHand).applyQuaternion(handQ); // the forearm's way, turned with the hand
+      t.subVectors(pose.elbow, w).normalize();
+      elbow.copy(w).addScaledVector(t, l2);
+      s.subVectors(arm.shoulder, elbow).normalize();
       // the upper arm
-      t.subVectors(elbow, s).normalize();
-      arm.upperBone.position.copy(s);
-      arm.upperBone.quaternion.copy(swing.setFromUnitVectors(arm.upperDir, t)).multiply(arm.upperRest);
+      arm.upperBone.position.copy(elbow).addScaledVector(s, l1);
+      arm.upperBone.quaternion.copy(swing.setFromUnitVectors(arm.upperDir, s.negate())).multiply(arm.upperRest);
       // the forearm: from the hand's turn, swung to point from the elbow to the wrist
       ref.copy(handQ).multiply(arm.foreInHand);
-      u.copy(arm.foreDirHand).applyQuaternion(handQ);
-      t.subVectors(w, elbow).normalize();
+      t.negate();
       arm.foreBone.position.copy(elbow);
       arm.foreBone.quaternion.copy(swing.setFromUnitVectors(u, t)).multiply(ref);
     }

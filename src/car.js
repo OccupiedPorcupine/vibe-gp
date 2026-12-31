@@ -1250,7 +1250,8 @@ export class Car {
     if (this.wheel) return;
     // the gloves' cuffs and the race suit's sleeves in the team's colours
     const ui = this.team.ui ?? {};
-    this.wheel = new SteeringWheel(this.carbon, { accent: ui.secondary ?? 0x1c1d22, sleeve: ui.primary ?? 0x1c1d22 });
+    // (sat for the model file's car once that is in, like the driver view's eye: see camera.js)
+    this.wheel = new SteeringWheel(this.carbon, { accent: ui.secondary ?? 0x1c1d22, sleeve: ui.primary ?? 0x1c1d22, modelCar: () => !!this.assetSkinned });
     this.body.add(this.wheel.group);
   }
 
