@@ -4,6 +4,7 @@
 //   NORESETS=1 node scripts/ai-check.mjs ...   (no-resets mode: stuck cars recover or retire)
 //   CHAOS=0..1 node scripts/ai-check.mjs ...    (the AI chaos setting; default 0.4)
 //   SC=0 node scripts/ai-check.mjs ...          (no safety car)
+//   NODAMAGE=1 node scripts/ai-check.mjs ...   collision damage off for every car (the Damage setting off)
 //   JSON=1 node scripts/ai-check.mjs ...        also prints one 'RESULT {...}' line with every metric (scripts/ai-compare.mjs reads it)
 //   BOARDS=0 node scripts/ai-check.mjs ...      the braking boards beside the track can't be hit (src/boards.js; they are by default, as in the game)
 //   DEPLOG=1100-1330 node scripts/ai-check.mjs ...   each car's first frame off the asphalt between those track metres: the 4 s before it (lateral, road limits,
@@ -62,6 +63,9 @@ if (process.env.PITSTOP !== '0') {
   race.player.pitStop = new PitStop();
   race.player.pitStop.setBox(P.pit, TEAMS.length - 1);
 }
+// NODAMAGE=1: collision damage off for every car (the game's Damage setting off), to compare the collision boxes alone
+if (process.env.NODAMAGE) for (const e of race.entries) e.physics.damageOn = false;
+player.damageOn = !process.env.NODAMAGE;
 // each safety car's phases (race time, s): deployed, called in, pulled off, green
 const scPeriods = [];
 {

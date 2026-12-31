@@ -39,6 +39,7 @@
 // (R) gives a fresh car, and switching damage off (B) repairs everything.
 
 import { component, COMPONENT_IDS } from './carComponents.js';
+import { ZONES } from './carZones.js';
 
 export const DAMAGE = {
   minSpeed: 3, // m/s into the wall before anything breaks (a gentle scrape is free)
@@ -119,17 +120,19 @@ export const DAMAGE = {
  */
 const D = DAMAGE;
 const sideY = (s) => (s ? -1 : 1);
+// The points come from the car model's zones (carZones.js, scripts/fit-zones.mjs; #353 stage 2).
+const Zn = ZONES;
 export const PARTS = [
-  // front wing: endplate tip, the endplate's outer face and the mainplane's leading edge
-  ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.0, pts: [[2.98, 0.897], [2.3, 0.897], [2.98, 0.35]].map(([x, y]) => [x, y * sideY(s)]) })),
-  // rear wing: endplates and the trailing edge
-  { part: 'rearWing', i: null, k: 1.2, pts: [[-2.74, 0.5], [-2.74, -0.5], [-2.45, 0.51], [-2.45, -0.51]] },
+  // front wing: the endplate's front and rear ends on its outer face, and the mainplane's leading edge
+  ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.0, pts: [[Zn.frontEndplateL.x[1], Zn.frontEndplateL.y[1]], [Zn.frontEndplateL.x[0], Zn.frontEndplateL.y[1]], [Zn.frontWingL.x[1], Zn.frontWingL.y[0]]].map(([x, y]) => [x, y * sideY(s)]) })),
+  // rear wing: the trailing edge and the endplates' leading edge, both sides
+  { part: 'rearWing', i: null, k: 1.2, pts: [[Zn.rearEndplateL.x[0], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[0], -Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], -Zn.rearEndplateL.y[1]]] },
   // power unit / gearbox: behind it only the rear crash structure and the wing
-  { part: 'engine', i: null, k: 0.6, pts: [[-2.52, 0], [-2.2, 0.2], [-2.2, -0.2]] },
+  { part: 'engine', i: null, k: 0.6, pts: [[Zn.engineCover.x[0], 0], [Zn.engineCover.x[0] + 0.32, 0.2], [Zn.engineCover.x[0] + 0.32, -0.2]] },
   // floor edge, from ahead of the sidepod to the diffuser
-  ...[0, 1].map((s) => ({ part: 'floor', i: s, k: 0.55, pts: [[1.2, 0.36], [0.85, 0.85], [-0.6, 0.85], [-1.3, 0.55], [-2.3, 0.52]].map(([x, y]) => [x, y * sideY(s)]) })),
-  ...[0, 1].map((s) => ({ part: 'sidepod', i: s, k: 0.9, pts: [[0.6, 0.72], [0.0, 0.72], [-0.6, 0.66]].map(([x, y]) => [x, y * sideY(s)]) })),
-  ...[0, 1].map((s) => ({ part: 'mirror', i: s, k: 1.8, pts: [[0.7, 0.56 * sideY(s)]] })),
+  ...[0, 1].map((s) => ({ part: 'floor', i: s, k: 0.55, pts: [[Zn.floor.x[1], Zn.floor.y[1]], [Zn.floorEdgeL.x[1], Zn.floorEdgeL.y[1]], [-0.6, Zn.floorEdgeL.y[1]], [Zn.floorEdgeL.x[0], Zn.floor.y[1]], [Zn.diffuser.x[0], Zn.diffuser.y[1]]].map(([x, y]) => [x, y * sideY(s)]) })),
+  ...[0, 1].map((s) => ({ part: 'sidepod', i: s, k: 0.9, pts: [[Zn.sidepodL.x[1], Zn.sidepodL.y[1]], [0.0, Zn.sidepodL.y[1]], [-0.6, Zn.sidepodL.y[1] - 0.01]].map(([x, y]) => [x, y * sideY(s)]) })),
+  ...[0, 1].map((s) => ({ part: 'mirror', i: s, k: 1.8, pts: [[(Zn.mirrorL.x[0] + Zn.mirrorL.x[1]) / 2, Zn.mirrorL.y[1] * sideY(s)]] })),
   // wheels: the tyre's outer face, front and back; the suspension behind it
   ...[0, 1, 2, 3].flatMap((c) => {
     const front = c < 2, x = front ? 1.75 : -1.65, r = front ? 0.34 : 0.36, y = (front ? 0.9025 : 0.95) * sideY(c % 2); // the tyre's outer face: track + width / 2 (car.js CAR_DIMS)
@@ -271,8 +274,8 @@ export class CarDamage {
 
   /**
    * Damage level of a component (carParts.js id; see carComponents.js), 0 intact .. 1 destroyed:
-   * the level of the group it reads (wing half, corner, ...). The mean of the two edges for the
-   * floor, and 1 for a wheel torn off. 0 for an id that doesn't break.
+   * the level of the group it reads (wing half, corner, ...). The worse of the two sides for a
+   * wing or the floor, and 1 for a wheel torn off. 0 for an id that doesn't break.
    */
   level(id) {
     const c = component(id);
