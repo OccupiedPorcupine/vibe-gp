@@ -16,6 +16,9 @@
 //   before, the main plane about half the total chord), the code car's span (±0.51 m), and an
 //   endplate each side whose foot ends a little under the main plane and which encloses every
 //   element (each ends at the plate's inner face, inside the plate's outline)
+// - the parts (stage 3): every split part (the wings' and the floor's) sits within its bounds,
+//   from its collision box (src/carShape.js BOXES), damage points (src/damage.js PARTS) and the
+//   code car's wing layout (src/carBody.js FRONT_WING / REAR_WING); see BOUNDS
 // - triangles and file size within budget
 // - the source model isn't in the repo (only the built file may be)
 //
@@ -28,6 +31,9 @@ const { resolve } = await import('node:path');
 const { execFileSync } = await import('node:child_process');
 const { PART_IDS } = await import('../src/carParts.js');
 const { WHEELS } = await import('../src/car.js');
+const { BOXES } = await import('../src/carShape.js');
+const { PARTS } = await import('../src/damage.js');
+const { FRONT_WING, REAR_WING } = await import('../src/carBody.js');
 
 const root = resolve(import.meta.dirname, '..');
 const file = resolve(root, process.argv[2] ?? 'public/models/car-2026.glb');
@@ -42,11 +48,12 @@ const BUDGET = { bytes: 1.5e6, triangles: 72000 };
 const LIMITS = { width: 1.9, frontWingSpan: 1.88, beamTop: 0.52, rwSection: 0.2, rearElements: 3, rearWingHalf: 0.51, plateFoot: [0.01, 0.05], plateInset: 0.005, mainShare: [0.45, 0.55] };
 const EXTRA_NODES = ['cockpit', 'headrest']; // not parts: they ride on the survival cell
 const ALLOWED_EXT = ['KHR_mesh_quantization', 'KHR_texture_transform', 'KHR_materials_clearcoat', 'EXT_texture_webp'];
-// the parts the file covers in stage 1 (stage 3 adds the rest)
-const EXPECTED = ['nose', 'survivalCell', 'sidepodL', 'sidepodR', 'engineCover', 'floor', 'halo', 'mirrorL', 'mirrorR',
-  'frontWingL', 'frontWingR', 'rearWing', 'gearbox', 'suspensionFL', 'suspensionFR', 'suspensionRL', 'suspensionRR',
-  'wheelFL', 'wheelFR', 'wheelRL', 'wheelRR'];
-const PAINTED = ['nose', 'survivalCell', 'sidepodL', 'sidepodR', 'engineCover', 'floor', 'halo', 'mirrorL', 'mirrorR', 'frontWingL', 'frontWingR', 'rearWing'];
+// the wings and the floor in their parts (stage 3), each on that part's pivot
+const SPLIT = ['frontWing', 'frontWingL', 'frontWingR', 'frontFlapL', 'frontFlapR', 'frontEndplateL', 'frontEndplateR',
+  'rearWingMount', 'rearWing', 'rearFlap', 'rearEndplateL', 'rearEndplateR', 'floor', 'floorEdgeL', 'floorEdgeR', 'diffuser'];
+const EXPECTED = ['nose', 'survivalCell', 'sidepodL', 'sidepodR', 'engineCover', 'halo', 'mirrorL', 'mirrorR', ...SPLIT,
+  'gearbox', 'suspensionFL', 'suspensionFR', 'suspensionRL', 'suspensionRR', 'wheelFL', 'wheelFR', 'wheelRL', 'wheelRR'];
+const PAINTED = ['nose', 'survivalCell', 'sidepodL', 'sidepodR', 'engineCover', 'halo', 'mirrorL', 'mirrorR', ...SPLIT];
 
 let failed = 0, passed = 0;
 function check(name, ok, detail = '') {
@@ -159,16 +166,21 @@ const halfWidth = (pts) => Math.max(...pts.map((p) => Math.abs(p[0])));
 const body = top.filter((n) => !n.name.startsWith('wheel')).flatMap((n) => positions(n));
 const width = 2 * halfWidth(body);
 check('body at most 1.9 m wide', width <= LIMITS.width + 1e-3, `${width.toFixed(3)} m`);
-const fw = ['frontWingL', 'frontWingR'].map((id) => halfWidth(positions(top.find((n) => n.name === id) ?? {})));
+// the front and rear wings, each over all its part nodes (a node standing for several of them)
+const group = (ids) => ({ children: json.scenes[json.scene ?? 0].nodes.filter((i) => ids.includes(json.nodes[i].name)) });
+const FRONT = ['frontWing', 'frontWingL', 'frontWingR', 'frontFlapL', 'frontFlapR', 'frontEndplateL', 'frontEndplateR'];
+const REAR = ['rearWingMount', 'rearWing', 'rearFlap', 'rearEndplateL', 'rearEndplateR'];
+const fwPts = positions(group(FRONT));
+const fw = [halfWidth(fwPts.filter((p) => p[0] > 0)), halfWidth(fwPts.filter((p) => p[0] < 0))];
 const fwSpan = fw[0] + fw[1];
 check('front wing span', Math.abs(fwSpan - LIMITS.frontWingSpan) <= 0.01 && Math.abs(fw[0] - fw[1]) < 0.002, `${fwSpan.toFixed(3)} m`);
 check('no beam wing node', !names.some((n) => /beam/i.test(n)));
-const rw = positions(top.find((n) => n.name === 'rearWing') ?? {});
+const rwNode = group(REAR);
+const rw = positions(rwNode);
 const beam = rw.filter(([x, y]) => Math.abs(x) > 0.1 && Math.abs(x) < 0.38 && y < LIMITS.beamTop);
 check('no beam wing geometry', rw.length > 0 && beam.length === 0, `${beam.length} rear wing vertices in the beam wing's place`);
 // three elements: the loose parts of the rear wing that span the section RW_SECTION out from
-// the centre line, on the left (the main plane is one with the endplates; each flap is its own)
-const rwNode = top.find((n) => n.name === 'rearWing') ?? {};
+// the centre line, on the left
 const elements = looseParts(rwNode).filter((pts) => {
   const xs = pts.map((p) => p[0]);
   return Math.min(...xs) < LIMITS.rwSection && Math.max(...xs) > LIMITS.rwSection;
@@ -225,6 +237,51 @@ const share = chords[0] / chords.reduce((a, b) => a + b, 0);
 check('rear wing main plane about half the chord', share >= LIMITS.mainShare[0] && share <= LIMITS.mainShare[1],
   `chords ${chords.map((c) => c.toFixed(3)).join(' / ')} m, main plane ${(share * 100).toFixed(0)}%`);
 const foot = Math.min(...feet);
+
+// every split part within its bounds. In the glTF frame (x left, y up, z forward); BOXES and
+// PARTS are x forward, y left, h up. TOL: how far past its box a part may reach forward or back
+// (m) and how far above its top (the file's endplates stand taller than the code car's, whose
+// height the boxes are fitted to). The file's rear wing sits further forward than the code car's
+// (whose box starts 0.8 m behind the rear axle): it is held between the rear axle and the box's
+// back instead, with the box's span and heights.
+const box = (name) => BOXES.find((b) => b.name === name);
+const TOL = { along: 0.1, up: 0.15, side: 0.002 };
+const floorPts = PARTS.filter((p) => p.part === 'floor').flatMap((p) => p.pts);
+const rearAxle = Math.max(...WHEELS.filter((w) => w.x < 0).map((w) => w.x));
+const BOUNDS = {
+  frontWing: { x: [-FRONT_WING.hinge, FRONT_WING.hinge], z: [box('wingL').x0 - TOL.along, box('wingL').x1 + TOL.along], y: [0, box('wingL').h1 + TOL.up] },
+  ...Object.fromEntries(['L', 'R'].flatMap((k) => {
+    const b = box(`wing${k}`), s = k === 'L' ? 1 : -1;
+    const across = (a0, a1) => (s > 0 ? [a0, a1] : [-a1, -a0]);
+    const z = [b.x0 - TOL.along, b.x1 + TOL.along], y = [0, b.h1 + TOL.up];
+    return [
+      [`frontWing${k}`, { x: across(FRONT_WING.hinge, FRONT_WING.span + 0.05), z, y }],
+      [`frontFlap${k}`, { x: across(FRONT_WING.hinge, FRONT_WING.span + 0.05), z, y }],
+      [`frontEndplate${k}`, { x: across(FRONT_WING.span, Math.abs(s > 0 ? b.y1 : b.y0)), z, y }],
+    ];
+  })),
+  ...Object.fromEntries(['rearWing', 'rearFlap', 'rearEndplateL', 'rearEndplateR'].map((id) => {
+    const b = box('rearWing'), half = REAR_WING.span + REAR_WING.plate;
+    const x = id === 'rearEndplateL' ? [REAR_WING.span - 0.01, half] : id === 'rearEndplateR' ? [-half, -REAR_WING.span + 0.01] : [-half, half];
+    return [id, { x, z: [b.x0, rearAxle], y: [b.h0, b.h1] }];
+  })),
+  rearWingMount: { x: [-0.1, 0.1], z: [box('gearbox').x0, box('gearbox').x1], y: [box('gearbox').h0, box('rearWing').h1] },
+  floor: { x: [box('body').y0, box('body').y1], z: [box('body').x0 - TOL.along, box('nose').x1], y: [0, 0.15] },
+  ...Object.fromEntries(['L', 'R'].map((k) => {
+    const s = k === 'L' ? 1 : -1, ys = floorPts.map(([, y]) => y * s).filter((y) => y > 0), xs = floorPts.map(([x]) => x);
+    const out = Math.max(...ys);
+    return [`floorEdge${k}`, { x: s > 0 ? [0, out] : [-out, 0], z: [Math.min(...xs) - TOL.along, Math.max(...xs) + TOL.along], y: [0, 0.15] }];
+  })),
+  diffuser: { x: [box('gearbox').y0, box('gearbox').y1], z: [box('gearbox').x0, box('gearbox').x1], y: [box('gearbox').h0, box('gearbox').h1] },
+};
+for (const id of SPLIT) {
+  const pts = positions(top.find((n) => n.name === id) ?? {});
+  const b = BOUNDS[id];
+  const got = [0, 1, 2].map((c) => [Math.min(...pts.map((p) => p[c])), Math.max(...pts.map((p) => p[c]))]);
+  const want = [b.x, b.y, b.z];
+  const ok = pts.length > 0 && got.every(([a, c], i) => a >= want[i][0] - TOL.side && c <= want[i][1] + TOL.side);
+  check(`${id} within its bounds`, ok, ['x', 'y', 'z'].map((a, i) => `${a} ${got[i].map((v) => v.toFixed(3)).join('..')} in ${want[i].map((v) => v.toFixed(3)).join('..')}`).join(', '));
+}
 
 // triangles and size
 let tris = 0;

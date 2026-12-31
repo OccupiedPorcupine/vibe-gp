@@ -17,9 +17,12 @@
 #    with the axles at z = 1.75 / -1.65; each wheel is scaled about its hub to our radius and
 #    the narrower 2026 tyre width (src/carBody.js TYRE_WIDTH) and placed on our half-track;
 #  - cuts it into nodes named after our car.parts ids (src/carParts.js): nose, survivalCell,
-#    sidepodL/R, engineCover, floor, halo, mirrorL/R, frontWingL/R, rearWing, gearbox,
-#    suspensionFL/FR/RL/RR, wheelFL/FR/RL/RR (pivot at the hub), plus cockpit/headrest detail.
-#    Each node's glTF extras say which livery part paints it ({"livery": "sidepod"} etc.);
+#    sidepodL/R, engineCover, halo, mirrorL/R, gearbox, suspensionFL/FR/RL/RR, wheelFL/FR/RL/RR
+#    (pivot at the hub), plus cockpit/headrest detail; the painted shell along straight seams. The
+#    wings and the floor are cut into their parts too (stage 3): frontWing (the centre section),
+#    frontWingL/R, frontFlapL/R, frontEndplateL/R; rearWingMount, rearWing, rearFlap,
+#    rearEndplateL/R; floor, floorEdgeL/R, diffuser, each cut capped so a piece that comes away
+#    looks solid. Each node's glTF extras say which livery part paints it ({"livery": "sidepod"} etc.);
 #  - drops the 2025 front-wheel winglets (no wheel arches or winglets in 2026);
 #  - reshapes it towards 2026: a three-element rear wing with no beam wing (the main plane and two
 #    copies of the flap, 50/25/25 of the chord, slotted), on a 1.02 m span between new flat
@@ -35,7 +38,7 @@
 #  - decimates to the triangle budget and scales the textures down;
 #  - exports a .glb (run gltfpack on it afterwards for Meshopt / KTX2).
 import bpy, bmesh, sys, json, math
-from mathutils import Vector, Matrix
+from mathutils import Vector, Matrix, kdtree
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 def arg(name, default=None):
@@ -125,6 +128,7 @@ def smoothstep(a, b, t):
 
 def islands(bm):
     """The mesh's loose parts: lists of faces joined by edges."""
+    bm.faces.index_update()
     bm.faces.ensure_lookup_table()
     seen, out = set(), []
     for f in bm.faces:
@@ -290,12 +294,9 @@ for ax, fn in (('F', lambda y: y < mid), ('R', lambda y: y >= mid)):
         parts[f'suspension{ax}{side}'] = (ob, None)
 bpy.data.objects.remove(o, do_unlink=True)
 
-# front wing halves (main plane + flaps + endplate: the endplates aren't separate meshes)
-o = O['front_wing']
-for side, sgn in (('L', 1), ('R', -1)):
-    parts[f'frontWing{side}'] = (split(o, lambda c, m, s=sgn: c.x * s > 0, f'frontWing{side}'), 'frontWing')
-bpy.data.objects.remove(o, do_unlink=True)
-
+# the wings whole for now: they are cut into their parts after the decimation (split_wings
+# below), so the pieces still meet along the cuts
+parts['frontWing'] = (O['front_wing'], 'frontWing')
 parts['rearWing'] = (O['rear_wing'], 'rearWing')
 parts['gearbox'] = (O['exhaust'], None)
 parts['headrest'] = (O['headrest'], 'headrest')
@@ -315,6 +316,29 @@ parts['halo'] = (split(o, lambda c, m: m == 'halo', 'halo'), 'halo')
 for side, sgn in (('L', 1), ('R', -1)):
     parts[f'mirror{side}'] = (split(o, lambda c, m, s=sgn: m == 'mirror' and c.x * s > 0, f'mirror{side}'), 'mirror')
 parts['cockpit'] = (split(o, lambda c, m: m == 'cam_tbone_misc', 'cockpit'), None)
+# The painted shell's parts meet along straight seams: it is first cut along the planes that
+# bound the regions (car frame: axis, value, and which faces the cut needs to reach), so each
+# face lies wholly in one region and no seam steps along the triangles. (The decimation keeps
+# open edges where they are, so the two sides of a seam still meet afterwards.)
+SEAMS = [
+    ('y', 0.115, lambda p: True),  # the floor's top
+    ('z', -1.6, lambda p: p.y < 0.35), ('y', 0.3, lambda p: p.z < -1.55),  # the floor's tail
+    ('x', 0.27, lambda p: -1.25 < p.z < 0.6 and p.y < 0.67), ('x', -0.27, lambda p: -1.25 < p.z < 0.6 and p.y < 0.67),
+    ('z', -1.2, lambda p: abs(p.x) > 0.22 and p.y < 0.67), ('z', 0.55, lambda p: abs(p.x) > 0.22 and p.y < 0.67),
+    ('y', 0.62, lambda p: abs(p.x) > 0.22 and -1.25 < p.z < 0.6),  # the sidepods
+    ('z', -0.15, lambda p: True), ('z', NOSE_CUT, lambda p: True),  # the engine cover, the nose
+]
+def cut_seams(o):
+    bm = bmesh.new(); bm.from_mesh(o.data)
+    for axis, at, reach in SEAMS:
+        # the plane in source coords (car x = source x, car y = height, car z runs back along source y)
+        co = {'x': (at, 0, 0), 'y': (0, 0, at + SRC['ground']), 'z': (0, SRC['frontY'] + (FRONT_AXLE - at) / K, 0)}[axis]
+        no = {'x': (1, 0, 0), 'y': (0, 0, 1), 'z': (0, 1, 0)}[axis]
+        faces = [f for f in bm.faces if reach(car_of(to_car(f.calc_center_median())))]
+        geom = list({e for f in faces for e in f.edges}) + list({v for f in faces for v in f.verts}) + faces
+        bmesh.ops.bisect_plane(bm, geom=geom, plane_co=co, plane_no=no, dist=1e-6)
+    bm.to_mesh(o.data); bm.free(); o.data.update()
+cut_seams(o)
 LIVERY = {'floor': 'floor', 'sidepodL': 'sidepod', 'sidepodR': 'sidepod', 'engineCover': 'engine',
           'nose': 'monocoque', 'survivalCell': 'monocoque'}
 for name in ['floor', 'sidepodL', 'sidepodR', 'engineCover', 'nose']:
@@ -458,8 +482,11 @@ for name, (ob, _) in list(parts.items()):
         mname = p.material_slots[0].material.name if p.material_slots and p.material_slots[0].material else ''
         pieces.append((name, p, mname, tri_count(p), WEIGHT.get(mname, 1.0)))
 wsum = sum(t * w for _, _, _, t, w in pieces)
+# what the steps after the decimation add (the rear endplates, the cuts into parts and their
+# caps) comes out of the budget first, so the file ends up within it
+AFTER_DECIMATION = 2500
 for name, p, mname, t, w in pieces:
-    ratio = min(1.0, BUDGET * w / wsum)
+    ratio = min(1.0, (BUDGET - AFTER_DECIMATION) * w / wsum)
     if ratio < 0.999:
         activate(p)
         mod = p.modifiers.new('dec', 'DECIMATE')
@@ -532,6 +559,169 @@ def add_endplates(ob):
             'mainUnderside': round(min(p[1] for p in sec), 3)}
 RESHAPE['rearEndplates'] = add_endplates(parts['rearWing'][0])
 RESHAPE['rearWingSpan'] = round(2 * max(abs(v.co.x) for v in parts['rearWing'][0].data.vertices), 4)
+
+# ---- the wings and the floor cut into their parts (stage 3 of #364) ----
+# Into the code car's part ids (src/carParts.js JOINTS), so each piece hangs on that part's
+# pivot (the code supplies every pivot) and comes away on its own in a crash. After the
+# decimation, so the two sides of each cut share their vertices along it; each cut is a plane,
+# and each side's opening along it is capped, so a piece that comes away looks solid.
+def bm_of(ob):
+    bm = bmesh.new(); bm.from_mesh(ob.data); return bm
+
+def subset(bm, faces):
+    """A copy of bm with only the given faces (and their edges and vertices)."""
+    bm.faces.index_update()
+    keep = {f.index for f in faces}
+    b = bm.copy(); b.faces.ensure_lookup_table()
+    bmesh.ops.delete(b, geom=[f for f in b.faces if f.index not in keep], context='FACES')
+    return b
+
+def merge(a, b):
+    """a with b's geometry added (both from the same object, so the material slots agree); frees b."""
+    tmp = bpy.data.meshes.new('tmp'); b.to_mesh(tmp); b.free()
+    a.from_mesh(tmp); bpy.data.meshes.remove(tmp)
+    return a
+
+def cut(bm, co, no):
+    """Cut bm along the plane through co (Blender coords) facing no: (the side the normal points
+    to, the rest), each a new bmesh with its opening along the plane capped. Frees bm."""
+    co, no = Vector(co), Vector(no).normalized()
+    bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], plane_co=co, plane_no=no, dist=1e-6)
+    out = []
+    for front in (True, False):
+        b = bm.copy()
+        bmesh.ops.delete(b, geom=[f for f in b.faces if ((f.calc_center_median() - co).dot(no) > 0) != front], context='FACES')
+        on = lambda v: abs((v.co - co).dot(no)) < 1e-5
+        rim = [e for e in b.edges if e.is_boundary and on(e.verts[0]) and on(e.verts[1])]
+        if rim:
+            CAPS[0] += len(bmesh.ops.holes_fill(b, edges=rim, sides=0)['faces'])
+        out.append(b)
+    bm.free()
+    return out
+CAPS = [0]
+
+def island_info(comp):
+    ps = [car_of(v.co) for v in {v for f in comp for v in f.verts}]
+    return {'faces': comp, 'x0': min(p.x for p in ps), 'x1': max(p.x for p in ps), 'y0': min(p.y for p in ps),
+            'y1': max(p.y for p in ps), 'z1': max(p.z for p in ps)}
+
+def to_object(name, bm, like, livery):
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me); bm.free()
+    for m in like.data.materials:
+        me.materials.append(m)
+    ob = bpy.data.objects.new(name, me)
+    scene.collection.objects.link(ob)
+    if livery:
+        ob['livery'] = livery
+    activate(ob)
+    bpy.ops.object.material_slot_remove_unused()
+    return ob
+
+def replace_part(name, pieces):
+    """Swap parts[name] for the pieces ({id: bmesh}), which take its livery."""
+    ob, liv = parts.pop(name)
+    ob.name = f'_{name}'  # free the name for the piece that keeps it
+    for k, b in pieces.items():
+        if len(b.faces):
+            parts[k] = (to_object(k, b, ob, liv), liv)
+        else:
+            b.free()
+    bpy.data.objects.remove(ob, do_unlink=True)
+
+# Front wing: the centre section under the nose (frontWing, |x| < FW_HINGE, src/carBody.js
+# FRONT_WING.hinge, where each half's pivot is); each half outboard of it (frontWingL/R: the main
+# plane and the small brackets); its two flaps (frontFlapL/R, which the active aero opens: from
+# the hinge to the endplate, cut off at the endplate's inner face); the endplates
+# (frontEndplateL/R, outboard of FW_PLATE_IN: the plate with its foot and top fins).
+FW_HINGE = 0.3
+FW_PLATE_IN = FW_PLATE + fw_shift  # the endplates' inner faces (moved in with them)
+def tree(verts):
+    verts = list(verts)
+    t = kdtree.KDTree(len(verts))
+    for i, v in enumerate(verts):
+        t.insert(v.co, i)
+    t.balance()
+    return t
+
+def with_brackets(half, flap):
+    """The half's small loose parts (the flaps' brackets and adjusters) that sit nearer the flaps
+    than the main plane go with the flaps, so they move together: (half, flap)."""
+    isl = islands(half)
+    main = max(isl, key=len)
+    near_main, near_flap = tree({v for f in main for v in f.verts}), tree(flap.verts)
+    gap = lambda t, comp: min(t.find(v.co)[2] for v in {v for f in comp for v in f.verts})
+    move = [f for comp in isl if comp is not main and gap(near_flap, comp) < gap(near_main, comp) for f in comp]
+    if not move:
+        return half, flap
+    ids = {f.index for f in move}
+    moved, kept = subset(half, move), subset(half, [f for f in half.faces if f.index not in ids])
+    half.free()
+    RESHAPE['frontBracketFaces'] = RESHAPE.get('frontBracketFaces', 0) + len(ids)
+    return kept, merge(flap, moved)
+
+def split_front_wing():
+    bm = bm_of(parts['frontWing'][0])
+    isl = [island_info(c) for c in islands(bm)]
+    # the flaps: each a loose part on one side, most of the half's span
+    flaps = {k: [f for i in isl if i['x0'] * s > 0 and i['x1'] * s > 0 and i['x1'] - i['x0'] > 0.5 for f in i['faces']]
+             for k, s in (('L', 1), ('R', -1))}
+    flap_bm = {k: subset(bm, f) for k, f in flaps.items()}
+    taken = {f.index for v in flaps.values() for f in v}
+    bm.faces.index_update()
+    rest = subset(bm, [f for f in bm.faces if f.index not in taken])
+    bm.free()
+    out = {}
+    for k, s in (('L', 1), ('R', -1)):
+        out[f'frontEndplate{k}'], rest = cut(rest, (s * FW_PLATE_IN, 0, 0), (s, 0, 0))
+    for k, s in (('L', 1), ('R', -1)):
+        out[f'frontWing{k}'], rest = cut(rest, (s * FW_HINGE, 0, 0), (s, 0, 0))
+    for k, s in (('L', 1), ('R', -1)):
+        tip, f = cut(flap_bm[k], (s * FW_PLATE_IN, 0, 0), (s, 0, 0))
+        tip.free()  # inside the endplate
+        out[f'frontFlap{k}'], inner = cut(f, (s * FW_HINGE, 0, 0), (s, 0, 0))
+        rest = merge(rest, inner)  # the flaps' inboard ends: the centre section
+        out[f'frontWing{k}'], out[f'frontFlap{k}'] = with_brackets(out[f'frontWing{k}'], out[f'frontFlap{k}'])
+    out['frontWing'] = rest
+    replace_part('frontWing', out)
+split_front_wing()
+
+# Rear wing: by its loose parts. The swan neck (rearWingMount); the main plane, with the DRS
+# actuator on it (rearWing); both flaps (rearFlap, which the active aero opens together); the
+# endplates (rearEndplateL/R).
+def split_rear_wing():
+    ob = parts['rearWing'][0]
+    mats = [sl.material.name if sl.material else '' for sl in ob.material_slots]
+    bm = bm_of(ob)
+    isl = [island_info(c) for c in islands(bm)]
+    plates = {k: [i for i in isl if i['x0'] * s > 0.4 and i['x1'] - i['x0'] < 0.03] for k, s in (('L', 1), ('R', -1))}
+    plate_ids = {id(i) for v in plates.values() for i in v}
+    elements = sorted([i for i in isl if i['x0'] < 0.2 < i['x1']], key=lambda i: i['y0'])
+    flap_ids = {id(i) for i in elements[1:]}
+    neck = [i for i in isl if i['x1'] < 0.2 and i['x0'] > -0.2 and mats[i['faces'][0].material_index] != 'drs_puller']
+    neck_ids = {id(i) for i in neck}
+    out = {f'rearEndplate{k}': subset(bm, [f for i in v for f in i['faces']]) for k, v in plates.items()}
+    out['rearFlap'] = subset(bm, [f for i in elements[1:] for f in i['faces']])
+    out['rearWingMount'] = subset(bm, [f for i in neck for f in i['faces']])
+    out['rearWing'] = subset(bm, [f for i in isl if id(i) not in plate_ids | flap_ids | neck_ids for f in i['faces']])
+    bm.free()
+    RESHAPE['rearSplit'] = {'plates': [len(v) for v in plates.values()], 'flaps': len(elements) - 1, 'neck': len(neck)}
+    replace_part('rearWing', out)
+split_rear_wing()
+
+# Floor: the diffuser behind the throat (src/carBody.js FLOOR.throat; with the rear crash
+# structure, which the floor's region took), then the edges outboard of FLOOR_EDGE (floorEdgeL/R,
+# what tears off in a hit, src/damage.js PARTS 'floor').
+FLOOR_THROAT, FLOOR_EDGE = -1.32, 0.6
+def split_floor():
+    out = {}
+    out['diffuser'], rest = cut(bm_of(parts['floor'][0]), (0, -FLOOR_THROAT, 0), (0, 1, 0))  # Blender y = -z
+    for k, s in (('L', 1), ('R', -1)):
+        out[f'floorEdge{k}'], rest = cut(rest, (s * FLOOR_EDGE, 0, 0), (s, 0, 0))
+    out['floor'] = rest
+    replace_part('floor', out)
+split_floor()
+RESHAPE['capFaces'] = CAPS[0]
 
 after = sum(tri_count(ob) for ob, _ in parts.values())
 

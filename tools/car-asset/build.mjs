@@ -42,7 +42,8 @@ try {
         + 'livery removed, 2025 front-wheel winglets and the normal maps removed, reshaped towards 2026 (beam wing removed, '
         + 'rear wing rebuilt with three elements (main plane and two copies of the flap, 50/25/25 of the chord, slotted) on a 1.02 m span between new endplates, '
         + 'the original endplates and flap tips removed, front wing endplate '
-        + 'winglets removed, front wing narrowed to 1.88 m, floor and lower bodywork narrowed), decimated, textures reduced: '
+        + 'winglets removed, front wing narrowed to 1.88 m, floor and lower bodywork narrowed), the wings and the floor cut into '
+        + 'their parts (wing halves, flaps, endplates, floor edges, diffuser) with the cuts capped, decimated, textures reduced: '
         + 'tools/car-asset/build_car_glb.py',
     },
   }));
