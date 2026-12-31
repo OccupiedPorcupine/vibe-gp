@@ -34,7 +34,8 @@
 #    drops the front wheels' covers (2026 has none on the front axle);
 #  - strips the McLaren livery: painted parts get a neutral grey and lose their colour,
 #    roughness and metalness maps (those carry the sponsor shapes). Mechanical parts (tyres,
-#    rims, suspension, exhaust, cockpit) keep their colour, roughness and metalness maps;
+#    rims, suspension, exhaust, cockpit) keep their colour, roughness and metalness maps, less
+#    the few papaya texels on them (unpapaya);
 #  - drops the normal maps (baked for the source's dense mesh; --keep-normal-maps keeps them);
 #  - decimates to the triangle budget and scales the textures down;
 #  - exports a .glb (run gltfpack on it afterwards for Meshopt / KTX2).
@@ -812,6 +813,31 @@ for img in used_imgs:
     if w > t:
         img.scale(t, int(h * t / w))
     tex_report.append((img.name, img.size[0], img.size[1]))
+
+# The mechanical parts' textures carry a few McLaren papaya texels (on the suspension's nose
+# mounts): those go to the texture's own median colour, so no team shows papaya there. A texel
+# is papaya by its hue (red high, green half-way, blue low; the tyres' compound red has no green
+# and the exhaust's heat tint isn't saturated enough), and the texels next to one go too.
+def unpapaya(img):
+    import numpy as np
+    w, h = img.size
+    px = np.empty(w * h * 4, dtype=np.float32)
+    img.pixels.foreach_get(px)
+    px = px.reshape(h, w, 4)
+    r, g, b = px[..., 0], px[..., 1], px[..., 2]
+    m = (r > 0.55) & (r - b > 0.4) & (g > 0.22) & (g < 0.75) & (r - g > 0.2)
+    if not m.any():
+        return 0
+    grow = m.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            grow |= np.roll(np.roll(m, dy, 0), dx, 1)
+    px[grow, :3] = np.median(px[~grow, :3], axis=0)
+    img.pixels.foreach_set(px.ravel())
+    img.update()
+    return int(m.sum())
+RESHAPE['unpapaya'] = {img.name: n for img in used_imgs
+                       if not img.name.startswith(('front_tire', 'rear_tire', 'exthaust')) and (n := unpapaya(img))}
 
 # debug: a flat colour per part, to check the cuts
 if DEBUG:
