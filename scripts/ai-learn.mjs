@@ -189,13 +189,17 @@ function learnRetry(def) {
   // wide at 130-150 km/h): the braking is eased by an eighth and the corners learned again, while that happens (#323)
   const start = process.env.SEEDED ? AI_PACE[def.id]?.seg : null;
   const floorHits = (x) => (x.seg && start && start.length === x.seg.length ? x.seg.filter((v, k) => v <= 0.7 && start[k] > 0.8).length : 0);
-  for (let cap = r.brake; r.seg && floorHits(r) > 0 && cap > 0.45;) {
+  // (at most three tries, and the one with the fewest floor segments wins, the highest braking among equals: a segment at the floor for
+  // some other reason, Hungaroring's, would otherwise take the share down to 0.44 for nothing)
+  let best = r;
+  for (let cap = r.brake, n = 0; best.seg && floorHits(best) > 0 && n < 3; n++) {
     cap *= 0.88;
     const t = learn(def, cap);
     if (!t.seg) break;
-    console.log(`  ${def.id}: ${floorHits(r)} segments at the floor at brake ${r.brake}; brake ${t.brake} leaves ${floorHits(t)}`);
-    r = t;
+    console.log(`  ${def.id}: ${floorHits(best)} segments at the floor at brake ${best.brake}; brake ${t.brake} leaves ${floorHits(t)}`);
+    if (floorHits(t) < floorHits(best)) best = t;
   }
+  r = best;
   return r;
 }
 
