@@ -18,6 +18,8 @@ export const PRESETS = {
   night: { temp: 0, tint: 0, lift: [0, 0.006, 0.03], gain: [1.08, 1.0, 0.9], gamma: 1.05, contrast: 1.04, sat: 1.06, vignette: 0.2, grain: 0.012 },
   // cooler and softer: lower contrast, a little less colour
   overcast: { temp: -0.14, tint: 0, lift: [0, 0.004, 0.012], gain: [0.98, 1, 1.03], gamma: 1.03, contrast: 0.94, sat: 0.92, vignette: 0.1, grain: 0.008 },
+  // rain (?rain=1, #139): cool and a little flat, like overcast, blacks barely lifted
+  rain: { temp: -0.22, tint: 0, lift: [0, 0.003, 0.008], gain: [0.98, 1, 1.02], gamma: 1.02, contrast: 0.96, sat: 0.9, vignette: 0.14, grain: 0.008 },
   // close to how the TV coverage looks: punchy, a touch of saturation
   broadcast: { temp: 0.05, tint: 0, lift: [0, 0, 0.006], gain: [1.02, 1.01, 1], gamma: 0.98, contrast: 1.12, sat: 1.14, vignette: 0.16, grain: 0.006 },
 };

@@ -84,9 +84,31 @@ export function squareWave(x) {
   return F(x.add(w.mul(0.5))).sub(F(x.sub(w.mul(0.5)))).div(w).clamp(0, 1);
 }
 
+/**
+ * Rain (?rain=1, #139): ground surfaces go darker and glossier by the `wetness` uniform. Dry (no flag) the
+ * helpers return their input untouched, so a dry shader is the one it always was (no terms, same output).
+ */
+export const RAIN = new URLSearchParams(location.search).get('rain') === '1';
+export const wetness = uniform(RAIN ? 1 : 0);
+export const wetSpec = uniform(0.35);
+/** A colour node darkened when wet (`dark` = the factor at full wetness). */
+export const wetColour = (c, dark) => (RAIN ? c.mul(mix(float(1), float(dark), wetness)) : c);
+/** A roughness node lowered when wet: scaled by `gloss`, but not below `floor`. */
+export const wetRough = (r, gloss, floor = 0.1) => (RAIN ? mix(r, max(r.mul(gloss), float(floor)), wetness) : r);
+/** Darken and gloss a finished material's colour and roughness nodes (the surfaces that are wet all over). */
+export function wetten(m, dark, gloss, floor) {
+  if (RAIN) {
+    m.colorNode = wetColour(m.colorNode, dark);
+    m.roughnessNode = wetRough(m.roughnessNode, gloss, floor);
+  }
+  return m;
+}
+
 /** Tarmac: fine grain noise + a darker rubbered-in racing line. */
 export function asphaltMaterial({ street = false } = {}) {
-  const m = new THREE.MeshStandardNodeMaterial();
+  // (rain: Physical, to turn the reflectance down: a grey-sky mirror is ~2x brighter than the dry road near the car)
+  const m = RAIN ? new THREE.MeshPhysicalNodeMaterial() : new THREE.MeshStandardNodeMaterial();
+  if (RAIN) m.specularIntensityNode = wetSpec; // (0.35 by day, 1 at night: set from main.js with the night level)
   const p = positionWorld.xz;
   const grain = fineGrain(p);
   const dist = length(cameraPosition.sub(positionWorld));
@@ -95,15 +117,16 @@ export function asphaltMaterial({ street = false } = {}) {
   // uv.y spans inner (0) -> outer (1) edge of the track; racing line sits near the middle
   const across = uv().y;
   const line = smoothstep(0.22, 0.0, abs(across.sub(0.5)));
-  const lined = mix(base, color(0x1d1e20), line.mul(0.55));
+  const lined = wetColour(mix(base, color(0x1d1e20), line.mul(0.55)), 0.3);
   // painted white edge lines, their inner edges antialiased: the coverage of the line in
   // the pixel, so far down the road a line thinner than a pixel fades instead of breaking up
   const aa = max(fwidth(across), 1e-5);
   const edge = across.sub(0.965).div(aa).add(0.5).clamp(0, 1).add(float(0.035).sub(across).div(aa).add(0.5).clamp(0, 1)).clamp(0, 1);
-  let col = mix(lined, color(0xe8e8e8), edge);
-  const roughness = mix(float(0.9), float(0.75), line).sub(grain.mul(0.08));
+  let col = mix(lined, wetColour(color(0xe8e8e8), 0.85), edge); // (wet paint is still bright)
+  const roughness = wetRough(mix(float(0.9), float(0.75), line).sub(grain.mul(0.08)), 0.3, 0.2);
   // aggregate: a fine stony bump, near the camera only
-  const aggNear = smoothstep(40.0, 6.0, dist).mul(MOBILE ? 0 : 1);
+  const aggDry = smoothstep(40.0, 6.0, dist).mul(MOBILE ? 0 : 1);
+  const aggNear = RAIN ? aggDry.mul(float(1).sub(wetness.mul(0.6))) : aggDry; // (water fills the grain)
   let bumpH = grain.mul(aggNear);
   if (street) {
     // public-road asphalt: resurfaced patches (a different shade, sharp edges), transverse
@@ -159,7 +182,7 @@ export function gravelMaterial(hex = 0xab9f88) {
   m.roughnessNode = float(0.95);
   m.metalnessNode = float(0.0);
   m.normalNode = bumpMap(stones.oneMinus().mul(near).add(furrows.mul(0.15)), 0.6);
-  return m;
+  return wetten(m, 0.72, 0.8, 0.5);
 }
 
 /** Sausage kerb: weathered yellow paint on the raised hump, scuffed by tyres. */
@@ -182,7 +205,7 @@ export function sausageMaterial() {
   m.colorNode = col;
   m.roughnessNode = rough;
   m.metalnessNode = float(0.0);
-  return m;
+  return wetten(m, 0.78, 0.45, 0.18);
 }
 
 /**
@@ -199,7 +222,7 @@ export function kerbMaterial(stripes, [a, b] = [0xd81e1e, 0xf2f2f2]) {
   if (MOBILE) {
     m.colorNode = paint;
     m.roughnessNode = float(0.55);
-    return m;
+    return wetten(m, 0.8, 0.45, 0.18);
   }
   const p = positionWorld.xz;
   const dist = length(cameraPosition.sub(positionWorld));
@@ -225,7 +248,7 @@ export function kerbMaterial(stripes, [a, b] = [0xd81e1e, 0xf2f2f2]) {
   // bump: low transverse ribs every 0.3 m and chipped paint standing proud of the concrete
   const rib = smoothstep(0.5, 0.2, abs(fract(uv().x.div(0.3)).sub(0.5))).mul(0.35);
   m.normalNode = bumpMap(rib.add(float(1).sub(chip).mul(0.5)).mul(smoothstep(30.0, 6.0, dist)), 0.12);
-  return m;
+  return wetten(m, 0.8, 0.45, 0.18);
 }
 
 /**
@@ -339,7 +362,7 @@ export function grassMaterial(ground = 'grass', forestFloor = false) {
   else if (ground === 'dry' || ground === 'dryfresh') bumpH = bumpH.add(cracks(p, mid, smoothstep(40.0, 8.0, dist)).mul(-0.5).mul(smoothstep(0.55, 0.8, mid)));
   if (!MOBILE) bumpH = bumpH.add(land.floorH.mul(0.8));
   m.normalNode = bumpMap(bumpH, ground === 'desert' ? 0.5 : 0.35);
-  return m;
+  return wetten(m, 0.75, 0.88, 0.5); // wet grass is darker, not a mirror
 }
 
 /**
@@ -436,7 +459,7 @@ export function pavedMaterial({ paint = [0x4a4c50, 0x4a4c50] } = {}) {
   m.roughnessNode = land.rough;
   m.metalnessNode = float(0.0);
   m.normalNode = bumpMap(grain.mul(near), 0.15);
-  return m;
+  return wetten(m, 0.7, 0.4, 0.15);
 }
 
 /**
@@ -488,7 +511,7 @@ export function runoffMaterial(paint = null, pattern = 'diagonal', edge = 8.6) {
   m.roughnessNode = float(paint ? 0.62 : 0.85).sub(grain.mul(0.06));
   m.metalnessNode = float(0.0);
   m.normalNode = bumpMap(grain.mul(near), 0.12);
-  return m;
+  return wetten(m, 0.7, 0.4, 0.15);
 }
 
 /**
