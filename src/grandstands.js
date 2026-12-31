@@ -199,7 +199,7 @@ function concreteMaterial() {
 /**
  * Roof sheeting: painted metal. The top gets only a light dusting; the underside, the only side
  * seen from the track, gets grime and damp at the sides, the front lip and, lighter, the back (the beams' own steel is the steel material; uv runs 0..1 across
- * the whole roof: u along it, v from the back to the front edge), darker and more matte there, patchy.
+ * the whole roof: u along it, v = 0 at the leading edge with the fascia and 1 at the back against the stand), darker and more matte there, patchy.
  */
 function roofMaterial() {
   if (MOBILE) return simpleMaterial(0xe4e6e8, 0.45, 0.3);
