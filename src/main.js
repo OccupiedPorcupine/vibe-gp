@@ -3,6 +3,7 @@ import { uniform, mix, pmremTexture } from 'three/tsl';
 import { Track } from './track.js';
 import { TRACKS } from './tracks/index.js';
 import { Car, MIRROR_LAYER, SHADOW_LAYER, PARKED, setLodScale } from './car.js';
+import { carAssetSettled } from './carAsset.js';
 import { CarPhysics, FUEL } from './physics.js';
 import { Input } from './input.js';
 import { bindTouch } from './touch.js';
@@ -14,8 +15,9 @@ import { Settings } from './settings.js';
 import { setHorizon } from './horizon.js';
 import { RAIN, RAIN_AUTO, wetSpec, wetness, rainI, cloudCover, skyNode, nightSkyNode, twilightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
 import { setFloodMask, nightU, floodU, setGlow, FloodlightPool } from './night.js';
-import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR } from './land.js';
+import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR, SHADOW_HALF } from './land.js';
 import { sunFor, RACE_HOURS, nightAmount, sunsetGlow } from './sun.js';
+const SHADOW_AHEAD = 13; // m: the shadow box's centre ahead of the viewed car
 import { LoadingBar, nextFrame } from './loading.js';
 import { CARDS } from './tracks/cards.js';
 import { TEAMS, teamById, teamLogoCanvas, teamGarage } from './teams.js';
@@ -202,12 +204,12 @@ async function start() {
   const SHADOW_SIZE = MOBILE ? 1024 : 2048;
   sun.shadow.mapSize.setScalar(SHADOW_SIZE);
   const sc = sun.shadow.camera;
-  sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 300;
+  sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF; sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF; sc.near = 1; sc.far = 160;
   // the shadow pass draws the AI cars' low-poly stand-ins (car.js) as well as layer 0; with
   // a layer of its own enabled it no longer copies the main camera's layers
   sc.layers.enable(SHADOW_LAYER);
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.02;
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = 0.01;
   scene.add(sun, sun.target);
 
   // ---- the quality governor (Graphics on Auto or Low; quality.js): when frames stutter it
@@ -344,8 +346,8 @@ async function start() {
     sun.intensity = 2.2 * lightK() * (0.78 + 0.22 * k) * ws + nk.intensity * n * (1 - ws);
     // grazing sun: bigger shadow biases so the long shadows neither acne nor float off their casters
     const grazing = Math.min(4, Math.max(1, 0.5 / Math.max(Math.sin(el * Math.PI / 180), 0.12)));
-    sun.shadow.normalBias = 0.02 * grazing;
-    sun.shadow.bias = -0.0005 * grazing;
+    sun.shadow.normalBias = 0.01 * grazing; // (from the day's base, the box's 0.0002 / 0.01 above)
+    sun.shadow.bias = -0.0002 * grazing;
     if (Math.abs(n - gradeAt) > 0.004) { gradeAt = n; applyGrade(); } // the grade follows the dusk (a twilight race starts on the day look)
     const key = `${Math.round(n * 8)}:${Math.round(el / 4)}`; // (not the weather: a rebake is a 300+ ms frame, so the dusk environment doesn't follow the sky)
     if (key !== duskEnvKey) {
@@ -394,8 +396,8 @@ async function start() {
     floodU.value = 1;
     shadeDay.value = night ? 0 : 1;
     duskDef = null;
-    sun.shadow.normalBias = 0.02;
-    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.01;
+    sun.shadow.bias = -0.0002;
   }
 
   const input = new Input();
@@ -986,6 +988,10 @@ async function start() {
     // stutter on the first frames. The render loop stays paused (`compiling`) until this is
     // done: a frame drawn meanwhile would create every pipeline synchronously, one at a
     // time, ahead of these asynchronous ones, which the GPU process can build in parallel.
+    // ?car=glb: give the model-file body a moment to arrive, so the race starts on it and its
+    // materials are compiled with the rest (src/carAsset.js; a slower load is put on later)
+    await carAssetSettled(3000);
+    if (token !== loadToken) return;
     loading.progress(0.86, 'Compiling shaders');
     await nextFrame();
     try {
@@ -1266,12 +1272,14 @@ async function start() {
     if (watching) car.setDriverView(false);
     input.endFrame();
 
-    // keep the shadow frustum centred on the car
+    // keep the shadow frustum on the car, centred SHADOW_AHEAD m ahead along its heading: the cars to catch are in front, and the chase camera
+    // only 6 m behind
     const p = viewed.position;
     const py = viewed.height;
-    sun.position.set(p.x + keyDir[0] * 100, py + keyDir[1] * 100, p.z + keyDir[2] * 100);
-    sun.target.position.set(p.x, py, p.z);
-    setShadeCentre(p.x, p.z);
+    const cx = p.x + Math.sin(viewed.yaw) * SHADOW_AHEAD, cz = p.z + Math.cos(viewed.yaw) * SHADOW_AHEAD;
+    sun.position.set(cx + keyDir[0] * 100, py + keyDir[1] * 100, cz + keyDir[2] * 100);
+    sun.target.position.set(cx, py, cz);
+    setShadeCentre(cx, cz);
     applyWeather(paused || menu.visible ? 0 : dt);
     if (duskDef) updateDusk((import.meta.env.DEV ? window.__duskFrac : undefined) ?? raceFraction()); // (dev: window.__duskFrac pins the dusk clock for shots)
     floods.update(camera.position, track?.floodStrength);

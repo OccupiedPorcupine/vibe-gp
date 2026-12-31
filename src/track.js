@@ -182,7 +182,7 @@ export class Track {
     wear.wrapS = THREE.RepeatWrapping;
     wear.magFilter = wear.minFilter = THREE.LinearFilter;
     wear.needsUpdate = true;
-    g.add(this.mesh(road, layered(asphaltMaterial({ street: !!sc.city, wear, wearLength: P.N * P.ds }), 1)));
+    g.add(this.mesh(road, layered(asphaltMaterial({ street: !!(sc.street ?? sc.city), wear, wearLength: P.N * P.ds }), 1)));
 
     // kerbs on each side of every corner run (none where the pit wall or pit lane takes their place)
     const kerbMat = layered(kerbMaterial(1 / 4, this.def.kerb?.colors), 2); // one stripe pair every 4 m

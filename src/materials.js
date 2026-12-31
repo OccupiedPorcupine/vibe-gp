@@ -4,12 +4,12 @@ import {
   color, float, vec2, vec3, uv, mix, step, fract, floor, abs, smoothstep, sin,
   positionWorld, positionWorldDirection, mx_noise_float, mx_fractal_noise_float, length, max,
   positionLocal, normalLocal, texture, attribute, cameraPosition, fwidth, bumpMap,
-  positionGeometry, normalGeometry, uniform, mx_worley_noise_float, time, select, fog, atan, exp,
+  positionGeometry, normalGeometry, normalWorld, uniform, mx_worley_noise_float, time, select, fog, atan, exp,
 } from 'three/tsl';
 import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
 import { landSample, landShade } from './land.js';
 import { ANISOTROPY, MOBILE } from './quality.js';
-import { sandRipples, pebbles, cracks } from './groundDetail.js';
+import { sandRipples, pebbles, cracks, alpineFlowers } from './groundDetail.js';
 const WEAR_WIDTH = 32; // = WIDTH_SCALE in trackWear.js (not imported: that pulls the physics into the materials)
 
 /**
@@ -212,7 +212,14 @@ export function gravelMaterial(hex = 0xab9f88) {
   const base = color(hex);
   let c = base.mul(mix(float(0.82), float(1.12), shade.mul(near).add(float(0.5).mul(near.oneMinus()))));
   c = c.mul(mix(float(1.0), float(0.72), smoothstep(0.25, 0.75, stones).mul(near))); // gaps between stones
-  c = c.mul(mix(float(0.86), float(1.04), patches)).mul(mix(float(0.96), float(1.02), furrows));
+  c = c.mul(mix(float(0.72), float(1.1), patches)).mul(mix(float(0.9), float(1.03), furrows));
+  // a second stone colour in drifts (mid-size, so it reads from the chase camera), and darker
+  // ploughed tracks where cars have gone through
+  if (!MOBILE) {
+    const drift = mx_fractal_noise_float(p.mul(0.9), 2).mul(0.5).add(0.5);
+    c = mix(c, c.mul(vec3(0.78, 0.74, 0.7)), smoothstep(0.55, 0.7, drift).mul(0.7));
+    c = mix(c, c.mul(vec3(1.18, 1.14, 1.06)), smoothstep(0.35, 0.2, drift).mul(0.5));
+  }
   m.colorNode = c;
   m.roughnessNode = float(0.95);
   m.metalnessNode = float(0.0);
@@ -291,6 +298,12 @@ export function grassMaterial(ground = 'grass') {
     meadow = mix(meadow, color(0xa9835a), smoothstep(0.58, 0.8, mid).mul(0.55)); // bare soil
     meadow = mix(meadow, color(0x6c7a3c), smoothstep(0.36, 0.14, mid).mul(0.5)); // a green hollow
     lawn = mix(color(0x978f48), color(0xaa9e58), macro.mul(0.6).add(mid.mul(0.4)));
+  } else if (ground === 'alpine') {
+    // Styrian alpine meadow: lush, fresh green with warmer hay-yellow patches and deep hollows
+    meadow = mix(color(0x3f7a2a), color(0x5f9a34), macro);
+    meadow = mix(meadow, color(0x9a9a4c), smoothstep(0.58, 0.82, mid).mul(0.45)); // hay
+    meadow = mix(meadow, color(0x2e5f22), smoothstep(0.42, 0.18, mid).mul(0.5));
+    lawn = mix(color(0x447a2c), color(0x528834), macro.mul(0.6).add(mid.mul(0.4)));
   } else if (ground === 'tropical') {
     // lush wet grass with the red laterite earth showing through where it is bare
     meadow = mix(color(0x2f6a22), color(0x438a2c), macro);
@@ -305,6 +318,10 @@ export function grassMaterial(ground = 'grass') {
     meadow = mix(meadow, color(0x3a5626), smoothstep(0.42, 0.18, mid).mul(0.55));
     // mown: shorter, fresher and more even
     lawn = mix(color(0x447a2c), color(0x528834), macro.mul(0.6).add(mid.mul(0.4)));
+    if (ground === 'parkdry') { // a city park in a dry spell: green grass with straw-coloured worn patches
+      meadow = mix(meadow, color(0x9c9158), smoothstep(0.42, 0.66, mid).mul(0.75));
+      lawn = mix(lawn, color(0x8a9348), smoothstep(0.45, 0.7, mid.mul(0.6).add(macro.mul(0.4))).mul(0.5));
+    }
     if (ground === 'dunes') meadow = mix(meadow, color(0xcdb98e), smoothstep(0.55, 0.8, mid).mul(0.85));
     if (ground === 'city') meadow = mix(meadow, color(0x8f8a80), smoothstep(0.5, 0.75, mid).mul(0.7));
   }
@@ -314,18 +331,26 @@ export function grassMaterial(ground = 'grass') {
   const dir = squareWave(abs(uv().y).div(3.5)).mul(2.0).sub(1.0);
   const view = positionWorld.xz.sub(cameraPosition.xz).normalize();
   const lean = view.dot(vec2(g.x, g.y)).mul(dir); // + = blades lean away from the viewer: lighter
-  const stripeFade = smoothstep(450.0, 120.0, dist).mul(striped).mul(ground === 'desert' ? 0 : 1);
+  const stripeFade = smoothstep(450.0, 120.0, dist).mul(striped).mul(ground === 'desert' ? 0 : ground === 'dry' ? 0.3 : 1);
   c = c.mul(lean.mul(0.16).mul(stripeFade).add(1.0));
 
   // tufts: a little light/dark variation, stronger in the meadow
   const patchy = tnoise(p, 0.25 / 32).a.mul(0.5); // ~4 m wear and growth patches
   const tuft = clump.sub(0.5).add(patchy).mul(mix(float(0.24), float(0.14), mown)).mul(near);
   c = c.mul(tuft.add(1.0));
+  if (ground === 'alpine' && !MOBILE) c = alpineFlowers(p, c, mown.oneMinus(), dist);
   // desert: the ripples also shade the sand the land raster paints over the ground
   const detail = ground === 'desert' && !MOBILE ? sandRipples(p, mid, smoothstep(130.0, 15.0, dist)).sub(0.5).mul(0.3).add(1.0) : float(1);
   const land = landBlend(c, mix(float(0.97), float(0.9), mown), detail);
-  m.colorNode = land.color;
-  m.roughnessNode = land.rough;
+  // steep ground (cut banks, cliffs, the sides of cuttings) is bare rock, whatever the land says:
+  // layered strata by height, tinted per ground
+  const slope = float(1).sub(normalWorld.y);
+  const rockOn = smoothstep(0.09, 0.2, slope).mul(smoothstep(0.3, 0.55, mid));
+  const rockCols = { desert: [0xb39a74, 0x8f7a5a], dry: [0x8b8478, 0x6e675d], tropical: [0x7d5a46, 0x5e4334], city: [0x9a948a, 0x777168] }[ground] ?? [0x7f7a70, 0x5f5a52];
+  const strata = sin(positionWorld.y.mul(2.3).add(mid.mul(6.0))).mul(0.5).add(0.5);
+  const rock = mix(color(rockCols[0]), color(rockCols[1]), strata.mul(0.6).add(clump.mul(0.4))).mul(float(1).sub(near.mul(0.12)));
+  m.colorNode = MOBILE ? land.color : mix(land.color, rock, rockOn);
+  m.roughnessNode = MOBILE ? land.rough : mix(land.rough, float(0.95), rockOn);
   m.metalnessNode = float(0.0);
   // blade-scale bumpiness breaks up the flat, plastic sheen in low sun
   const blades = tnoise(p, 6.0 / 16).b.mul(0.6).add(tnoise(p, 19.0 / 32).a.mul(0.4));
@@ -430,6 +455,13 @@ export function runoffMaterial(paint = null, pattern = 'diagonal', edge = 8.6) {
     c = mix(color(0x3a3b3f), color(0x4a4b4f), grain.mul(0.5).add(patches.mul(0.5)));
     c = mix(c, color(0x2a2b2e), smoothstep(0.65, 0.9, wear).mul(0.6));
   }
+  if (!MOBILE) {
+    // rubber streaks along the track where cars have run wide, and transverse joints every ~22 m
+    const streak = mx_noise_float(vec2(uv().y.mul(0.9), uv().x.mul(0.02))).mul(0.5).add(0.5);
+    c = c.mul(float(1).sub(smoothstep(0.62, 0.85, streak).mul(0.28)));
+    const jd = abs(fract(uv().x.div(22.0)).sub(0.5).abs().sub(0.5)).mul(22.0);
+    c = c.mul(float(1).sub(smoothstep(0.7, 0.15, jd).mul(0.4).mul(smoothstep(70.0, 20.0, dist))));
+  }
   m.colorNode = c;
   m.roughnessNode = float(paint ? 0.62 : 0.85).sub(grain.mul(0.06));
   m.metalnessNode = float(0.0);
@@ -505,9 +537,11 @@ export function wheelCoverMaterial(baseHex, ringHex) {
   return m;
 }
 
-/** Bare carbon's colour: a tiny procedural weave (as a node, to layer decals over). */
-export function carbonColor() {
-  const w = uv().mul(140.0);
+/**
+ * Bare carbon's colour: a tiny procedural weave (as a node, to layer decals over). `w` is the
+ * weave's coordinate, one unit a tow (the code-built car's uvs by default).
+ */
+export function carbonColor(w = uv().mul(140.0)) {
   const weave = step(0.5, fract(w.x.add(floor(w.y).mul(0.5))));
   return mix(color(0x0d0d0f), color(0x1c1c20), weave);
 }
