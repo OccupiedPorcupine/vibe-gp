@@ -336,7 +336,7 @@ export function placeTrees(info, field, stands, trackId, scenery, occupied = nul
       const palm = !conifer && palmShare > 0 && rand() < palmShare;
       let height = conifer ? 15 + rand() * 13 : palm ? 9 + rand() * 7 : 9 + rand() * 9;
       let width = height * (conifer ? 0.75 + rand() * 0.3 : palm ? 0.55 + rand() * 0.2 : 0.8 + rand() * 0.35);
-      if (!conifer && !palm && sc.lowTrees) { height *= sc.lowTrees; width = height * (1.5 + rand() * 0.5); } // low, wide-crowned (acacia, mesquite, ghaf)
+      if (!conifer && !palm && sc.lowTrees) { height *= sc.lowTrees; width = height * (1.2 + rand() * 0.4); } // low, wide-crowned (acacia, mesquite, ghaf)
       (conifer ? items.conifer : palm ? items.palm : items.broadleaf).push({ x: jx, y: s.y - 0.3, z: jz, height, width, yaw: rand() * Math.PI * 2, tint: rand() });
     }
   }
@@ -349,7 +349,7 @@ export function placeTrees(info, field, stands, trackId, scenery, occupied = nul
       const conifer = rand() < sc.conifer * 0.6, palm = !conifer && palmShare > 0 && rand() < palmShare;
       let height = conifer ? 14 + rand() * 10 : palm ? 9 + rand() * 6 : 9 + rand() * 8;
       let width = height * (conifer ? 0.75 : palm ? 0.6 : 0.9);
-      if (!conifer && !palm && sc.lowTrees) { height *= sc.lowTrees; width = height * (1.5 + rand() * 0.5); }
+      if (!conifer && !palm && sc.lowTrees) { height *= sc.lowTrees; width = height * (1.2 + rand() * 0.4); }
       (conifer ? items.conifer : palm ? items.palm : items.broadleaf).push({ x, y: s.y - 0.3, z: jz, height, width, yaw: rand() * Math.PI * 2, tint: rand() });
     };
     for (const row of land.osm.treeRows ?? []) {
