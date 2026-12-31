@@ -166,18 +166,62 @@ export function sausageMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld.xz;
   const scuff = mx_fractal_noise_float(p.mul(2.5), 3).mul(0.5).add(0.5);
-  m.colorNode = mix(color(0xf2c400), color(0x6a5a2a), smoothstep(0.62, 0.9, scuff).mul(0.6));
-  m.roughnessNode = float(0.6);
+  let col = mix(color(0xf2c400), color(0x6a5a2a), smoothstep(0.62, 0.9, scuff).mul(0.6));
+  let rough = float(0.6);
+  if (!MOBILE) {
+    // (#355) chipped paint over grey concrete, rubber streaked along the hump, matte where chipped
+    const dist = length(cameraPosition.sub(positionWorld));
+    const near = smoothstep(60.0, 15.0, dist);
+    const chip = smoothstep(0.56, 0.62, tnoise(p, 1 / 5).r.mul(0.65).add(tnoise(p, 1.4).b.mul(0.35))).mul(near);
+    const rubber = smoothstep(0.45, 0.65, tnoise(vec2(uv().x, uv().y.mul(5.0)), 1 / 9).g).mul(near.mul(0.7).add(0.3));
+    col = mix(col, color(0x8d8b85), chip.mul(0.8));
+    col = mix(col, color(0x1a1918), rubber.mul(0.6));
+    rough = mix(mix(float(0.45), float(0.9), chip), float(0.65), rubber);
+  }
+  m.colorNode = col;
+  m.roughnessNode = rough;
   m.metalnessNode = float(0.0);
   return m;
 }
 
-/** Kerbs: alternating stripes of two colours (red/white by default) along uv.x. */
+/**
+ * Kerbs: alternating stripes of two colours (red/white by default) along uv.x (metres along),
+ * uv.y = metres out from the track edge. Worn paint (#355): chips that show grey concrete
+ * underneath, black rubber streaked along the inside where tyres ride it (glossier where
+ * polished), dust on the outer edge, and a faint rib / chip bump near the camera. All of it
+ * fades with distance to the plain stripes (no shimmer), and Low keeps the flat paint.
+ */
 export function kerbMaterial(stripes, [a, b] = [0xd81e1e, 0xf2f2f2]) {
   const m = new THREE.MeshStandardNodeMaterial();
   const s = squareWave(uv().x.mul(stripes));
-  m.colorNode = mix(color(a), color(b), s);
-  m.roughnessNode = float(0.55);
+  const paint = mix(color(a), color(b), s);
+  if (MOBILE) {
+    m.colorNode = paint;
+    m.roughnessNode = float(0.55);
+    return m;
+  }
+  const p = positionWorld.xz;
+  const dist = length(cameraPosition.sub(positionWorld));
+  const near = smoothstep(70.0, 18.0, dist);
+  const across = uv().y;
+  // paint chips: ~0.5 m patches with ragged edges (fine noise on top), denser towards the track
+  const patch = tnoise(p, 1 / 6).r.mul(0.55).add(tnoise(p, 1.3).b.mul(0.2)).add(tnoise(p, 5.0).a.mul(0.25));
+  const chip = smoothstep(0.58, 0.63, patch.add(smoothstep(1.2, 0.0, across).mul(0.1))).mul(near);
+  // rubber: streaks along the kerb (stretched noise), heaviest on the inside half
+  const streak = tnoise(vec2(uv().x, across.mul(7.0)), 1 / 11).g;
+  const rubber = smoothstep(0.44, 0.64, streak.mul(0.7).add(smoothstep(1.4, 0.0, across).mul(0.5))).mul(near.mul(0.7).add(0.3));
+  // dust and sun-bleach on the outer edge, patchy
+  const dust = smoothstep(0.55, 1.6, across).mul(tnoise(p, 1 / 9).r.mul(0.5).add(0.5)).mul(0.3);
+  let col = mix(paint, color(0x8d8b85).mul(tnoise(p, 3.0).b.mul(0.4).add(0.8)), chip.mul(0.7));
+  col = mix(col, color(0x6a6660), dust);
+  col = mix(col, color(0x161515), rubber.mul(0.75));
+  m.colorNode = col;
+  // fresh paint is satin, bare concrete and dust are matte, rubbed rubber polishes up
+  m.roughnessNode = mix(mix(float(0.5), float(0.9), chip), float(0.62), rubber).add(dust.mul(0.2));
+  m.metalnessNode = float(0.0);
+  // bump: low transverse ribs every 0.3 m and chipped paint standing proud of the concrete
+  const rib = smoothstep(0.5, 0.2, abs(fract(uv().x.div(0.3)).sub(0.5))).mul(0.35);
+  m.normalNode = bumpMap(rib.add(float(1).sub(chip).mul(0.5)).mul(smoothstep(30.0, 6.0, dist)), 0.12);
   return m;
 }
 
