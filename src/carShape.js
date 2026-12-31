@@ -14,47 +14,33 @@
 //   boxGone(car, def)   the part a box stands for has broken off the car
 //   GROUND              the points the car meets the ground with, off its tyres (landings)
 //
-// Box positions come from the damage points (PARTS in damage.js) and the wheel layout
-// (WHEELS in car.js), so each part's position is defined in one place. The heights are
-// fitted to the car model (DEFAULT_SHAPE in car.js): press O in a race to see the boxes.
+// Box positions come from the car model's component zones (carZones.js) and the wheel layout
+// (WHEELS in car.js), so each part's position is defined in one place: press O in a race to see the boxes.
 
 import { WHEELS } from './car.js';
-import { PARTS } from './damage.js';
+import { ZONES } from './carZones.js';
 
-/** Plan-view bounds of the damage points of the named parts. */
-function bounds(...names) {
-  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-  for (const p of PARTS) {
-    if (!names.includes(p.part)) continue;
-    for (const [x, y] of p.pts) {
-      x0 = Math.min(x0, x); x1 = Math.max(x1, x);
-      y0 = Math.min(y0, y); y1 = Math.max(y1, y);
-    }
-  }
-  return { x0, x1, y0, y1 };
-}
-
-// Heights above the road (m), fitted to the car model
-const H = {
-  body: [0, 0.95], // floor up to the engine cover (the airbox pokes a little above)
-  gearbox: [0, 0.8], // the diffuser up to the engine cover's tail (the fin pokes above)
-  nose: [0.1, 0.55],
-  wing: [0.04, 0.36], // front wing: the endplate's foot to its top
-  rearWing: [0.6, 1.12], // rear wing: the endplate's foot to the flap's top
-};
-const NOSE = { tip: 2.95, halfWidth: 0.2 }; // the nose runs over the front wing to its tip
-// The car narrows behind the sidepods to the floor's edge by the rear tyres (±0.55 m), so
-// the body is two boxes: the full-width floor and sidepods, and the narrow gearbox behind.
-const WAIST = -1.3; // m: where the floor narrows (its edge point at -1.3, 0.55 in PARTS)
-
-const outline = bounds('floor', 'sidepod', 'engine'); // the floor edge, sidepods and gearbox
-const body = { ...outline, x0: WAIST };
-// the gearbox reaches back to the crash structure, and out to the floor's edge behind the waist
-let tail = 0;
-for (const p of PARTS) if (p.part === 'floor') for (const [x, y] of p.pts) if (x <= WAIST) tail = Math.max(tail, Math.abs(y));
-const gearbox = { x0: outline.x0, x1: WAIST, y0: -tail, y1: tail };
-const wing = bounds('wing'); // both halves; each box takes one side
-const rear = bounds('rearWing');
+// The boxes are fitted to the car model's component zones (carZones.js: the bounding box of
+// each part of the model file, scripts/fit-zones.mjs; #353 stage 2). A few numbers the zones
+// can't give (a box's outline is not a part's) are set here, each from the file's width profile.
+const Z = ZONES;
+const union = (...ids) => ({
+  x: [Math.min(...ids.map((i) => Z[i].x[0])), Math.max(...ids.map((i) => Z[i].x[1]))],
+  y: [Math.min(...ids.map((i) => Z[i].y[0])), Math.max(...ids.map((i) => Z[i].y[1]))],
+  h: [Math.min(...ids.map((i) => Z[i].h[0])), Math.max(...ids.map((i) => Z[i].h[1]))],
+});
+const NOSE = { halfWidth: 0.2 }; // the tub's half width from the nose back to where it widens (the file's survival cell: 0.21 m at 1.45, 0.16 m at its tip)
+const BODY_FRONT = 1.2; // m: where the body (tub, sidepods, floor) gives way to the narrow nose: the survival cell is 0.52 m out here and 0.21 m at 1.45
+const TAIL_TOP = 0.81; // m: the engine cover's height over the gearbox (at 1.55 m behind the CoG; it rises to 1.04 m at the cockpit)
+// the floor narrows behind the sidepods to the diffuser: the body is two boxes, the full-width floor
+// and sidepods, and the narrow gearbox behind
+const WAIST = Z.diffuser.x[1];
+const podSide = union('sidepodL', 'sidepodR', 'floorEdgeL', 'floorEdgeR');
+const bodyBox = { x: [WAIST, BODY_FRONT], y: [-podSide.y[1], podSide.y[1]], h: [0, Math.max(Z.sidepodL.h[1], Z.engineCover.h[1])] }; // (down to the road: the plank and the floor skirts, a thin piece of debris)
+const tailBox = { x: [Z.engineCover.x[0], WAIST], y: [-Z.engineCover.y[1], Z.engineCover.y[1]], h: [0, TAIL_TOP] };
+const noseBox = { x: [BODY_FRONT, Z.nose.x[1]], y: [-NOSE.halfWidth, NOSE.halfWidth], h: [Z.survivalCell.h[0], 0.6] };
+const wingBox = union('frontWingL', 'frontFlapL', 'frontEndplateL'); // one half (the right is its mirror)
+const rearBox = union('rearWing', 'rearFlap', 'rearEndplateL', 'rearEndplateR');
 const CORNER = ['FL', 'FR', 'RL', 'RR'];
 
 /**
@@ -66,12 +52,12 @@ const CORNER = ['FL', 'FR', 'RL', 'RR'];
  * kind: 'solid' parts push cars apart, 'fragile' ones (wings) mostly break, 'wheel's push.
  */
 export const BOXES = [
-  { name: 'body', part: 'body', i: null, kind: 'solid', x0: body.x0, x1: body.x1, y0: body.y0, y1: body.y1, h0: H.body[0], h1: H.body[1] },
-  { name: 'gearbox', part: 'gearbox', i: null, kind: 'solid', x0: gearbox.x0, x1: gearbox.x1, y0: gearbox.y0, y1: gearbox.y1, h0: H.gearbox[0], h1: H.gearbox[1] },
-  { name: 'nose', part: 'nose', i: null, kind: 'solid', x0: body.x1, x1: NOSE.tip, y0: -NOSE.halfWidth, y1: NOSE.halfWidth, h0: H.nose[0], h1: H.nose[1] },
-  { name: 'wingL', part: 'wing', i: 0, kind: 'fragile', x0: wing.x0, x1: wing.x1, y0: NOSE.halfWidth, y1: wing.y1, h0: H.wing[0], h1: H.wing[1] },
-  { name: 'wingR', part: 'wing', i: 1, kind: 'fragile', x0: wing.x0, x1: wing.x1, y0: wing.y0, y1: -NOSE.halfWidth, h0: H.wing[0], h1: H.wing[1] },
-  { name: 'rearWing', part: 'rearWing', i: null, kind: 'fragile', x0: rear.x0, x1: rear.x1, y0: rear.y0, y1: rear.y1, h0: H.rearWing[0], h1: H.rearWing[1] },
+  { name: 'body', part: 'body', i: null, kind: 'solid', x0: bodyBox.x[0], x1: bodyBox.x[1], y0: bodyBox.y[0], y1: bodyBox.y[1], h0: bodyBox.h[0], h1: bodyBox.h[1] },
+  { name: 'gearbox', part: 'gearbox', i: null, kind: 'solid', x0: tailBox.x[0], x1: tailBox.x[1], y0: tailBox.y[0], y1: tailBox.y[1], h0: tailBox.h[0], h1: tailBox.h[1] },
+  { name: 'nose', part: 'nose', i: null, kind: 'solid', x0: noseBox.x[0], x1: noseBox.x[1], y0: noseBox.y[0], y1: noseBox.y[1], h0: noseBox.h[0], h1: noseBox.h[1] },
+  { name: 'wingL', part: 'wing', i: 0, kind: 'fragile', x0: wingBox.x[0], x1: wingBox.x[1], y0: NOSE.halfWidth, y1: wingBox.y[1], h0: wingBox.h[0], h1: wingBox.h[1] },
+  { name: 'wingR', part: 'wing', i: 1, kind: 'fragile', x0: wingBox.x[0], x1: wingBox.x[1], y0: -wingBox.y[1], y1: -NOSE.halfWidth, h0: wingBox.h[0], h1: wingBox.h[1] },
+  { name: 'rearWing', part: 'rearWing', i: null, kind: 'fragile', x0: rearBox.x[0], x1: rearBox.x[1], y0: rearBox.y[0], y1: rearBox.y[1], h0: rearBox.h[0], h1: rearBox.h[1] },
   ...WHEELS.map((w, c) => ({
     name: `wheel${CORNER[c]}`, part: 'tyre', i: c, kind: 'wheel',
     x0: w.x - w.r, x1: w.x + w.r, y0: w.y - w.w / 2, y1: w.y + w.w / 2, h0: 0, h1: 2 * w.r,
@@ -92,7 +78,7 @@ export const GROUND = [
   ...WHEELS.map((w, c) => ({
     name: `wheel${CORNER[c]}`, x: w.x, y: w.y + (Math.sign(w.y) * w.w) / 2, h: 0, wheel: c, part: 'tyre', side: c, def: box(`wheel${CORNER[c]}`),
   })),
-  ...[0, 1].map((s) => ({ name: `tail${s ? 'R' : 'L'}`, x: gearbox.x0, y: s ? gearbox.y0 : gearbox.y1, h: TAIL, wheel: null, part: 'floor', side: s, def: box('gearbox') })),
+  ...[0, 1].map((s) => ({ name: `tail${s ? 'R' : 'L'}`, x: tailBox.x[0], y: s ? tailBox.y[0] : tailBox.y[1], h: TAIL, wheel: null, part: 'floor', side: s, def: box('gearbox') })),
   ...[0, 1].map((s) => {
     const def = box(s ? 'wingR' : 'wingL');
     return { name: `wingTip${s ? 'R' : 'L'}`, x: def.x1, y: s ? def.y0 : def.y1, h: def.h0, wheel: null, part: 'wing', side: s, def };

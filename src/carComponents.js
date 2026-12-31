@@ -43,7 +43,7 @@ export const COMPONENTS = Object.freeze([
   { id: 'rearFlap', group: 'rearWing', i: null, kind: 'carbon', off: 'rearWingBreak', own: false },
   { id: 'powerUnit', group: 'engine', i: null, kind: 'unit', off: 'engineDead', own: true },
   { id: 'gearbox', group: 'engine', i: null, kind: 'unit', off: 'engineDead', own: false },
-  { id: 'floor', group: 'floor', i: null, kind: 'carbon', off: null, own: false }, // the centre: the mean of the two edges
+  { id: 'floor', group: 'floor', i: null, kind: 'carbon', off: null, own: false }, // the centre: the worse of the two edges
   { id: 'diffuser', group: 'floor', i: null, kind: 'carbon', off: null, own: false },
   ...corners((c, i) => [
     { id: `suspension${c}`, group: 'suspension', i, kind: 'metal', off: 'suspensionBroken', own: true },
