@@ -63,6 +63,27 @@ On High (not Auto, Low or the light profile) the main view goes through a post-p
 
 With the pipeline on, the main view's scene pass runs nested inside the pipeline's render call. `?perf=1` still counts it as the main view, not as a shadow map.
 
+## Shader branches: only pay for the pixels that need a detail
+
+A ground detail that covers a few pixels (the forest floor on wooded cells, the alpine flowers on rough meadow) should not cost every ground pixel. Put it in a branch so the cost follows what is on screen. Forest floor #397: +0.14 to +0.24 ms GPU before, none after. The pattern (`landBlend` in `src/materials.js`, `alpineFlowers` in `src/groundDetail.js`):
+
+```js
+const body = Fn(() => {
+  const a = someSample.toVar();        // read everything the branch needs first
+  const out = a.toVar();
+  If(weight.greaterThan(0.001), () => {
+    out.assign(/* the expensive detail */);
+  });
+  return out;
+})();
+```
+
+- **`If` only works inside a `Fn`.** Called while a material is being built it fails with `Cannot read properties of null (reading 'If')`.
+- **No plain texture reads inside the branch.** WGSL needs `textureSample` in uniform control flow, so a texture-derived node first used inside an `If` fails to compile on WebGPU. Take explicit gradients from outside (`const dpx = dFdx(p).toVar()` and `dpy`) and sample with `texture(tex, uv).grad(dpx.mul(s), dpy.mul(s))`, and `toVar()` every texture-derived value you use inside, before the `If`. Texture-free work (hashes like `pebbles`) is fine in the branch.
+- **Don't capture a variable you reassign afterwards.** The `Fn` body runs later, at build time. If it reads a `let` that was reassigned to the branch's own output, TSL reports `Recursion detected` and writes invalid WGSL. Copy the input to a `const` before building the `Fn` (`const rgbIn = rgb`).
+- **Check on headed WebGPU, not just headless WebGL.** The `?webgl=1` path compiles GLSL, which accepts all of the above, so none of these fail there. Run `GPU=1` off-screen headed Chrome (`--enable-unsafe-webgpu`) and look for console `error`/`warning` lines from `THREE.WebGPURenderer` or `Error while parsing WGSL`.
+- **Measure.** A branch can cost more than it saves on a GPU that runs both sides in a wave. Compare `perf-bench` GPU at `AI=0` over several interleaved runs, before and after.
+
 ## Static scenery
 
 Once a circuit is built, `Track` merges and freezes its scenery (`src/staticScene.js`):
