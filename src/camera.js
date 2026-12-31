@@ -11,6 +11,10 @@ const MODES = ['chase', 'far', 'cockpit', 'driver', 'tv'];
 // codeLift: the code-built car (?car=code, or until the model file is in) has its halo's hoop
 // higher over the driver: the eye sits that much higher in it, so the hoop still shows.
 export const DRIVER_CAM = { eye: [0, 0.755, -0.03], look: [0, -2.8, 20], fov: 58, speedFov: 5, codeLift: 0.05 };
+// The T-cam (body frame): high over the airbox and a little behind it, looking a few degrees down,
+// so the halo is a low arc across the bottom of the view with the nose and front wing showing
+// over its front, and the mirrors clear of the corners.
+const TCAM = { pos: [0, 1.5, -0.75], look: [0, -0.4, 20] };
 // the chase cams follow a car into the air a little behind, like a TV camera operator
 const AIR_FOLLOW = 3; // 1/s
 
@@ -79,8 +83,8 @@ export class CameraRig {
         // slope and the whole car's turn in the air, not the body's pitch/roll on its springs
         const chassis = visual.tilt ?? visual.group;
         chassis.updateWorldMatrix(true, false);
-        targetPos = chassis.localToWorld(new THREE.Vector3(0, 1.22, -0.3));
-        targetLook = chassis.localToWorld(new THREE.Vector3(0, 0.6, 20));
+        targetPos = chassis.localToWorld(new THREE.Vector3(...TCAM.pos));
+        targetLook = chassis.localToWorld(new THREE.Vector3(...TCAM.look));
         stiffness = 1000; // rigidly mounted
         break;
       }
