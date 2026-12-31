@@ -150,7 +150,7 @@ const liveries = new Map(); // 'file size' -> { tex, ready (resolves to tex, or 
 /** The livery texture for `car`'s team (loading it once). */
 export function liveryOf(car) {
   const big = !car.ai && !MOBILE, size = MOBILE && car.ai ? LIVERY_LOW : Infinity;
-  const url = query().get('liveryurl') ?? liveryUrl(car.team.id, big);
+  const url = liveryUrl(car.team.id, big);
   let l = liveries.get(`${url} ${size}`);
   if (!l) {
     const tex = new THREE.Texture();
