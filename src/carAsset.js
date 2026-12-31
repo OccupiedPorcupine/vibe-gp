@@ -43,7 +43,7 @@ const COVERS = {
 // The flaps the active aero swings (car.setActiveAero turns their parts about x). The code puts
 // each pivot on its own flap's leading edge; the file's flaps sit elsewhere, so the pivot moves
 // to the file's first flap's leading edge, at the code pivot's span station.
-const HINGED = ['frontFlapL', 'frontFlapR', 'rearFlap'];
+export const HINGED = ['frontFlapL', 'frontFlapR', 'rearFlap'];
 const CORNERS = ['FL', 'FR', 'RL', 'RR'];
 // The mirror glass in the file's housings (measured off its mirrorL node; the right one mirrors
 // it): the left glass's centre, size, and the toe of the housing's back face (outer end aft)
@@ -289,7 +289,11 @@ function rehinge(part, node) {
   if (!hinge) return;
   const inner = part.children[0];
   // pivot P, inner offset -old: a point v sits at P + R (v - old); keep that with the new hinge
-  const shift = hinge.clone().add(inner.position); // hinge - old
+  const shift = hinge.clone().add(inner.position); // hinge - old, in the part's frame
+  // its debris box (car.setDebrisBoxes: the centre in the part's frame) stays where it was: the
+  // frame moves by shift (a fresh object: the box may be shared with a copy of the part)
+  const d = part.userData.debris;
+  if (d) part.userData.debris = { ...d, c: [d.c[0] - shift.x, d.c[1] - shift.y, d.c[2] - shift.z] };
   part.position.add(shift.applyQuaternion(part.quaternion));
   inner.position.copy(hinge).negate();
 }

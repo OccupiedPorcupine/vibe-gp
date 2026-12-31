@@ -9,6 +9,7 @@
 //   &aero=1: active aero in straight-line mode (flaps open); &explode=0.4: the parts spread apart;
 //   &damage=1: a damaged car with its broken parts beside it (see damageTest);
 //   &boxes=1: the collision boxes and damage points over it
+//   &debrischeck=1 (with &car=glb): skinning leaves every debris box where it was (see debrisCheck)
 //   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
 //   &car=glb: the model-file body (src/carAsset.js); &carurl=<url> another file
 //   view=shots: the fixed camera rig (src/carShots.js, scripts/car-shots.mjs) as a grid;
@@ -26,7 +27,7 @@ import { GTCar } from './gtCar.js';
 import { BOXES } from './carShape.js';
 import { PARTS } from './damage.js';
 import { SHOT_VIEWS, SHOT_ORDER } from './carShots.js';
-import { carAssetWanted, carAssetSettled } from './carAsset.js';
+import { carAssetWanted, carAssetSettled, HINGED } from './carAsset.js';
 
 setDecalResolution(4200); // close-ups for comparing against photos: the logos at full sharpness
 
@@ -114,7 +115,9 @@ async function main() {
   scene.add(car.group);
   car.update(PARKED, 0, gt ? 'orange' : undefined);
   // ?car=glb: the model-file body (src/carAsset.js), once loaded (or the code-built car if it fails)
+  const debris = carAssetWanted() && !gt && q.has('debrischeck') ? debrisCentres(car) : null;
   if (carAssetWanted() && !gt) await carAssetSettled(20000);
+  if (debris) debrisCheck(car, debris);
   if (q.has('lod') && car.setLodLevel) car.setLodLevel(+q.get('lod'), true);
   if (q.has('aero') && car.setActiveAero) car.setActiveAero(+q.get('aero') || 1); // active aero opened
   if (q.has('explode') && car.parts) explode(car, +q.get('explode') || 0.4);
@@ -227,6 +230,36 @@ function damageTest(car, scene) {
     p.obj.position.set(i % 2 ? -1.6 : 1.6, 0.15, 1.8 - i * 1.1);
     p.obj.rotation.set(0, 0, 0);
   });
+}
+
+/**
+ * &debrischeck=1 (with &car=glb): skinning the car with the file must leave every part's debris
+ * box (userData.debris, see car.setDebrisBoxes) where it was in the world, the re-hinged flaps'
+ * (carAsset.js HINGED) included. A flap with no box of its own gets a probe box first, so its
+ * pivot move is covered too. Logs and sets window.__debrisCheck { ok, worst (m), parts }.
+ */
+function debrisCentres(car) {
+  for (const id of HINGED) car.parts[id].userData.debris ??= { c: [0.03, 0.02, -0.05], h: [0.05, 0.3, 0.05], probe: true };
+  car.group.updateMatrixWorld(true);
+  const at = {};
+  for (const [id, p] of Object.entries(car.parts)) {
+    if (p.userData.debris) at[id] = new THREE.Vector3().fromArray(p.userData.debris.c).applyMatrix4(p.matrixWorld);
+  }
+  return at;
+}
+function debrisCheck(car, before) {
+  car.group.updateMatrixWorld(true);
+  const parts = {};
+  let worst = 0;
+  for (const [id, was] of Object.entries(before)) {
+    const p = car.parts[id];
+    const now = new THREE.Vector3().fromArray(p.userData.debris.c).applyMatrix4(p.matrixWorld);
+    const d = now.distanceTo(was);
+    worst = Math.max(worst, d);
+    parts[id] = { mm: +(d * 1000).toFixed(3), hinged: HINGED.includes(id), probe: !!p.userData.debris.probe };
+  }
+  window.__debrisCheck = { ok: worst < 0.001, worst, skinned: !!car.assetSkinned, parts };
+  console.log(`car model debris check: ${JSON.stringify(window.__debrisCheck)}`);
 }
 
 /**
