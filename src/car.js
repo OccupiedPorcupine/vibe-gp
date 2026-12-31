@@ -1252,11 +1252,29 @@ export class Car {
   }
 
   setDriverView(on, dash) {
-    if (this.driverView !== on) {
+    // (again once the model file's meshes are in: they come after the view may be on)
+    if (this.driverView !== on || this.driverViewSwaps !== this.lodSwaps) {
       this.driverView = on;
+      this.driverViewSwaps = this.lodSwaps;
       for (const m of this.helmet) m.visible = !on;
+      for (const m of this.headrestMeshes()) m.visible = !on;
     }
     if (on && dash && this.wheel) this.wheel.update(dash.car, dash.info, dash.dt);
+  }
+
+  /**
+   * The model file's headrest, at every level and merged or not (setAssetLods): the padding round
+   * the helmet the driver view's eye sits in, from beside the head forward past the shoulders, so
+   * close to the eye it walls off the sides of the view. Hidden with the helmet.
+   */
+  headrestMeshes() {
+    const out = [];
+    for (const s of this.lodSwaps ?? []) {
+      for (const list of [...s.levels, ...(s.whenMerged ?? [])]) {
+        for (const m of list) if (m.name === 'headrest' || (m.userData.merged?.length && m.userData.merged.every((n) => n === 'headrest'))) out.push(m);
+      }
+    }
+    return out;
   }
 
   /** Free GPU resources (call after removing the car from the scene). */
