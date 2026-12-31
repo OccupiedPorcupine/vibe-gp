@@ -38,9 +38,10 @@ function chooseSites(P) {
   const N = P.N, ds = P.ds;
   const sites = [];
   const out = (i, side) => (side > 0 ? P.wallL[i] + P.tyreL[i] : P.wallR[i] + P.tyreR[i]);
+  let back = 0; // extra setback of the listed stand being placed (a real one stands further from the wall)
   const frame = (i, side) => {
     const lx = P.leftX(i) * side, lz = P.leftZ(i) * side;
-    const d = out(i, side) + SETBACK;
+    const d = out(i, side) + SETBACK + back;
     return { ox: P.px[i] + lx * d, oz: P.pz[i] + lz * d, ax: P.tx[i], az: P.tz[i], dx: lx, dz: lz };
   };
   // nearest centreline sample within 60 m (null if none): a spatial grid, as
@@ -102,12 +103,12 @@ function chooseSites(P) {
     const d = Math.hypot(f.ox + f.dx * depth / 2 - (o.f.ox + o.f.dx * o.depth / 2), f.oz + f.dz * depth / 2 - (o.f.oz + o.f.dz * o.depth / 2));
     return d > (L + o.L) / 2 + standGap;
   });
-  const tryAdd = (i, side, lengths, rows, main) => {
+  const tryAdd = (i, side, lengths, rows, main, fill) => {
     const depth = rows * ROW_DEPTH;
     for (const L of lengths) {
       const f = fits(i, side, L, depth);
       if (f && clearOfOthers(f, L, depth)) {
-        sites.push({ i, side, L, rows, depth, main, f });
+        sites.push({ i, side, L, rows, depth, main, f, fill });
         return true;
       }
     }
@@ -123,6 +124,8 @@ function chooseSites(P) {
     P.resolveEntries(real, (i0, sgn, a, b, e) => {
       if (!sgn) return;
       const rows = e[4] ?? 12, total = (b - a) * ds;
+      back = e[5] ?? 0;
+      const fill = e[6]; // crowd fill 0..1 (default 0.8, 0.92 in a main stand)
       let lo = Infinity, hi = -Infinity;
       for (let d = a; d <= b; d++) {
         const h = P.roadY(P.wrap(i0 + d), sgn * 1000);
@@ -135,9 +138,10 @@ function chooseSites(P) {
       for (let k = 0; k < n; k++) {
         const mid = P.wrap(i0 + a + Math.round(((k + 0.5) * each) / ds));
         const L = Math.max(24, each - 2);
-        tryAdd(mid, sgn, [L, L * 0.8, L * 0.6, L * 0.4], rows, k === 0 && rows >= 14);
+        tryAdd(mid, sgn, [L, L * 0.8, L * 0.6, L * 0.4], rows, k === 0 && rows >= 14, fill);
       }
     });
+    back = 0;
     return sites;
   }
 
@@ -461,7 +465,7 @@ export function buildGrandstands(P, group, land = null) {
     footprints.push({ ox: f.ox, oz: f.oz, ax: f.ax, az: f.az, dx: f.dx, dz: f.dz, L, depth: geo.depth, top: geo.roofTop }); // (top: the roof's highest point above the stand's floor)
 
     // crowd: fuller in the main stand; each stand leans towards one colour (team fans)
-    const fill = site.main ? 0.92 : 0.8;
+    const fill = site.fill ?? (site.main ? 0.92 : 0.8);
     const favourite = SHIRTS[Math.floor(rand() * 5)];
     for (let r = 0; r < rows; r++) {
       for (let x = -L / 2 + 0.4; x <= L / 2 - 0.4; x += SEAT_PITCH) {
