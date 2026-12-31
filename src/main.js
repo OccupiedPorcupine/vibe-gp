@@ -1280,7 +1280,9 @@ async function start() {
     (watching?.car ?? car).setDriverView(driverView, driverView && {
       car: viewed,
       dt: paused ? 0 : dt,
-      info: view ? { position: view.position, cars: race.entries.length, lap: view.lap, laps: race.laps } : { lap: timer.lap },
+      // (the lap delta is your own: the timer runs for the player's car)
+      info: view ? { position: view.position, cars: race.entries.length, lap: view.lap, laps: race.laps, delta: watching ? null : timer.delta }
+        : { lap: timer.lap, delta: timer.delta },
     });
     if (watching) car.setDriverView(false);
     input.endFrame();
