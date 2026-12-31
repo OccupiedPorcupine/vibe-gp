@@ -5,10 +5,11 @@
 import * as THREE from 'three/webgpu';
 import {
   color, float, vec2, vec3, uv, mix, step, fract, abs, smoothstep, fwidth, floor, hash, length,
-  positionWorld, mx_noise_float,
+  positionWorld, positionLocal, positionGeometry, instanceIndex, mx_noise_float, cameraPosition, bumpMap, max,
 } from 'three/tsl';
 import { ribbonGeometry, boxGeometry } from './geometry.js';
-import { squareWave } from './materials.js';
+import { squareWave, tnoise } from './materials.js';
+import { MOBILE } from './quality.js';
 import { adBoardColor, AD_ASPECT } from './ads.js';
 import { WALL_THICKNESS, flagRuns } from './trackPath.js';
 
@@ -121,8 +122,31 @@ export function concreteWallMaterial([ca, cb] = [0xc81414, 0xf5f5f5], seed = 0) 
   const stripe = squareWave(along.div(3.0)); // filtered: seen far along the wall from the cockpit
   const band = step(0.96, h);
   c = mix(c, mix(color(ca), color(cb), stripe), band);
+  let rough = mix(float(0.85), float(0.45), inAd); // boards are glossy vinyl
+  if (!MOBILE) {
+    // (#355) formwork joints, pitting, tyre-height scrapes, rain streaks and a fine bump; near the camera only
+    const dist = length(cameraPosition.sub(positionWorld));
+    const near = smoothstep(45.0, 12.0, dist);
+    const face = vec2(along, h); // metres along, metres up
+    const jw = max(fwidth(along), 1e-4).mul(1.5).add(0.012);
+    const joint = smoothstep(jw, 0.0, abs(fract(along.div(2.4)).sub(0.5).abs().sub(0.5)).mul(2.4)).mul(float(1).sub(inAd));
+    const pitN = tnoise(face, 0.45).a;
+    // sparser (threshold 0.62-0.74: at 0.56 the pits merged into camouflage blobs at 5-10 m) and gone beyond ~12 m; closer in they stay
+    const pit = smoothstep(0.62, 0.74, pitN).mul(smoothstep(14.0, 3.0, dist)).mul(float(1).sub(inAd));
+    const scrape = smoothstep(0.55, 0.75, tnoise(vec2(along.div(7.0), h.mul(2.2)), 1.0).g).mul(smoothstep(0.15, 0.3, h)).mul(smoothstep(0.85, 0.6, h)).mul(near).mul(float(1).sub(inAd));
+    const rain = tnoise(vec2(along.mul(2.5), h.mul(0.25)), 1.0).r.sub(0.5).mul(float(0.5).add(h.mul(-0.3))); // vertical stains
+    c = c.mul(float(1).add(rain.mul(float(3.0).mul(float(1).sub(inAd)))));
+    c = mix(c, color(0x3a3835), joint.mul(0.45).add(pit.mul(0.3)));
+    c = mix(c, color(0x1c1b1a), scrape.mul(0.4));
+    m.roughnessNode = rough.sub(scrape.mul(0.12)).add(pit.mul(0.1));
+    const bumpH = pitN.mul(0.25).add(pit.mul(-0.6)).add(joint.mul(-0.5)).mul(near);
+    m.normalNode = bumpMap(bumpH, 0.05);
+    m.colorNode = c;
+    m.metalnessNode = float(0.0);
+    return m;
+  }
   m.colorNode = c;
-  m.roughnessNode = mix(float(0.85), float(0.45), inAd); // boards are glossy vinyl
+  m.roughnessNode = rough;
   m.metalnessNode = float(0.0);
   return m;
 }
@@ -140,6 +164,18 @@ function beltMaterial([ca, cb]) {
   const wear = smoothstep(0.3, 0.0, v).mul(0.4); // rubber marks low down
   m.colorNode = mix(c, color(0x1a1a1a), wear);
   m.roughnessNode = float(0.75);
+  if (!MOBILE) {
+    // (#355) rubber: dust on the upper panels, a sheen that varies along the belt, straps standing proud
+    const dist = length(cameraPosition.sub(positionWorld));
+    const near = smoothstep(45.0, 10.0, dist);
+    const vm = v.mul(1.56); // metres up the belt
+    const dustN = tnoise(vec2(along, vm), 0.2).r.mul(0.65).add(tnoise(vec2(along, vm), 0.6).b.mul(0.35));
+    const dust = smoothstep(0.5, 0.64, dustN).mul(smoothstep(0.1, 0.8, v)).mul(0.35);
+    const smear = smoothstep(0.55, 0.7, tnoise(vec2(along.mul(0.12), vm.mul(0.8)), 1.0).g).mul(0.2); // dark rubber smears
+    m.colorNode = mix(mix(mix(c, color(0x8a7f6a), dust), color(0x1a1a1a), smear), color(0x1a1a1a), wear);
+    m.roughnessNode = float(0.62).add(tnoise(vec2(along, vm), 0.3).g.mul(0.3)).add(dust.mul(0.2));
+    m.normalNode = bumpMap(strap.mul(0.6).add(tnoise(vec2(along, vm), 0.4).a.mul(0.15)).mul(near), 0.06);
+  }
   return m;
 }
 
@@ -160,6 +196,15 @@ function tyreTopMaterial() {
   const c = mix(mix(gap, hole, smoothstep(0.31, 0.29, r)), rubber, tread);
   m.colorNode = c;
   m.roughnessNode = float(0.9);
+  if (!MOBILE) {
+    // (#355) dusty tyre tops, and the tread ring raised so the stacks read as tyres, not discs
+    const dist = length(cameraPosition.sub(positionWorld));
+    const near = smoothstep(40.0, 8.0, dist);
+    const dust = smoothstep(0.45, 0.7, tnoise(uv(), 1 / 2.5).r).mul(0.5);
+    m.colorNode = mix(c, color(0x7d7360), dust.mul(tread).mul(float(1).sub(painted)));
+    m.roughnessNode = float(0.85).add(dust.mul(0.1));
+    m.normalNode = bumpMap(tread.mul(0.8).add(tnoise(uv(), 0.4).a.mul(0.2)).mul(near), 0.05);
+  }
   return m;
 }
 
@@ -182,9 +227,24 @@ function fenceMaterial() {
   const wires = float(1).sub(float(1).sub(line(a, float(0.08))).mul(float(1).sub(line(b, float(0.08)))));
   const cables = line(uv().y.div(0.4), float(0.03));
   const alpha = float(1).sub(float(1).sub(wires).mul(float(1).sub(cables)));
-  m.colorNode = color(0x8c9094);
-  m.metalnessNode = float(0.6);
-  m.roughnessNode = float(0.45);
+  if (MOBILE) {
+    m.colorNode = color(0x8c9094);
+    m.metalnessNode = float(0.6);
+    m.roughnessNode = float(0.45);
+  } else {
+    // (#355) galvanised wire: bright zinc in patches, duller and darker where it's aged, rust-brown specks and grime
+    // low down; one colour for both faces (this stays a single transparent pass). Smooth patches only, no fine
+    // texture on the wire itself (it's mostly a line a pixel wide).
+    const patch = tnoise(vec2(uv().x, uv().y.mul(0.5)), 0.12).r.mul(0.6).add(tnoise(vec2(uv().x, uv().y), 0.5).b.mul(0.4));
+    const aged = smoothstep(0.4, 0.7, patch);
+    const low = smoothstep(1.6, 0.0, uv().y);
+    const rustSpeck = smoothstep(0.58, 0.7, tnoise(vec2(uv().x, uv().y), 0.9).a).mul(low);
+    let zinc = mix(color(0x9ea3a7), color(0x80858a), aged.mul(0.6));
+    zinc = mix(zinc, color(0x6b4a33), rustSpeck.mul(0.5));
+    m.colorNode = mix(zinc, zinc.mul(0.75), low.mul(0.5));
+    m.metalnessNode = mix(float(0.75), float(0.45), aged);
+    m.roughnessNode = mix(float(0.32), float(0.6), aged).add(rustSpeck.mul(0.15));
+  }
   m.opacityNode = alpha.mul(0.9);
   m.transparent = true;
   m.depthWrite = false;
@@ -193,6 +253,33 @@ function fenceMaterial() {
   // twice, back faces then front. The same colour either side and no depth writes, so the
   // order they blend in doesn't show
   m.forceSinglePass = true;
+  return m;
+}
+
+/**
+ * Fence posts, hot-dip galvanised (#355): zinc spangle patches, each post a little different in
+ * age (hash of its instance), rust at the foot and rain streaks down the shaft, a fine bump near
+ * the camera. Low keeps the flat steel.
+ */
+function postMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial({ color: 0x6d7175, roughness: 0.5, metalness: 0.7 });
+  if (MOBILE) return m;
+  const dist = length(cameraPosition.sub(positionWorld));
+  const near = smoothstep(50.0, 12.0, dist);
+  const age = hash(instanceIndex.toFloat().add(7919.0)); // 0..1 per post
+  const y = positionLocal.y;
+  const sp = tnoise(vec2(positionLocal.x.add(positionLocal.z), y), 0.5).b; // spangle: ~3 cm patches
+  const spangle = smoothstep(0.35, 0.65, sp);
+  const foot = smoothstep(1.5, 0.75, positionGeometry.y); // the post's own height (0.75 at its foot); positionLocal.y is world y here, the instance matrix is already applied
+  const rustAmt = foot.mul(smoothstep(0.2, 0.9, age)).mul(near.mul(0.7).add(0.3));
+  const streak = smoothstep(0.5, 0.7, tnoise(vec2(positionLocal.x.add(positionLocal.z).mul(9.0), y.mul(0.15)), 1.0).g).mul(age).mul(0.35);
+  let c = mix(mix(color(0x9ea3a7), color(0x7b8084), spangle), color(0x5c5f62), age.mul(0.5));
+  c = mix(c, color(0x6a4630), rustAmt.mul(0.75));
+  c = mix(c, c.mul(0.6), streak);
+  m.colorNode = c;
+  m.roughnessNode = mix(float(0.38), float(0.62), age).add(rustAmt.mul(0.25));
+  m.metalnessNode = mix(float(0.85), float(0.35), rustAmt);
+  m.normalNode = bumpMap(sp.mul(0.5).mul(near), 0.03);
   return m;
 }
 
@@ -207,7 +294,7 @@ export function buildBarriers(P, group, kerbColors = [0xc81414, 0xf5f5f5]) {
   const belt = beltMaterial([kerbColors[0], 0xf2f2f2]);
   const tyreTop = tyreTopMaterial();
   const fence = fenceMaterial();
-  const steel = new THREE.MeshStandardNodeMaterial({ color: 0x6d7175, roughness: 0.5, metalness: 0.7 });
+  const steel = postMaterial();
   const add = (geo, mat, shadow = false) => {
     const m = new THREE.Mesh(geo, mat);
     m.receiveShadow = true;

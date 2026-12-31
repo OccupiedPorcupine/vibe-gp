@@ -12,7 +12,9 @@
 // self-lit. The marshal posts' LED flag panels are lights, but blank under green running, so
 // they show a faint standby glow at night and nothing by day.
 import * as THREE from 'three/webgpu';
-import { texture, uv, attribute, float, vec2, step, max } from 'three/tsl';
+import { texture, uv, attribute, float, vec2, step, max, mix, smoothstep, length, positionWorld, cameraPosition, color } from 'three/tsl';
+import { tnoise, wallAlong } from './materials.js';
+import { MOBILE } from './quality.js';
 import { nightU } from './night.js';
 import { BOARD, POST, WALL_TOP, EXTINGUISHER, MEDICAL, PIT_WARN_DISTS } from './furniturePlan.js';
 import { PIT } from './trackPath.js';
@@ -450,8 +452,21 @@ function furnitureMaterial(turns, flagTex, sectors, H) {
   const dv = -(PANEL_ROW - CELLS.panel[1]) / H, du = (PANEL_CELLS.sc[0] - PANEL_CELLS.yellow[0]) / S;
   const at = uv().add(vec2(step(1.5, state).mul(du), step(0.5, state).mul(dv)));
   const c = texture(furnitureAtlas(turns), at).rgb;
-  m.colorNode = c;
-  m.roughnessNode = float(0.6);
+  if (MOBILE) {
+    m.colorNode = c;
+    m.roughnessNode = float(0.6);
+  } else {
+    // (#355) boards and posts in the weather: sun-faded paint, grime and rain runs, a patchy sheen. Gentle: the
+    // lettering must stay readable, so this dims it by at most ~20% and never changes a hue much. Colours only,
+    // geometry and the atlas are untouched (one draw call).
+    const p = positionWorld, near = smoothstep(120.0, 25.0, length(cameraPosition.sub(positionWorld)));
+    const along = wallAlong();
+    const blot = tnoise(p.xz, 0.15).r.mul(0.6).add(tnoise(p.xz, 0.9).g.mul(0.4));
+    const run = smoothstep(0.5, 0.75, tnoise(vec2(along.mul(2.5), p.y.mul(0.35)), 1.0).g);
+    const grime = run.mul(0.2).add(smoothstep(0.55, 0.75, blot).mul(0.1)).mul(near.mul(0.7).add(0.3));
+    m.colorNode = mix(c, c.mul(0.55).add(color(0x2a2620).mul(0.1)), grime);
+    m.roughnessNode = float(0.5).add(blot.mul(0.25)).add(grime.mul(0.3));
+  }
   m.metalnessNode = float(0);
   m.emissiveNode = c.mul(attribute('glow', 'float')).mul(nightU).mul(PANEL_GLOW);
   return m;

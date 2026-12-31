@@ -132,7 +132,7 @@ export default {
   ground: 'grass',
   // woods are mapped by OSM; open land around the circuit is grass/bare earth, so keep the
   // noise-forest on unmapped land sparse (it put fake woods W and E of T11)
-  scenery: { trees: 0.06 },
+  scenery: { trees: 0.06, ground: 'dryfresh' }, // Esri World Imagery z16-17: mown verges green-khaki, dry straw and bare earth beyond
   notes: `Hungaroring sits in a dry valley bowl NE of Budapest (Mogyorod); bare beige earth, dusty service
 roads and rough grass everywhere between patches of deciduous woodland.
 - Start/finish straight (4100-200): huge covered main grandstand on the driver's left right behind the wall;
