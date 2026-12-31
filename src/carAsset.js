@@ -206,7 +206,135 @@ function prepare(scene) {
       top.add(o);
     }
   }
+  smoothAround(scene);
   return { scene, rainTip: rainTip(scene) };
+}
+
+// the livery parts the painted shell (painter's bodywork) covers
+const BODYWORK = ['monocoque', 'sidepod', 'engine', 'floor'];
+const AROUND_R = 0.05; // m: how far the shell's normals are smoothed for its paint (smoothAround)
+
+/**
+ * The painted shell's `around` attribute (src/teams/livery.js around(): which way the surface
+ * faces, up +1 to down -1, that the liveries' bands and edges follow): each vertex's normal y
+ * averaged with those of the shell's vertices within AROUND_R (Gaussian weights, and only those
+ * facing the same way, so the two faces of a thin panel don't cancel). The decimated mesh's own
+ * normals wander from one vertex to the next, and the livery's edges, thresholds on it, came out
+ * ragged.
+ */
+function smoothAround(scene) {
+  const meshes = [];
+  for (const top of scene.children) if (BODYWORK.includes(top.userData.livery)) top.traverse((o) => o.isMesh && meshes.push(o));
+  let n = 0;
+  for (const o of meshes) n += o.geometry.attributes.position.count;
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3);
+  let k = 0;
+  for (const o of meshes) {
+    const { position: pos, normal: nor } = o.geometry.attributes;
+    for (let i = 0; i < pos.count; i++, k++) {
+      P[k * 3] = pos.getX(i); P[k * 3 + 1] = pos.getY(i); P[k * 3 + 2] = pos.getZ(i);
+      N[k * 3] = nor.getX(i); N[k * 3 + 1] = nor.getY(i); N[k * 3 + 2] = nor.getZ(i);
+    }
+  }
+  // a grid of AROUND_R cells: each vertex's neighbours are in the 27 cells round its own
+  const cell = (v) => Math.floor(v / AROUND_R);
+  const key = (x, y, z) => (x * 73856093) ^ (y * 19349663) ^ (z * 83492791);
+  const grid = new Map();
+  for (let i = 0; i < n; i++) {
+    const h = key(cell(P[i * 3]), cell(P[i * 3 + 1]), cell(P[i * 3 + 2]));
+    const list = grid.get(h);
+    if (list) list.push(i);
+    else grid.set(h, [i]);
+  }
+  const out = new Float32Array(n), r2 = AROUND_R * AROUND_R, s2 = 2 * (AROUND_R / 2) ** 2;
+  for (let i = 0; i < n; i++) {
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], cx = cell(x), cy = cell(y), cz = cell(z);
+    let sum = 0, wsum = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+      const list = grid.get(key(cx + a, cy + b, cz + c));
+      if (!list) continue;
+      for (const j of list) {
+        const dx = P[j * 3] - x, dy = P[j * 3 + 1] - y, dz = P[j * 3 + 2] - z, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > r2) continue;
+        const facing = N[i * 3] * N[j * 3] + N[i * 3 + 1] * N[j * 3 + 1] + N[i * 3 + 2] * N[j * 3 + 2];
+        if (facing <= 0) continue;
+        const w = Math.exp(-d2 / s2) * facing;
+        sum += w * N[j * 3 + 1];
+        wsum += w;
+      }
+    }
+    out[i] = wsum ? sum / wsum : N[i * 3 + 1];
+  }
+  const pod = podAround(P, n);
+  k = 0;
+  for (const o of meshes) {
+    const count = o.geometry.attributes.position.count;
+    o.geometry.setAttribute('around', new THREE.BufferAttribute(out.slice(k, k + count), 1));
+    const a = out.slice(k, k + count), b = pod.slice(k, k + count);
+    for (let i = 0; i < count; i++) a[i] = Math.max(-1, Math.min(1, a[i] + POD.k * b[i]));
+    o.geometry.setAttribute('aroundPod', new THREE.BufferAttribute(a, 1));
+    k += count;
+  }
+}
+
+// the sidepods' sections (podAround): outboard of POD.x, between POD.y; POD.bin m along z
+const POD = { x: 0.25, y: [0.1, 0.7], bin: 0.02, smooth: 8, k: 0.35 };
+
+/**
+ * around() on the sidepods (the `aroundPod` attribute) from where a point is on the sidepod's
+ * section at its z, as the code-built sidepod's loft has it: 0 at the section's widest point,
+ * rising to +1 at its top and falling to -1 at its foot, in proportion to height. The
+ * pods' flanks are near vertical over most of their height, so their normals (around) hardly
+ * change there, and a livery edge drawn across a flank came out wherever the normal happened to
+ * cross it. Sections per side, in POD.bin slices smoothed over POD.smooth slices either way.
+ */
+function podAround(P, n) {
+  const zs = [];
+  for (let i = 0; i < n; i++) zs.push(P[i * 3 + 2]);
+  const z0 = Math.min(...zs), nb = Math.ceil((Math.max(...zs) - z0) / POD.bin) + 1;
+  const bin = (z) => Math.min(nb - 1, Math.floor((z - z0) / POD.bin));
+  const out = new Float32Array(n);
+  for (const side of [1, -1]) {
+    const top = new Float32Array(nb).fill(-Infinity), foot = new Float32Array(nb).fill(Infinity), wide = new Float32Array(nb).fill(0);
+    const inSection = (i) => P[i * 3] * side > POD.x && P[i * 3 + 1] > POD.y[0] && P[i * 3 + 1] < POD.y[1];
+    for (let i = 0; i < n; i++) {
+      if (!inSection(i)) continue;
+      const b = bin(P[i * 3 + 2]), y = P[i * 3 + 1];
+      top[b] = Math.max(top[b], y);
+      foot[b] = Math.min(foot[b], y);
+      wide[b] = Math.max(wide[b], P[i * 3] * side);
+    }
+    // the widest point's height: the vertices within 1 cm of the slice's widest
+    const wy = new Float32Array(nb), wc = new Float32Array(nb);
+    for (let i = 0; i < n; i++) {
+      if (!inSection(i)) continue;
+      const b = bin(P[i * 3 + 2]);
+      if (P[i * 3] * side > wide[b] - 0.01) { wy[b] += P[i * 3 + 1]; wc[b]++; }
+    }
+    // slices with nothing take the nearest that has; then each is smoothed along z
+    const have = [...Array(nb).keys()].filter((b) => wc[b] > 0);
+    if (!have.length) continue;
+    const raw = [...Array(nb)].map((_, b) => {
+      const h = have.reduce((a, c) => (Math.abs(c - b) < Math.abs(a - b) ? c : a));
+      return [top[h], foot[h], wy[h] / wc[h]];
+    });
+    const sm = raw.map((_, b) => {
+      const acc = [0, 0, 0];
+      let c = 0;
+      for (let d = -POD.smooth; d <= POD.smooth; d++) {
+        const r = raw[Math.max(0, Math.min(nb - 1, b + d))];
+        acc[0] += r[0]; acc[1] += r[1]; acc[2] += r[2]; c++;
+      }
+      return acc.map((v) => v / c);
+    });
+    for (let i = 0; i < n; i++) {
+      if (P[i * 3] * side < 0) continue;
+      const [t, f, w] = sm[bin(P[i * 3 + 2])], y = P[i * 3 + 1];
+      const a = y >= w ? (y - w) / Math.max(0.01, t - w) : -(w - y) / Math.max(0.01, w - f);
+      out[i] = Math.max(-1, Math.min(1, a));
+    }
+  }
+  return out;
 }
 
 /**
@@ -769,8 +897,12 @@ function painter(car, scene) {
   // where the mesh was cut into parts along its triangles.
   const bodywork = () => {
     const p = positionLocal;
-    const nodes = withAroundFromNormal(() => withRaceNumber(kit.raceNumber,
-      () => ({ mono: team.body('monocoque'), side: team.body('sidepod'), engine: team.body('engine') })));
+    // (around(): the shell's smoothed normal, and on the sidepods where a point is on its section)
+    const nodes = withRaceNumber(kit.raceNumber, () => ({
+      mono: withAroundFromNormal(() => team.body('monocoque'), 'around'),
+      side: withAroundFromNormal(() => team.body('sidepod'), 'aroundPod'),
+      engine: withAroundFromNormal(() => team.body('engine'), 'around'),
+    }));
     const band = (x, a, b, s) => smoothstep(a - s, a + s, x).mul(smoothstep(b + s, b - s, x));
     const sidepod = smoothstep(0.25, 0.29, abs(p.x)).mul(band(p.z, -1.2, 0.55, 0.03)).mul(band(p.y, 0.115, 0.62, 0.02));
     const engine = smoothstep(-0.13, -0.17, p.z).mul(sidepod.oneMinus());
