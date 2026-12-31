@@ -801,6 +801,9 @@ export class Car {
       this.mesh(cell, at(roundedBox(0.2, 0.06, 0.04, 0.012, 8), [0, 0.78, 0.12]), this.common.visor),
       this.mesh(cell, at(sphereGeometry(0.16, Math.round(16 * n), Math.round(10 * n), [1.15, 0.75, 0.8]), [0, 0.58, -0.1]), this.common.suit),
     ];
+    // the helmet's shell stays at every level of detail (an AI car's from afar: buildLod would drop
+    // it at 60 m for its size), so a car seen down a straight has its driver's colour in the cockpit
+    this.helmet[0].userData.lod = 2;
     // the player's steering wheel, with shift lights and a dash display (AI cars get one
     // when someone watches from their driver view: see ensureWheel)
     this.carbon = this.mats.carbon;
