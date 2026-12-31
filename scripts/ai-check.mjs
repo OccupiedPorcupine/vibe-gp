@@ -158,6 +158,13 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   race.stepAI(holding, dt, { resets: !process.env.NORESETS, safetyCar: process.env.SC !== '0' });
   boards?.step(boardCars);
   frames++;
+  if (process.env.TRACECARS && frames % 15 === 0) { // TRACECARS=LAW,GAS:170:190: each 0.125 s from t0 to t1 (s) of these cars: where, speed, plan, what it wants, pedals, state and the car ahead
+    const [codes, t0, t1] = process.env.TRACECARS.split(':');
+    if (race.sinceGreen >= +t0 && race.sinceGreen <= +t1) for (const e of race.entries) if (codes.split(',').includes(e.racer.code)) {
+      const ph = e.physics, ahead = race.entries.filter((o) => o !== e && ((o.physics.trackS - ph.trackS + P.length) % P.length) < 80).sort((a, b) => ((a.physics.trackS - ph.trackS + P.length) % P.length) - ((b.physics.trackS - ph.trackS + P.length) % P.length))[0];
+      console.log(`TR ${race.sinceGreen.toFixed(2)} ${e.racer.code} s ${ph.trackS.toFixed(0)} v ${ph.speed.toFixed(1)} plan ${race.line.vAt(ph.trackS).toFixed(1)} want ${(e.driver.vWant ?? 0).toFixed(1)} thr ${(ph.input?.throttle ?? ph.throttle ?? 0).toFixed(1)} brk ${(ph.input?.brake ?? ph.brake ?? 0).toFixed(1)} ${e.state ?? ''} lat ${ph.lateral.toFixed(1)} dbg ${JSON.stringify(Object.fromEntries(Object.entries(e.driver.dbg ?? {}).map(([k, v]) => [k, v == null ? v : +(+v).toFixed(1)])))} ahead ${ahead ? `${ahead.racer.code} ${(((ahead.physics.trackS - ph.trackS + P.length) % P.length)).toFixed(0)} m v ${ahead.physics.speed.toFixed(1)} lat ${ahead.physics.lateral.toFixed(1)}` : '-'}`);
+    }
+  }
   if (process.env.HOT) for (const e of race.entries) e.physics.engineTemp = Math.max(e.physics.engineTemp, +process.env.HOT); // HOT=125: hold every engine at least this hot (°C), to see the AI's lift-and-coast
   if (process.env.BRAKEZONES) { // BRAKEZONES=1: each braking zone of the first car (brake over 0.5): where, how far, how long, speed in and out
     const bz = (globalThis.__bz ??= { on: null, zones: [] }), ph = race.entries[0].physics, b = ph.input?.brake ?? ph.brake ?? 0;

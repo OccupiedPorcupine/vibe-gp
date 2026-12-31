@@ -964,6 +964,19 @@ export class AIDriver {
         // (a car that owes us a place under yellow: go and take it back, alongside if need be)
         const owesUs = !!flags && flags.owesTo(o, this.entry);
         if (Math.abs(opLat - planned) < width || (d < 12 && !owesUs)) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
+        else if (ovo && process.env.FOLLOWVAR === 'B' && d > 5) follow = Math.min(follow, Math.sqrt((opV + 6) ** 2 + 2 * PARAMS.brakeDecel * 0.6 * Math.max(0, gap)));
+        else if (ovo && process.env.FOLLOWVAR !== 'B' && process.env.FOLLOWVAR !== '0' && d > 5 && closing > 1) {
+          // pulled out to pass, so the car ahead is not in our way now: but it may move across, and we may have to come back to the
+          // line. Project both laterally over the time to reach it (at most 1.5 s), the one ahead by its lateral speed and, if it is
+          // defending, a move across that grows with the time: if they'd be within a car's width, follow it as if it were in our way (#463)
+          const ttc = Math.min(1.5, Math.max(0, d - 5.5) / closing);
+          const iO = P.wrap(op.trackIndex), iC = P.wrap(car.trackIndex);
+          const lvO = op.vel.x * P.leftX(iO) + op.vel.z * P.leftZ(iO), lvC = car.vel.x * P.leftX(iC) + car.vel.z * P.leftZ(iC);
+          const toward = Math.sign(car.lateral - opLat) || 1; // the defender covers towards us
+          const move = o.state === 'defend' ? 2 * (ttc / 1.5) : 0;
+          const clear = Math.abs((opLat + lvO * ttc + toward * move) - (car.lateral + lvC * ttc));
+          if (clear < width) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
+        }
         // the nearest car we're catching is the one to pass
         const needPass = (closing > st.pass * (ovo ? ovo.pass : 1) || (vt > opV + (ovo ? ovo.margin : 2) && d < (ovo ? ovo.commit : 20)) || (owesUs && d < YELLOW.passFrom)) && !(yellow && !flags.passable(o, this.entry)) && !this.holdsForMate(o);
         if (needPass && d < blockerD) {
