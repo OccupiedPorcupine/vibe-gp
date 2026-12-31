@@ -56,7 +56,8 @@ export const DAMAGE = {
   wingDrag: 0.04, // fraction of the car's drag that comes from the whole front wing
   // rear wing
   rearWingBreak: 0.75,
-  rearWingGive: -0.37, // m: likewise for the rear wing (the fitted car is 0.37 m shorter at the back; the wing crumpling ahead of the engine and diffuser is what spares them)
+  rearWingGive: -0.45, // m: likewise for the rear wing (the fitted endplates end 0.45 m short of where the tuning had them; the wing crumpling ahead of the engine and diffuser is what spares them)
+  rearWingSideGive: -0.064, // m: the same across the car, inboard: the model's endplates stand 6 cm wider than the tuned ones, and fold in a side hit
   rearWingAeroShare: 0.45, // share of the rear axle's downforce made by the rear wing
   rearWingDrag: 0.25, // fraction of the car's drag from the rear wing (lost when it's gone)
   // floor
@@ -131,7 +132,7 @@ export const PARTS = [
   // front wing: the endplate's front (as far out as the mainplane's leading edge: the model's endplate ends 0.2 m behind it, the tuned damage model has them level) and rear ends on its outer face, and the mainplane's leading edge
   ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.0, give: D.frontWingGive, pts: [[Zn.frontWingL.x[1], Zn.frontEndplateL.y[1]], [Zn.frontEndplateL.x[0], Zn.frontEndplateL.y[1]], [Zn.frontWingL.x[1], Zn.frontWingL.y[0]]].map(([x, y]) => [x, y * sideY(s)]) })),
   // rear wing: the trailing edge and the endplates' leading edge, both sides
-  { part: 'rearWing', i: null, k: 1.2, give: D.rearWingGive, pts: [[Zn.rearEndplateL.x[0], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[0], -Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], -Zn.rearEndplateL.y[1]]] },
+  { part: 'rearWing', i: null, k: 1.2, give: D.rearWingGive, sideGive: D.rearWingSideGive, pts: [[Zn.rearEndplateL.x[0], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[0], -Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], -Zn.rearEndplateL.y[1]]] },
   // power unit / gearbox: behind it only the rear crash structure and the wing
   { part: 'engine', i: null, k: 0.6, pts: [[Zn.engineCover.x[0] - CRASH_STRUCTURE, 0], [Zn.engineCover.x[0] + 0.12, 0.2], [Zn.engineCover.x[0] + 0.12, -0.2]] },
   // floor edge, from ahead of the sidepod to the diffuser
@@ -320,7 +321,7 @@ export class CarDamage {
     const hit = Math.min(1.5, (speed - D.minSpeed) / (D.fullSpeed - D.minSpeed));
     if (hit <= 0) return;
     // how far each point reaches towards the wall; the furthest one touches it first
-    const reach = ([x, y], p) => (x + (p.give ?? 0)) * fwd + y * left; // (a wing's give moves it along the car: see DAMAGE.frontWingGive)
+    const reach = ([x, y], p) => (x + (p.give ?? 0)) * fwd + (y + Math.sign(y) * (p.sideGive ?? 0)) * left; // (a wing's give moves it along the car, its side give across it: see DAMAGE.frontWingGive)
     let first = -Infinity;
     for (const p of PARTS) for (const q of p.pts) first = Math.max(first, reach(q, p));
     const depth = D.crushMin + D.crushPerHit * hit;
