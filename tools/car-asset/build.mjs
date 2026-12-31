@@ -51,7 +51,7 @@ try {
       source: 'https://sketchfab.com/3d-models/f1-2025-mclaren-mcl39-c6194270002b401bb25be7e35ab56e34',
       author: 'shunqi',
       license: 'CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)',
-      changes: 'moved to the Vibe GP car frame and dimensions, wheels rescaled to 2026 tyre sizes, front wheel covers removed and spokes, barrel and hub added to the open front rims, cut into parts, '
+      changes: 'moved to the Vibe GP car frame and dimensions, wheels rescaled to 2026 tyre sizes and their parts squared and centred on the axle, front wheel covers removed and spokes, barrel and hub added to the open front rims, cut into parts, '
         + 'livery removed, 2025 front-wheel winglets and the normal maps removed, reshaped towards 2026 (beam wing removed, '
         + 'rear wing rebuilt with three elements (main plane and two copies of the flap, 50/25/25 of the chord, slotted) on a 1.02 m span between new endplates, '
         + 'the original endplates and flap tips removed, front wing endplate '

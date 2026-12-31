@@ -32,7 +32,7 @@
 // level's meshes are swapped into the scene rather than hidden, as every object in it costs each
 // frame, and the code meshes the file replaces are taken out of the car.
 import * as THREE from 'three/webgpu';
-import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2, texture, uniform } from 'three/tsl';
+import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2, texture, uniform, length } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyDecals } from './decals.js';
 import { withAroundFromNormal, withRaceNumber } from './teams/livery.js';
@@ -278,7 +278,7 @@ function skin(car, { scene, rainTip, levels }) {
       if (/_tire$/.test(o.material.name ?? '')) {
         // the file's tyre, its markings in the compound's colour (car.setCompound); with no far
         // levels, an AI car draws it up close only and its coarse code tyre beyond
-        m.material = tyrePaint(car, o.material);
+        m.material = tyrePaint(car, o.material, o.geometry);
         m.userData.tyre = 'file';
         if (!far.length) m.userData.lod = 0;
         car.tyreMeshes.push(m);
@@ -322,13 +322,24 @@ function skin(car, { scene, rainTip, levels }) {
     // or less) the suspension and the flaps merge into the body too, and each wheel is one mesh.
     const last = far.length >= 2 ? lv.length - 1 : -1;
     if (corner >= 0) {
+      // the file's tyres blur with the wheel's spin (car.update sets userData.spinBlur), and a
+      // front wheel's open spokes fade behind a disc that comes in with it (spinDisc), up close
+      // only (no shadow: it's a see-through stand-in, so not with the meshes adopted below)
+      const w = car.wheels[corner];
+      if (w.front) {
+        const disc = spinDisc(w.sx);
+        holder.add(disc);
+        lv[0].push(disc);
+        if (!far.length && car.lodMeshes) car.lodMeshes.push({ o: disc, upTo: 0, from: 0 });
+      }
       if (last > 0) lv[last] = oneWheel(car, name, lv[last]);
+      w.blurMeshes = lv.flat().filter((o) => o.userData.tyre === 'file' || o.userData.spinDisc);
       if (far.length) swaps.push({ holder, levels: lv });
     } else if (HINGED.includes(id) || id.startsWith('suspension')) {
       if (far.length) swaps.push({ holder, levels: lv, ...(last > 0 && { whenMerged: [...lv.slice(0, last), NONE] }) });
       if (last > 0) lastExtras.push(...lv[last]);
     } else statics.push({ holder, levels: lv });
-    added.push(...lv.flat());
+    added.push(...lv.flat().filter((o) => !o.userData.spinDisc));
   }
   // the code's mirror glass and its camera, moved into the file's housings
   car.mirrors.forEach((m, i) => {
@@ -461,6 +472,115 @@ function mergedBody(car, statics, nLevels, swaps, lastExtras) {
   return { holder, levels };
 }
 
+// Speed blur for the file's wheels. Turning faster than ~5 rev/s (about 40 km/h on the fronts)
+// a wheel's ten open spokes and its tyres' markings alias against the frame rate (the spokes seem
+// to stand still, crawl backwards or wobble), so with the spin rate (car.update: userData.spinBlur,
+// 0 below BLUR_REVS[0] rev/s, 1 above BLUR_REVS[1]) the spokes fade behind a translucent disc and
+// the markings smear into rings, as a camera's exposure would show them.
+export const BLUR_REVS = [4, 8];
+const discGeos = new Map(); // side -> the disc's geometry (every car's)
+let discMat = null;
+
+/**
+ * The disc over a front wheel's spokes (wheel frame: x across, outwards for side `s` 1 left, -1
+ * right): a shallow cone just outside the spokes' dished outer faces (tools/car-asset build: from
+ * r 0.055 m, x 0.052, out to r 0.19 m, x 0.076), in the spokes' dark metal, as see-through as the
+ * wheel turns slowly (hidden while still).
+ */
+function spinDisc(s) {
+  if (!discGeos.has(s)) {
+    const g = new THREE.LatheGeometry([new THREE.Vector2(0.058, 0), new THREE.Vector2(0.188, 0.024)], 40);
+    // the lathe turns about y: lay it about x (across), out at x = s * (0.056 .. 0.080)
+    g.rotateZ(s > 0 ? -Math.PI / 2 : Math.PI / 2);
+    g.translate(s * 0.056, 0, 0);
+    discGeos.set(s, g);
+  }
+  if (!discMat) {
+    discMat = new THREE.MeshStandardNodeMaterial({ color: 0x26272a, metalness: 0.6, roughness: 0.45, transparent: true, depthWrite: false, side: THREE.DoubleSide });
+    discMat.opacityNode = uniform(0).onObjectUpdate(({ object }) => 0.75 * (object.userData.spinBlur ?? 0));
+    discMat.userData.assetShared = true;
+  }
+  const disc = new THREE.Mesh(discGeos.get(s), discMat);
+  disc.name = 'spinDisc';
+  disc.userData = { asset: true, spinDisc: true, spinBlur: 0 };
+  disc.visible = false;
+  disc.castShadow = false;
+  disc.renderOrder = 1;
+  return disc;
+}
+
+const profiles = new Map(); // source tyre material name -> its smeared-markings texture
+
+/**
+ * What a tyre's texture looks like spinning fast: its colour (linear) and how much compound red
+ * it has (as tyrePaint measures it), averaged round the wheel at each radius, on the outward faces
+ * (row 0) and the rest (row 1). Sampled over the tyre's triangles, through their uvs; a texture of
+ * PROFILE_N radii from PROFILE_R[0] to PROFILE_R[1] m. Null if the texture can't be read.
+ */
+const PROFILE_N = 64, PROFILE_R = [0.15, 0.4];
+function tyreProfile(src, geo) {
+  if (profiles.has(src.name)) return profiles.get(src.name);
+  let tex = null;
+  try {
+    const img = src.map?.image;
+    const W = img.width, H = img.height;
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
+    const cx = cv.getContext('2d', { willReadFrequently: true });
+    cx.drawImage(img, 0, 0);
+    const px = cx.getImageData(0, 0, W, H).data;
+    const lin = (c) => ((c /= 255) <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    const sum = new Float64Array(PROFILE_N * 2 * 5); // r, g, b, red, count per bin
+    const pos = geo.attributes.position, uv = geo.attributes.uv, nor = geo.attributes.normal, idx = geo.index;
+    const P = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], U = [new THREE.Vector2(), new THREE.Vector2(), new THREE.Vector2()];
+    const N = new THREE.Vector3(), p = new THREE.Vector3(), u = new THREE.Vector2();
+    // (the file's uvs are quantized: their offset and scale are the texture's transform)
+    src.map.updateMatrix();
+    const uvm = src.map.matrix;
+    const B = [[1 / 3, 1 / 3], [0.7, 0.15], [0.15, 0.7], [0.15, 0.15], [0.45, 0.45], [0.45, 0.1], [0.1, 0.45]];
+    const tris = idx ? idx.count / 3 : pos.count / 3;
+    for (let t = 0; t < tris; t++) {
+      const ids = [0, 1, 2].map((k) => (idx ? idx.getX(t * 3 + k) : t * 3 + k));
+      ids.forEach((i, k) => { P[k].fromBufferAttribute(pos, i); U[k].fromBufferAttribute(uv, i); });
+      N.fromBufferAttribute(nor, ids[0]);
+      for (const [a, b] of B) {
+        const c = 1 - a - b;
+        p.set(0, 0, 0).addScaledVector(P[0], a).addScaledVector(P[1], b).addScaledVector(P[2], c);
+        u.set(0, 0).addScaledVector(U[0], a).addScaledVector(U[1], b).addScaledVector(U[2], c).applyMatrix3(uvm);
+        const bin = Math.round(((Math.hypot(p.y, p.z) - PROFILE_R[0]) / (PROFILE_R[1] - PROFILE_R[0])) * (PROFILE_N - 1));
+        if (bin < 0 || bin >= PROFILE_N) continue;
+        const row = N.x * Math.sign(p.x) > 0.3 ? 0 : 1;
+        const x = Math.min(W - 1, Math.max(0, Math.floor((u.x - Math.floor(u.x)) * W)));
+        const y = Math.min(H - 1, Math.max(0, Math.floor((u.y - Math.floor(u.y)) * H)));
+        const o = (y * W + x) * 4, r = lin(px[o]), g = lin(px[o + 1]), bl = lin(px[o + 2]);
+        const s = (row * PROFILE_N + bin) * 5;
+        sum[s] += r; sum[s + 1] += g; sum[s + 2] += bl; sum[s + 3] += Math.min(1, Math.max(0, (r - Math.max(g, bl)) / 0.84)); sum[s + 4]++;
+      }
+    }
+    const data = new Float32Array(PROFILE_N * 2 * 4);
+    for (let row = 0; row < 2; row++) {
+      let last = null;
+      const fill = [];
+      for (let i = 0; i < PROFILE_N; i++) {
+        const s = (row * PROFILE_N + i) * 5;
+        if (sum[s + 4]) last = [0, 1, 2, 3].map((k) => sum[s + k] / sum[s + 4]);
+        fill.push(last);
+      }
+      // (radii with no samples take the nearest that has them)
+      const first = fill.find(Boolean) ?? [0.03, 0.03, 0.03, 0];
+      fill.forEach((v, i) => data.set(v ?? first, (row * PROFILE_N + i) * 4));
+    }
+    tex = new THREE.DataTexture(data, PROFILE_N, 2, THREE.RGBAFormat, THREE.FloatType);
+    tex.magFilter = tex.minFilter = THREE.NearestFilter;
+    tex.needsUpdate = true;
+  } catch (e) {
+    console.warn('car model: no speed blur for the tyre markings', e);
+  }
+  profiles.set(src.name, tex);
+  return tex;
+}
+
 // The file's tyre materials with their compound markings recoloured: one per car (the player's:
 // car.setCompound sets its colour), or one per source material for every AI car (each tyre mesh
 // carries its colour, userData.tyreColor, as the code's AI tyres do)
@@ -472,7 +592,8 @@ const SOFT = 0xd8261c; // the code's default compound colour (materials.js tyreM
  * compound's colour: how red a texel is (red over the other channels, 0.84 for the full red in
  * linear) blends it towards the compound.
  */
-function tyrePaint(car, src) {
+function tyrePaint(car, src, geo) {
+  const profile = tyreProfile(src, geo);
   const make = (perObject) => {
     const m = new THREE.MeshStandardNodeMaterial();
     m.name = src.name;
@@ -481,6 +602,15 @@ function tyrePaint(car, src) {
     const t = texture(src.map);
     const red = t.r.sub(max(t.g, t.b)).div(0.84).clamp(0, 1);
     m.colorNode = mix(t.rgb, c, red);
+    if (profile) {
+      // spinning: the markings smeared round the wheel (tyreProfile), as the wheel speeds up
+      const p = positionLocal; // (the wheel's frame: its origin the hub, x across)
+      const at = vec2(length(p.yz).sub(PROFILE_R[0]).div(PROFILE_R[1] - PROFILE_R[0]).clamp(0, 1).mul((PROFILE_N - 1) / PROFILE_N).add(0.5 / PROFILE_N),
+        mix(0.75, 0.25, step(0.3, normalLocal.x.mul(sign(p.x)))));
+      const smear = texture(profile, at);
+      const blur = uniform(0).onObjectUpdate(({ object }) => object.userData.spinBlur ?? 0);
+      m.colorNode = mix(m.colorNode, mix(smear.rgb, c, smear.a), blur);
+    }
     m.roughnessMap = src.roughnessMap;
     m.metalnessMap = src.metalnessMap;
     m.roughness = src.roughness;
