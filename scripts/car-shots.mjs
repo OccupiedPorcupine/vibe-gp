@@ -5,7 +5,7 @@
 //
 //   node scripts/car-shots.mjs <outDir> [--team=mclaren] [--track=monza] [--quality=high,low]
 //        [--spots=studio,track] [--w=1600 --h=900] [--tag=before] [--build=22] [--webgpu]
-//        [--car=glb] [--carurl=/models/missing.glb]
+//        [--car=code] [--carurl=/models/missing.glb]
 //
 // Writes <outDir>/<spot>-<quality>-<view>[-tag].png, plus <spot>-<quality>-grid[-tag].png in
 // the studio (all six in one picture). Keep outDir outside the repo (the scratchpad). Prints
@@ -36,7 +36,7 @@ const W = +(opt.w ?? 1600), H = +(opt.h ?? 900);
 const TAG = opt.tag ? `-${opt.tag}` : '';
 const GPU = 'webgpu' in opt;
 const GL = GPU ? '' : '&webgl=1';
-// --car=glb: the model-file body (src/carAsset.js); --carurl=<url>: another file (a missing
+// --car=code: the code-built car rather than the model-file body (src/carAsset.js); --carurl=<url>: another file (a missing
 // one shows the fallback). Both go on the studio's and the game's URLs.
 const CARQ = `${opt.car ? `&car=${opt.car}` : ''}${opt.carurl ? `&carurl=${encodeURIComponent(opt.carurl)}` : ''}`;
 const QP = { high: 'full', low: 'mobile' };

@@ -989,7 +989,7 @@ async function start() {
     // stutter on the first frames. The render loop stays paused (`compiling`) until this is
     // done: a frame drawn meanwhile would create every pipeline synchronously, one at a
     // time, ahead of these asynchronous ones, which the GPU process can build in parallel.
-    // ?car=glb: give the model-file body a moment to arrive, so the race starts on it and its
+    // the model-file body (not with ?car=code): give it a moment to arrive, so the race starts on it and its
     // materials are compiled with the rest (src/carAsset.js; a slower load is put on later)
     await carAssetSettled(3000);
     if (token !== loadToken) return;
