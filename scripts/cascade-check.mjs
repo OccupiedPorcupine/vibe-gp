@@ -41,6 +41,14 @@ const f = (x) => x.toFixed(2);
   e.add('engine', null, 0.5);
   check(e.rearWing === 0, 'a damaged (not dead) engine leaves the rear wing', f(e.rearWing));
 }
+{ // an engine cooked by heat alone does not take the rear wing
+  const d = fresh();
+  d.engine = 0.94;
+  d.heatWear = 0.05;
+  d.overheat(D.tCritical + 20, 1);
+  check(d.engine >= D.engineDead && d.rearWing === 0, 'engine past dead from overheating: the rear wing stays', `${f(d.engine)} ${f(d.rearWing)}`);
+  check(probe.cause === 'wall', 'the cause tag is restored after the overheating wear', probe.cause);
+}
 { // a floor edge lost lets the air under the other, which does not bounce back
   const d = fresh();
   d.add('floor', 0, 0.65);

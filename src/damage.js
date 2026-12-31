@@ -304,7 +304,13 @@ export class CarDamage {
   overheat(temp, dt) {
     if (temp > D.tCritical) {
       this.heatWear += D.overheatWear * dt * (temp - D.tCritical) / 10;
-      if (this.heatWear >= 0.02) { this.add('engine', null, this.heatWear); this.heatWear = 0; }
+      if (this.heatWear >= 0.02) {
+        const cause = probe.cause;
+        probe.cause = 'overheat';
+        this.add('engine', null, this.heatWear);
+        probe.cause = cause;
+        this.heatWear = 0;
+      }
     }
     return 1 - D.overheatLoss * Math.min(1, Math.max(0, (temp - D.tDerate) / (D.tCritical - D.tDerate)));
   }
@@ -490,7 +496,7 @@ export class CarDamage {
       this.add('floor', side % 2, D.suspFloor);
       if (side < 2) this.add('sidepod', side, D.suspSidepod);
       this.puncture(side, D.suspPuncture);
-    } else if (part === 'engine' && crossed(D.engineDead)) this.add('rearWing', null, 1);
+    } else if (part === 'engine' && crossed(D.engineDead) && cause !== 'overheat') this.add('rearWing', null, 1); // (a cooked engine does not tear its mounts)
     else if (part === 'floor' && crossed(FLOOR_EDGE_OFF)) this.add('floor', 1 - side, D.floorSpill);
     probe.cause = cause;
   }
