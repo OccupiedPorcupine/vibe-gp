@@ -533,7 +533,7 @@ const REACH = {}; // laneReach's scratch
 const pitRun = (v) => 120 + v * 2.5;
 
 /** Braking a pit-bound car can count on at speed v (with the downforce), m/s². */
-const pitDecel = (v) => 0.7 * (PARAMS.brakeDecel + TYRE.muLongScale * PARAMS.downforceGrip * v * v);
+const pitDecel = (v) => 0.7 * (BRAKE_FIT.a0 + BRAKE_FIT.a2 * v * v);
 
 const lanes = new WeakMap();
 /**

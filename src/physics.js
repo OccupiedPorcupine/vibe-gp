@@ -58,10 +58,10 @@ const RHO = 1.225; // air density, kg/m^3
  * What the car decelerates at with the pedal fully on (ABS on, hot tyres and brakes, flat road,
  * 50-320 km/h): a = a0 + a2 v^2 (m/s^2, v in m/s). The AI plans its braking zones with it (profile()
  * in src/ai.js). The constants are the fit printed by `node scripts/brake-check.mjs` ("physics, full
- * pedal: 1.26 g + 0.601e-3 g/(m/s)^2 * v^2"); brake-check fails if they drift more than 3% from what
+ * pedal: 2.60 g + 0.164e-3 g/(m/s)^2 * v^2"); brake-check fails if they drift more than 3% from what
  * the physics does, so re-fit them there after a change to the tyres, brakes or downforce.
  */
-export const BRAKE_FIT = { a0: 1.26 * 9.81, a2: 0.601e-3 * 9.81 };
+export const BRAKE_FIT = { a0: 2.6 * 9.81, a2: 0.164e-3 * 9.81 };
 
 export const PARAMS = {
   mass: 850, // kg: the mass the handling is tuned at: dryMass + FUEL.ref (the car's own: CarPhysics.mass)
@@ -80,7 +80,7 @@ export const PARAMS = {
   maxAxleTorque: 4700, // N·m at the rear axle: the engine map's torque limit (the low gears; see ENGINE)
   engineBrake: 250, // N·m at the axle with the throttle closed (incl. ERS harvest)
   lsdLock: 45, // N·m per rad/s of left/right wheel-speed difference
-  maxBrakeForce: 80000, // N at full pedal (≈ 9.6 g; the tyres set the real limit)
+  maxBrakeForce: 24000, // N at the tyres at full pedal (≈ 2.9 g): the brakes' torque limit, which sets the stop at speed (the tyres' grip sets it slowly, ABS, TYRE.brakeGripScale)
   brakeBias: 0.57, // front share of brake force
   brakeSteerReserveFront: 0.3, // share of front grip kept for turning at full steering input
   brakeSteerReserveRear: 0.1,
@@ -133,7 +133,7 @@ const L = A_FRONT + B_REAR;
   PARAMS.downforceGrip = (latAt(70) - PARAMS.baseGrip) / (70 * 70);
   // the lowest full-braking deceleration (slow speed, no downforce): braking
   // zones planned with it never overshoot
-  PARAMS.brakeDecel = (4 * peakForce(SURFACES.asphalt, (m * G) / 4) * grip * TYRE.muLongScale * TYRE.brakeGripScale) / m;
+  PARAMS.brakeDecel = Math.min((4 * peakForce(SURFACES.asphalt, (m * G) / 4) * grip * TYRE.muLongScale * TYRE.brakeGripScale) / m, PARAMS.maxBrakeForce / m);
 }
 
 // In the air (launch() to onLand()): no tyre forces, so the pedals and steering do nothing
@@ -1052,7 +1052,8 @@ export class CarPhysics {
       // keeping some grip in reserve for cornering while the driver steers
       if (this.abs && tBrake > 0) {
         const reserve = Math.abs(this.steerInput) * (w.front ? P.brakeSteerReserveFront : P.brakeSteerReserveRear);
-        const cap = w.capX * TYRE.brakeGripScale * w.r * (1 - reserve); // braking has less grip than traction
+        const aeroShare = w.load > 1 ? Math.min(1, Math.max(0, aeroW[i] / w.load)) : 0; // the share of this wheel's load that is downforce
+        const cap = w.capX * TYRE.brakeGripScale * (1 - TYRE.brakeAeroLoss * aeroShare) * w.r * (1 - reserve); // braking has less grip than traction
         if (tBrake > cap) {
           tBrake = cap;
           this.absActive = true;

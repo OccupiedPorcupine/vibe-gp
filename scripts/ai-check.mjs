@@ -158,6 +158,11 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   race.stepAI(holding, dt, { resets: !process.env.NORESETS, safetyCar: process.env.SC !== '0' });
   boards?.step(boardCars);
   frames++;
+  if (process.env.BRAKEZONES) { // BRAKEZONES=1: each braking zone of the first car (brake over 0.5): where, how far, how long, speed in and out
+    const bz = (globalThis.__bz ??= { on: null, zones: [] }), ph = race.entries[0].physics, b = ph.input?.brake ?? ph.brake ?? 0;
+    if (b > 0.5 && !bz.on) bz.on = { s: ph.trackS, t: race.time, v: ph.speed, lap: race.entries[0].lap };
+    else if (b <= 0.5 && bz.on) { const z = bz.on; bz.on = null; const d = (ph.trackS - z.s + P.length) % P.length; if (z.v * 3.6 - ph.speed * 3.6 > 40) bz.zones.push(`lap ${z.lap} s ${z.s.toFixed(0)} ${(z.v * 3.6).toFixed(0)}->${(ph.speed * 3.6).toFixed(0)} km/h in ${d.toFixed(0)} m, ${(race.time - z.t).toFixed(2)} s`); }
+  }
   metrics.step(dt, holding);
   // a contact (a touch) while two or more cars are in the pit lane
   if (CONTACTS.touches > lastContacts) { { const inL = race.entries.filter((x) => x.physics.onPitLane); if (inL.some((a, i) => inL.slice(i + 1).some((b) => Math.hypot(a.physics.position.x - b.physics.position.x, a.physics.position.z - b.physics.position.z) < 6.5))) { pits.contacts += CONTACTS.touches - lastContacts; if (process.env.PITLOG) console.log(`  pit-lane contact at ${race.time.toFixed(1)} s: ${inL.map((x) => `${x.racer.code}${x.seat ? '*' : ''}(box ${x.pitStop.box?.k} ${x.pitStop.state} ${x.physics.speed.toFixed(1)} m/s s ${x.physics.pitS?.toFixed(0)})`).join(' ')}`); } } }
@@ -359,6 +364,7 @@ for (const e of race.order) {
   const entries = race.order.map((e) => { const st = stats.get(e); return [e.slot, e.position, Math.round(race.raceTime(e) * 1000), st.touch, st.wall, st.respawn].join(','); });
   const digest = createHash('sha1').update(entries.join(';') + `|${CONTACTS.touches},${CONTACTS.hard},${CONTACTS.launches}|${JSON.stringify(rm.passes)},${rm.swaps},${rm.failed.clean},${rm.failed.contact},${rm.defends.moves}`).digest('hex').slice(0, 12);
   console.log(`digest: ${digest}`);
+  if (process.env.BRAKEZONES) console.log((globalThis.__bz?.zones ?? []).map((z) => 'BZ ' + z).join('\n'));
   console.log(boards ? `braking boards broken: ${boards.broken} of ${boards.boards.length}${boardHits.length ? ` (${boardHits.join('; ')})` : ''}` : 'braking boards: none to hit');
   if (process.env.JSON) {
     const all = [...stats.values()], sum = (k) => all.reduce((a, x) => a + x[k], 0);
