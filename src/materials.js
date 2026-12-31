@@ -334,6 +334,22 @@ export function grassMaterial(ground = 'grass', forestFloor = false) {
       const peb = pebbles(p, 0.28, smoothstep(60.0, 10.0, dist)).mul(smoothstep(0.35, 0.65, macro));
       meadow = mix(meadow, color(0x6f5a43), peb.mul(0.7));
     }
+  } else if (ground === 'stony') {
+    // stony desert hardpan (Bahrain, Lusail; Esri World Imagery): pale grey-beige gravelly flats, darker rock-strewn patches,
+    // scattered dark rocks and scrub specks, compacted a little darker beside the track. No dunes.
+    meadow = mix(color(0xb4a78e), color(0xc6b99f), macro);
+    meadow = mix(meadow, color(0x8d8470), smoothstep(0.55, 0.8, mid).mul(0.6)); // rock-strewn patches
+    meadow = mix(meadow, color(0xd2c7ae), smoothstep(0.38, 0.14, mid).mul(0.35)); // pale dust
+    lawn = mix(color(0xa59a84), color(0xb2a78f), macro.mul(0.6).add(mid.mul(0.4)));
+    if (!MOBILE) {
+      const near2 = smoothstep(90.0, 12.0, dist);
+      const rocks = pebbles(p.mul(0.55), 0.3, near2).mul(smoothstep(0.3, 0.6, mid)); // ~0.7 m stones, mostly on the strewn patches
+      const grit = pebbles(p.mul(1.9), 0.55, smoothstep(40.0, 6.0, dist)).mul(0.6);
+      meadow = mix(meadow, color(0x5e5648), rocks.mul(0.8));
+      meadow = mix(meadow, color(0x7a705e), grit.mul(0.6));
+      lawn = mix(mix(lawn, color(0x5e5648), rocks.mul(0.5)), color(0x7a705e), grit.mul(0.5));
+    }
+    meadow = mix(meadow, color(0x6b6a45), smoothstep(0.72, 0.9, macro.mul(0.6).add(mid.mul(0.4))).mul(0.45)); // dry scrub
   } else if (ground === 'dry' || ground === 'dryfresh') {
     // dry Mediterranean ground: straw and khaki grass, bare tan soil, a few green patches.
     // 'dryfresh' (Hungary, Esri World Imagery): the mown verges stay green-khaki and the straw is the land beyond
@@ -376,7 +392,7 @@ export function grassMaterial(ground = 'grass', forestFloor = false) {
   const dir = squareWave(abs(uv().y).div(3.5)).mul(2.0).sub(1.0);
   const view = positionWorld.xz.sub(cameraPosition.xz).normalize();
   const lean = view.dot(vec2(g.x, g.y)).mul(dir); // + = blades lean away from the viewer: lighter
-  const stripeFade = smoothstep(450.0, 120.0, dist).mul(striped).mul(ground === 'desert' ? 0 : ground === 'dry' ? 0.3 : 1);
+  const stripeFade = smoothstep(450.0, 120.0, dist).mul(striped).mul(ground === 'desert' || ground === 'stony' ? 0 : ground === 'dry' ? 0.3 : 1);
   c = c.mul(lean.mul(0.16).mul(stripeFade).add(1.0));
 
   // tufts: a little light/dark variation, stronger in the meadow
@@ -402,6 +418,7 @@ export function grassMaterial(ground = 'grass', forestFloor = false) {
   let bumpH = blades.mul(near);
   if (MOBILE) { /* Low: blade bump only */ }
   else if (ground === 'desert') bumpH = sandRipples(p, mid, smoothstep(70.0, 12.0, dist)).mul(1.6).add(blades.mul(near).mul(0.2));
+  else if (ground === 'stony') bumpH = pebbles(p.mul(0.55), 0.3, smoothstep(60.0, 8.0, dist)).mul(1.2).add(blades.mul(near).mul(0.15)).add(cracks(p, mid, smoothstep(30.0, 6.0, dist)).mul(-0.25).mul(smoothstep(0.55, 0.8, mid)));
   else if (ground === 'dry' || ground === 'dryfresh') bumpH = bumpH.add(cracks(p, mid, smoothstep(40.0, 8.0, dist)).mul(-0.5).mul(smoothstep(0.55, 0.8, mid)));
   if (!MOBILE) bumpH = bumpH.add(land.floorH.mul(0.8));
   m.normalNode = bumpMap(bumpH, ground === 'desert' ? 0.5 : 0.35);
