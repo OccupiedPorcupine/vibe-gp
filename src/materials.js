@@ -808,6 +808,22 @@ export function hazeNode(sunDir, nightU) {
 }
 
 /**
+ * The sky of a twilight race (Yas): the day sky and the night sky mixed by `nightU`, with a warm
+ * glow low on the horizon round the sun's bearing while it sets (`sunsetU`, 0..1). The sun's
+ * disc and the stars come from the two skies, each fading out as the other comes in.
+ */
+export function twilightSkyNode(sunDir, moonDir, nightU, sunsetU, { disc = true, ridges = true } = {}) {
+  const d = positionWorldDirection;
+  const day = skyNode(sunDir, { sunDisc: disc, ridges });
+  const night = nightSkyNode(moonDir, { stars: disc, ridges });
+  const toSun = max(d.dot(sunDir.normalize()), 0.0);
+  const h = max(d.y, 0.0);
+  const glow = color(0xff6a28).mul(toSun.pow(5.0).mul(h.mul(-6.0).exp()).mul(1.1))
+    .add(color(0xff9a58).mul(h.mul(-12.0).exp().mul(0.22)).mul(toSun.pow(1.5)));
+  return mix(day, night, nightU).add(glow.mul(sunsetU));
+}
+
+/**
  * How big the stars are (1: about a pixel), and brighter with it. High's TRAA (src/post.js)
  * sets 1.5: it blends jittered frames, and a star smaller than a pixel is missed by most
  * of them and fades out.
