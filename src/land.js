@@ -393,10 +393,11 @@ export class LandMap extends LandLookup {
    * [{ pts: [[x, z]...], h }]; stands: [{ ox, oz, ax, az, dx, dz, L, depth }]. Coarse (4 m cells,
    * filtered), but free at run time.
    */
-  bakeShade({ trees = {}, buildings = [], stands = [] }) {
+  bakeShade({ trees = {}, buildings = [], stands = [], sun = SUN_DIR }) {
     const { nx, nz, x0, z0 } = this;
     const lit = new Uint8Array(nx * nz).fill(255);
-    const sx = -SUN_DIR[0] / SUN_DIR[1], sz = -SUN_DIR[2] / SUN_DIR[1]; // shadow offset per m of height (world x, z)
+    const lowest = Math.max(sun[1], 0.4 * Math.hypot(sun[0], sun[2])); // a low sun's shadows are capped at 2.5 m per m of height
+    const sx = -sun[0] / lowest, sz = -sun[2] / lowest; // shadow offset per m of height (world x, z)
     // a capsule from a to b (world), radius r0 to r1, at most `val` lit: soft over a cell
     const capsule = (ax, az, bx, bz, r0, r1, val) => {
       const r = Math.max(r0, r1) + CELL;
