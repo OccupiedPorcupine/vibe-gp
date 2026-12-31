@@ -9,6 +9,7 @@
 //   &aero=1: active aero in straight-line mode (flaps open); &explode=0.4: the parts spread apart;
 //   &damage=1: a damaged car with its broken parts beside it (see damageTest);
 //   &boxes=1: the collision boxes and damage points over it
+//   &debrischeck=1 (with &car=glb): skinning leaves every debris box where it was (see debrisCheck)
 //   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
 //   &car=glb: the model-file body (src/carAsset.js); &carurl=<url> another file
 //   view=shots: the fixed camera rig (src/carShots.js, scripts/car-shots.mjs) as a grid;
@@ -26,7 +27,7 @@ import { GTCar } from './gtCar.js';
 import { BOXES } from './carShape.js';
 import { PARTS } from './damage.js';
 import { SHOT_VIEWS, SHOT_ORDER } from './carShots.js';
-import { carAssetWanted, carAssetSettled } from './carAsset.js';
+import { carAssetWanted, carAssetSettled, HINGED } from './carAsset.js';
 
 setDecalResolution(4200); // close-ups for comparing against photos: the logos at full sharpness
 
@@ -56,6 +57,9 @@ const VIEWS = {
   wingRear: { pos: [0, 1.0, -5.2], at: [0, 0.82, -2.1], fov: 16, label: 'rear wing from behind' },
   wingSlots: { pos: [1.5, 1.45, -3.7], at: [0.15, 0.86, -2.08], fov: 20, label: 'rear wing elements and slots' },
   wingTop: { pos: [0, 4.5, -2.05], at: [0, 0.8, -2.05], fov: 22, label: 'rear wing from above' },
+  // the broken parts damageTest lays beside the car (&damage=1): the left side's, the right side's
+  debrisL: { pos: [5.6, 3.6, -0.4], at: [1.7, 0.1, -0.4], fov: 42, label: 'broken parts (left)' },
+  debrisR: { pos: [-5.6, 3.6, -0.4], at: [-1.7, 0.1, -0.4], fov: 42, label: 'broken parts (right)' },
 };
 for (const [k, v] of Object.entries(SHOT_VIEWS)) VIEWS[`shot-${k}`] = v;
 const SHOTS = SHOT_ORDER.map((k) => `shot-${k}`);
@@ -111,7 +115,9 @@ async function main() {
   scene.add(car.group);
   car.update(PARKED, 0, gt ? 'orange' : undefined);
   // ?car=glb: the model-file body (src/carAsset.js), once loaded (or the code-built car if it fails)
+  const debris = carAssetWanted() && !gt && q.has('debrischeck') ? debrisCentres(car) : null;
   if (carAssetWanted() && !gt) await carAssetSettled(20000);
+  if (debris) debrisCheck(car, debris);
   if (q.has('lod') && car.setLodLevel) car.setLodLevel(+q.get('lod'), true);
   if (q.has('aero') && car.setActiveAero) car.setActiveAero(+q.get('aero') || 1); // active aero opened
   if (q.has('explode') && car.parts) explode(car, +q.get('explode') || 0.4);
@@ -226,12 +232,69 @@ function damageTest(car, scene) {
   });
 }
 
-/** Spread the car's parts out from its middle by `k` m, to show them apart. */
+/**
+ * &debrischeck=1 (with &car=glb): skinning the car with the file must leave every part's debris
+ * box (userData.debris, see car.setDebrisBoxes) where it was in the world, the re-hinged flaps'
+ * (carAsset.js HINGED) included. A flap with no box of its own gets a probe box first, so its
+ * pivot move is covered too. Logs and sets window.__debrisCheck { ok, worst (m), parts }.
+ */
+function debrisCentres(car) {
+  for (const id of HINGED) car.parts[id].userData.debris ??= { c: [0.03, 0.02, -0.05], h: [0.05, 0.3, 0.05], probe: true };
+  car.group.updateMatrixWorld(true);
+  const at = {};
+  for (const [id, p] of Object.entries(car.parts)) {
+    if (p.userData.debris) at[id] = new THREE.Vector3().fromArray(p.userData.debris.c).applyMatrix4(p.matrixWorld);
+  }
+  return at;
+}
+function debrisCheck(car, before) {
+  car.group.updateMatrixWorld(true);
+  const parts = {};
+  let worst = 0;
+  for (const [id, was] of Object.entries(before)) {
+    const p = car.parts[id];
+    const now = new THREE.Vector3().fromArray(p.userData.debris.c).applyMatrix4(p.matrixWorld);
+    const d = now.distanceTo(was);
+    worst = Math.max(worst, d);
+    parts[id] = { mm: +(d * 1000).toFixed(3), hinged: HINGED.includes(id), probe: !!p.userData.debris.probe };
+  }
+  window.__debrisCheck = { ok: worst < 0.001, worst, skinned: !!car.assetSkinned, parts };
+  console.log(`car model debris check: ${JSON.stringify(window.__debrisCheck)}`);
+}
+
+/**
+ * Spread the car's parts out by `k` m, to show them apart: each part on the car's body from its
+ * middle, and each part another one carries (a wing's halves, flaps and endplates, the floor's
+ * edges and diffuser) by half that, away from the middle of its parent's own meshes.
+ */
 function explode(car, k) {
   car.parts.powerUnit.visible = true; // (hidden under the engine cover on the car)
+  car.group.updateMatrixWorld(true);
+  // the middle of a part's own visible meshes (not those of the parts it carries)
+  const middle = (p) => {
+    const box = new THREE.Box3();
+    const walk = (o) => {
+      for (const c of o.children) {
+        if (c.userData.part || !c.visible) continue;
+        if (c.isMesh) box.expandByObject(c);
+        walk(c);
+      }
+    };
+    walk(p.children[0]);
+    return box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
+  };
+  const away = new Map();
+  for (const p of Object.values(car.parts)) {
+    const parent = p.userData.parent && car.parts[p.userData.parent];
+    const a = parent && middle(p), b = parent && middle(parent);
+    if (a && b && a.distanceToSquared(b) > 1e-4) away.set(p, a.sub(b).normalize());
+  }
   const at = new THREE.Vector3(), dir = new THREE.Vector3();
   for (const p of Object.values(car.parts)) {
-    if (p.userData.parent) continue; // carried by its parent
+    if (p.userData.parent) {
+      if (away.has(p)) p.position.addScaledVector(away.get(p), k / 2);
+      continue;
+    }
     at.copy(p.position);
     dir.set(at.x, Math.max(0, at.y - 0.3) * 0.6, at.z * 0.35);
     if (dir.lengthSq() < 1e-4) continue;
