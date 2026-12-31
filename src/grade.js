@@ -18,9 +18,18 @@ export const PRESETS = {
   night: { temp: 0, tint: 0, lift: [0, 0.006, 0.03], gain: [1.08, 1.0, 0.9], gamma: 1.05, contrast: 1.04, sat: 1.06, vignette: 0.2, grain: 0.012 },
   // cooler and softer: lower contrast, a little less colour
   overcast: { temp: -0.14, tint: 0, lift: [0, 0.004, 0.012], gain: [0.98, 1, 1.03], gamma: 1.03, contrast: 0.94, sat: 0.92, vignette: 0.1, grain: 0.008 },
+  // rain (?rain=1, #139): cool and a little flat, like overcast, blacks barely lifted
+  rain: { temp: -0.22, tint: 0, lift: [0, 0.003, 0.008], gain: [0.98, 1, 1.02], gamma: 1.02, contrast: 0.96, sat: 0.9, vignette: 0.14, grain: 0.008 },
   // close to how the TV coverage looks: punchy, a touch of saturation
   broadcast: { temp: 0.05, tint: 0, lift: [0, 0, 0.006], gain: [1.02, 1.01, 1], gamma: 0.98, contrast: 1.12, sat: 1.14, vignette: 0.16, grain: 0.006 },
 };
+
+/** A preset between two (names or preset objects), `t` of the way from `a` to `b` (weather: the day look fading to the rain look). */
+export function mixPreset(a, b, t) {
+  const p = typeof a === 'object' ? a : PRESETS[a] ?? PRESETS.day, q = typeof b === 'object' ? b : PRESETS[b] ?? PRESETS.day, m = (x, y) => x + (y - x) * t;
+  return { temp: m(p.temp, q.temp), tint: m(p.tint, q.tint), lift: p.lift.map((v, i) => m(v, q.lift[i])), gain: p.gain.map((v, i) => m(v, q.gain[i])),
+    gamma: m(p.gamma, q.gamma), contrast: m(p.contrast, q.contrast), sat: m(p.sat, q.sat), vignette: m(p.vignette, q.vignette), grain: m(p.grain, q.grain) };
+}
 
 export class Grade {
   constructor() {
@@ -33,10 +42,20 @@ export class Grade {
 
   /** Switch to preset `name` (a PRESETS key), mixed in `strength` (0..1: 0 off). */
   set(name, strength = 1) {
-    const p = PRESETS[name] ?? PRESETS.day, u = this.u;
+    const p = typeof name === 'object' ? name : PRESETS[name] ?? PRESETS.day, u = this.u;
     u.temp.value = p.temp; u.tint.value = p.tint; u.gamma.value = p.gamma; u.contrast.value = p.contrast; u.sat.value = p.sat;
     u.vignette.value = p.vignette; u.grain.value = p.grain;
     u.lift.value.set(...p.lift); u.gain.value.set(...p.gain);
+    this.setStrength(strength);
+  }
+
+  /** A look between two presets, `t` of the way from `a` to `b` (a twilight race follows its dusk). */
+  blend(a, b, t, strength = 1) {
+    const p = typeof a === 'object' ? a : PRESETS[a] ?? PRESETS.day, q = typeof b === 'object' ? b : PRESETS[b] ?? PRESETS.day, u = this.u, m = (x, y) => x + (y - x) * t;
+    u.temp.value = m(p.temp, q.temp); u.tint.value = m(p.tint, q.tint); u.gamma.value = m(p.gamma, q.gamma);
+    u.contrast.value = m(p.contrast, q.contrast); u.sat.value = m(p.sat, q.sat);
+    u.vignette.value = m(p.vignette, q.vignette); u.grain.value = m(p.grain, q.grain);
+    u.lift.value.set(...p.lift.map((v, i) => m(v, q.lift[i]))); u.gain.value.set(...p.gain.map((v, i) => m(v, q.gain[i])));
     this.setStrength(strength);
   }
 

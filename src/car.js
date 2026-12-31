@@ -12,6 +12,7 @@ import { MOBILE } from './quality.js';
 import { applyDecals } from './decals.js';
 import { withRaceNumber } from './teams/livery.js';
 import { racerOf } from './drivers.js';
+import { useCarAsset, forgetCarAsset } from './carAsset.js';
 import {
   liveryMaterial, paintMaterial, carbonMaterial, carbonColor, CARBON_FINISH, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
 } from './materials.js';
@@ -19,6 +20,7 @@ import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry, 
 import { DAMAGE } from './damage.js';
 import { VOL, airGlow } from './beams.js';
 import { SteeringWheel } from './wheel.js';
+import { buildContactShadow } from './contactShadow.js';
 
 /** Layer holding the mirror glass: the main camera must enable it, mirror cameras don't. */
 export const MIRROR_LAYER = 1;
@@ -277,6 +279,8 @@ export class Car {
       }
       return plain.get(hex);
     };
+    // for the model-file body (src/carAsset.js, ?car=glb): the same paint, decals and number
+    this.liveryKit = { raceNumber, livery, paint };
     const W = team.wings;
     const wings = {
       frontMain: paint(W.frontMain, 'frontMain'), frontFlaps: paint(W.frontFlaps), frontTop: paint(W.frontTopFlap),
@@ -309,6 +313,8 @@ export class Car {
       }
     });
     for (const m of this.mirrors) m.glass.castShadow = m.glass.receiveShadow = false;
+    this.contact = buildContactShadow(); // the contact zone under the floor and tyres, which the shadow map can't resolve
+    this.group.add(this.contact);
 
     this.buildSmoke();
 
@@ -324,6 +330,32 @@ export class Car {
       this.buildLod();
       this.buildShadowProxy(); // after the LOD, which would put it on layer 0
     }
+    useCarAsset(this); // ?car=glb: the model-file body, now or once it has loaded
+  }
+
+  /**
+   * The model file's meshes have gone in (src/carAsset.js): cast shadows as the car's own do
+   * (an AI car's go through its shadow stand-in), join the level of detail, and give the pit
+   * crew's spare wing the new look.
+   */
+  adoptAssetMeshes(meshes) {
+    const s = new THREE.Vector3();
+    this.group.updateMatrixWorld(true);
+    for (const o of meshes) {
+      o.receiveShadow = true;
+      o.userData.casts = true;
+      o.castShadow = this.shadowProxy ? this.fullShadow : true;
+      this.shadowCasters?.push(o);
+      if (this.lodMeshes) {
+        o.geometry.computeBoundingSphere();
+        o.getWorldScale(s);
+        const r = o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z);
+        this.lodMeshes.push({ o, upTo: o.userData.lod ?? (r >= 0.4 ? 2 : r >= 0.2 ? 1 : 0), from: 0 });
+      }
+    }
+    if (this.lodMeshes) this.setLodLevel(this.lodLevel, true);
+    this.debris.remove(this.spareWing);
+    this.spareWing = this.wingProp();
   }
 
   /**
@@ -881,6 +913,7 @@ export class Car {
     piece.visible = true;
     piece.traverse((o) => {
       o.layers.enable(0); // the part may be hidden by the LOD (setLod)
+      if (o.userData.lodFrom) o.visible = false; // (a far tyre: the near one shows on the piece)
       if (o.userData.casts) o.castShadow = true; // off the car, the shadow stand-in doesn't cover it
     });
     part.matrixWorld.decompose(piece.position, piece.quaternion, piece.scale);
@@ -1109,7 +1142,7 @@ export class Car {
       const corner = this.part(`suspension${id}`, this.body, susp.mount, { carbon: false });
       this.mesh(corner, susp.geo, carbon, 1);
       steer.rotation.order = 'YZX'; // steer and toe, then camber in the wheel's own frame
-      this.wheels.push({ steer, spin, radius: c.r, front: c.front, sx, toe: 0, camber: 0, drop: 0, corner, span: susp.span });
+      this.wheels.push({ steer, spin, radius: c.r, front: c.front, sx, toe: 0, camber: 0, drop: 0, corner, span: susp.span, drum });
     });
   }
 
@@ -1135,15 +1168,16 @@ export class Car {
 
   /** Free GPU resources (call after removing the car from the scene). */
   dispose() {
+    forgetCarAsset(this);
     this.clearDebris();
     const mats = new Set();
     this.group.traverse((o) => {
       if (o.isMesh) {
-        o.geometry.dispose();
+        if (!o.userData.asset) o.geometry.dispose(); // (the model file's: every car's)
         mats.add(o.material);
       }
     });
-    for (const m of mats) if (!SHARED.has(m)) m.dispose(); // shared ones outlive any one car
+    for (const m of mats) if (!SHARED.has(m) && !m.userData.assetShared) m.dispose(); // shared ones outlive any one car
     for (const m of this.mirrors) m.target?.dispose();
     this.smokeGeo?.dispose();
     for (const t of this.textures) t.dispose();
@@ -1183,6 +1217,7 @@ export class Car {
     if (touchdown) LAST_AIR.copy(this.group.quaternion).multiply(this.tilt.quaternion).multiply(this.body.quaternion);
     this.wasAirborne = airborne;
     this.group.position.set(state.position.x, (state.height ?? 0) + (state.air ?? 0) + lift, state.position.z);
+    this.contact.fade((state.air ?? 0) + lift);
     if (airborne) this.group.rotation.set(0, state.yaw, 0, 'YXZ');
     else this.group.rotation.set(-Math.atan(state.gradeF ?? 0), state.yaw, Math.atan(state.gradeL ?? 0), 'YXZ');
     for (const w of this.wheels) {

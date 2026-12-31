@@ -31,6 +31,7 @@ export default {
   // red/white kerbs
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
   night: true, // twilight race: starts at sunset, finishes under floodlights
+  dusk: true, // the sun sets during the race (src/sun.js): the sky, the floodlights and the beams follow the race clock
   scenery: {trees: 0.02, desert: true, palms: true},
   corners: [
     { name: "Turn 1", at: 7 },

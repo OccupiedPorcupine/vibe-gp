@@ -83,6 +83,7 @@ export default {
   ground: 'paved',
   scenery: {
     trees: 0, desert: false, city: true, paved: true, illuminated: true,
+    conifer: 0, palms: 0.5, lowTrees: 0.5, dryTrees: true, // desert city: palms and low desert trees
     // the only OSM 'scrub' is the bare dirt/gravel lot west of Koval Lane (~700-850): no trees, dusty tan
     landTrees: { scrub: 0 },
     landColors: { scrub: 0x8c8272, scrubDark: 0x7a705f },
