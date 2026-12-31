@@ -985,8 +985,88 @@ function placeDecals(car, scene) {
       const f = sideFit(ids.map((id) => scene.getObjectByName(id)).filter(Boolean), at, d.size, [mates.indexOf(d), mates.length]);
       if (f) return { ...d, at: f.at, size: d.size.map((s) => s * f.scale), ...(f.angle && { angle: f.angle }), on: { id: ids.join(' '), box: file } };
     }
+    // a wing's top logo: where the part's top shows from above, flat and whole (topFit): projected
+    // down onto the file's wing, a logo over its flaps' gaps and curled leading edges came out as
+    // a few coloured blobs; none if nowhere fits
+    if (d.facing === 'top') {
+      const f = topFit(scene, ids, at, d.size.map((s) => s * k));
+      return f && { ...d, at: f.at, size: d.size.map((s) => s * k * f.scale), on: { id: ids.join(' '), box: file } };
+    }
     return { ...d, at, size: d.size.map((s) => s * k), on: { id: ids.join(' '), box: file } };
-  });
+  }).filter(Boolean);
+}
+
+/**
+ * Where a top decal of size `size` ([across x, along z]) goes on the named nodes `ids` of the
+ * file, as large as fits up to that size and as near `at` ([x, z]) as it can: every TOP_CELL
+ * square under it must show the nodes' up-facing surface from above (no other node over it),
+ * within TOP_STEP of height across the decal. { at, scale }, or null if nothing fits.
+ */
+const TOP_CELL = 0.01, TOP_STEP = 0.04, TOP_REACH = 0.4;
+const topCellsOf = new Map(); // node uuids -> { x0, z0, nx, nz, h } (h: the top's height, NaN hidden)
+function topFit(scene, ids, at, size) {
+  const own = ids.map((id) => scene.getObjectByName(id)).filter(Boolean);
+  if (!own.length) return null;
+  const key = own.map((n) => n.uuid).join();
+  if (!topCellsOf.has(key)) {
+    const box = new THREE.Box3();
+    for (const nd of own) box.union(ownBounds(nd) ?? new THREE.Box3());
+    const x0 = box.min.x, z0 = box.min.z;
+    const nx = Math.ceil((box.max.x - x0) / TOP_CELL) + 1, nz = Math.ceil((box.max.z - z0) / TOP_CELL) + 1;
+    const top = new Float32Array(nx * nz).fill(-Infinity), over = new Float32Array(nx * nz).fill(-Infinity);
+    // each triangle into the cells whose centre it covers (and the one under its centre, for the small ones)
+    const raster = (nd, into, up) => nd.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.attributes.position, idx = o.geometry.index;
+      const count = idx ? idx.count : pos.count;
+      const P = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], n = new THREE.Vector3(), e = new THREE.Vector3();
+      for (let t = 0; t < count; t += 3) {
+        for (let k = 0; k < 3; k++) P[k].fromBufferAttribute(pos, idx ? idx.getX(t + k) : t + k);
+        const [a, b, c] = P;
+        if (Math.max(a.x, b.x, c.x) < x0 || Math.min(a.x, b.x, c.x) > box.max.x || Math.max(a.z, b.z, c.z) < z0 || Math.min(a.z, b.z, c.z) > box.max.z) continue;
+        n.subVectors(b, a).cross(e.subVectors(c, a)).normalize();
+        if (up && n.y < 0.7) continue;
+        const y = Math.max(a.y, b.y, c.y);
+        const mark = (i, j) => { if (i >= 0 && j >= 0 && i < nx && j < nz) into[j * nx + i] = Math.max(into[j * nx + i], y); };
+        const i0 = Math.ceil((Math.min(a.x, b.x, c.x) - x0) / TOP_CELL - 0.5), i1 = Math.floor((Math.max(a.x, b.x, c.x) - x0) / TOP_CELL - 0.5);
+        const j0 = Math.ceil((Math.min(a.z, b.z, c.z) - z0) / TOP_CELL - 0.5), j1 = Math.floor((Math.max(a.z, b.z, c.z) - z0) / TOP_CELL - 0.5);
+        const d = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+        if (d !== 0) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const px = x0 + (i + 0.5) * TOP_CELL, pz = z0 + (j + 0.5) * TOP_CELL;
+          const u = ((px - a.x) * (c.z - a.z) - (c.x - a.x) * (pz - a.z)) / d, v = ((b.x - a.x) * (pz - a.z) - (px - a.x) * (b.z - a.z)) / d;
+          if (u >= 0 && v >= 0 && u + v <= 1) mark(i, j);
+        }
+        mark(Math.floor(((a.x + b.x + c.x) / 3 - x0) / TOP_CELL), Math.floor(((a.z + b.z + c.z) / 3 - z0) / TOP_CELL));
+      }
+    });
+    for (const nd of own) raster(nd, top, true);
+    for (const nd of scene.children) if (!own.includes(nd)) raster(nd, over, false);
+    const h = new Float32Array(nx * nz).fill(NaN);
+    for (let c = 0; c < h.length; c++) if (top[c] > -Infinity && over[c] < top[c]) h[c] = top[c];
+    topCellsOf.set(key, { x0, z0, nx, nz, h });
+  }
+  const { x0, z0, nx, nz, h } = topCellsOf.get(key);
+  const fits = (i0, j0, w, l) => {
+    let lo = Infinity, hi = -Infinity;
+    for (let j = j0; j < j0 + l; j++) for (let i = i0; i < i0 + w; i++) {
+      const y = h[j * nx + i];
+      if (!(y === y)) return false;
+      lo = Math.min(lo, y); hi = Math.max(hi, y);
+    }
+    return hi - lo <= TOP_STEP;
+  };
+  for (let s = 1; s > 0.45; s -= 0.05) {
+    const w = Math.ceil((size[0] * s) / TOP_CELL), l = Math.ceil((size[1] * s) / TOP_CELL);
+    let best = null;
+    for (let j = 0; j + l <= nz; j++) for (let i = 0; i + w <= nx; i++) {
+      const x = x0 + (i + w / 2) * TOP_CELL, z = z0 + (j + l / 2) * TOP_CELL;
+      const dist = Math.hypot(x - at[0], z - at[1]);
+      if (dist > TOP_REACH || (best && dist >= best.dist) || !fits(i, j, w, l)) continue;
+      best = { dist, at: [x, z], scale: s };
+    }
+    if (best) return { at: best.at, scale: best.scale };
+  }
+  return null;
 }
 
 /**
@@ -1213,6 +1293,9 @@ function painter(car, scene) {
         if (node.startsWith('frontFlap')) return once('frontFlaps', () => (W.frontTopFlap === W.frontFlaps ? solid(W.frontFlaps, ['frontFlaps'])
           : decorated(mix(W.frontFlaps == null ? carbon() : tint(W.frontFlaps), W.frontTopFlap == null ? carbon() : tint(W.frontTopFlap), attribute('topFlap', 'float')),
             ['frontFlaps'], W.frontFlaps == null && W.frontTopFlap == null ? CARBON_FINISH : team.finish)));
+        // the flaps' inboard ends, which the build leaves with the centre section, as the flaps
+        if (name === 'paint_front_wing_topflap') return once('frontTopFlapEnd', () => solid(W.frontTopFlap, ['frontFlaps']));
+        if (name === 'paint_front_wing_flap') return once('frontFlapEnd', () => solid(W.frontFlaps, ['frontFlaps']));
         return once('frontMain', () => solid(W.frontMain, ['frontMain']));
       case 'rearWing':
         if (!name.includes('rear_wing')) return src;
