@@ -32,6 +32,8 @@ const { Race, AIDriver, teamPace, CONTACTS, LEVELS, TOW, LINE, racingLine } = aw
 if (process.env.OLDLINE && LINE) LINE.minCurv = false; // the old smoothed line and its profiles (#206)
 if (process.env.NOTOW) TOW.max = 0; // experiment: no slipstream
 const { formatTime } = await import('../src/race.js');
+const { COMPOUNDS: CMP } = await import('../src/tyres.js');
+const FORCEC = process.env.FORCEC ? CMP[process.env.FORCEC] : null; // every car on this compound, and every stop fits it (a test of the AI's grip allowance by compound)
 const { RaceMetrics } = await import('./race-metrics.mjs');
 const { createHash } = await import('node:crypto');
 
@@ -129,6 +131,8 @@ race.onPit = (e) => {
 };
 console.log(def.tyreLaps ? `tyre life from the track: ${Object.entries(def.tyreLaps).map(([c, n]) => `${c} ${n}`).join(', ')} laps to the cliff`
   : `tyre wear x${race.wearScale.toFixed(2)} for the race distance`);
+if (FORCEC) for (const e of race.entries) { e.physics.compound = FORCEC; if (e.pitStop) e.pitStop.nextCompound = FORCEC; }
+if (process.env.WEARX) for (const e of race.entries) e.physics.wearScale *= +process.env.WEARX;
 const dt = 1 / 120;
 const metrics = new RaceMetrics(race, CONTACTS);
 let hold = 3.6;
@@ -216,6 +220,8 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
         if (h.length > 40) h.shift();
       }
     }
+    if (FORCEC && e.pitStop) e.pitStop.nextCompound = FORCEC;
+    if (process.env.TEMPBINS && live && frames % 30 === 0 && !e.physics.onPitLane) { const T = e.physics.wheels.map((w) => w.temp), b = Math.floor(e.physics.trackS / 100), lap1 = e.progress < P.length ? 0 : 1, key = b + ':' + lap1 + (e.driver?.pitSet ? 'p' : ''), r = ((globalThis.__tb ??= {})[key] ??= [0, 0, 1e9, -1e9]); const m = Math.min(...T); r[0] += m; r[1]++; r[2] = Math.min(r[2], m); r[3] = Math.max(r[3], Math.max(...T)); }
     if (process.env.DEPLOG) { // each departure (a car's first frame off the asphalt) between s DEPLOG=from-to: the 5 s before it, every 0.25 s
       const [d0, d1] = process.env.DEPLOG.split('-').map(Number), ph = e.physics, h = (e.__dh ??= []);
       const offNow = ['grass', 'gravel', 'runoff'].includes(ph.surface);
@@ -398,3 +404,4 @@ if (process.env.WINGLOG) {
   }
   console.log('WING ' + JSON.stringify({ track: id, seed: +(process.env.SEED ?? 1), level, by, lost: wingLog.filter((w) => w.before < 1 && w.level >= 1).map((w) => ({ t: w.t, car: w.car, lap: w.lap, cause: w.cause, before: +w.before.toFixed(2), closing: +w.closing.toFixed(1), depth: +w.depth.toFixed(2) })) }));
 }
+if (process.env.TEMPBINS) console.log('TEMPBINS', JSON.stringify(globalThis.__tb ?? {}));
