@@ -191,7 +191,7 @@ function compareMetric(a, b, rare) {
 }
 
 function printComparison(A, B, nameA, nameB) {
-  console.log(`\n${nameB} against ${nameA}: ${B.length} / ${A.length} races (${TRACKS.length} tracks × ${SEEDS} seeds, ${LAPS} laps, ${OPP} opponents, ${level}, chaos ${CHAOS})`);
+  console.log(`\n${nameB} against ${nameA}: ${B.length} / ${A.length} races (${TRACKS.length} tracks × ${SEEDS} seeds, ${[...new Set(TRACKS.map((t) => t.split(':')[1] ?? LAPS))].join('/')} laps, ${OPP} opponents, ${level}, chaos ${CHAOS})`);
   console.log(`${'metric'.padEnd(30)} ${nameA.padStart(9)} ${nameB.padStart(9)}   difference (95% interval)           verdict`);
   let tested = 0, outside = 0, clearly = 0;
   for (const [name, get, good, head, rare] of METRICS) {
