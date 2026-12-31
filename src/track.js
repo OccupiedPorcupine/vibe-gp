@@ -176,7 +176,9 @@ export class Track {
     this.roadEdges = [edgeR, edgeL]; // for roadHeight()
     const road = this.strip(edgeR, edgeL, ROAD_TOP, (lat, i) => (lat + P.hwI[i]) / (P.hwI[i] * 2));
     // (the racing line and the braking zones the AI plans: where the rubber lies and the lock-up marks go; src/trackWear.js)
-    const wear = new THREE.DataTexture(wearData(P, racingLine(P)), P.N, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+    const wd = wearData(P, racingLine(P));
+    const wear = new THREE.DataTexture(wd.data, wd.width, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+    this.wearTexture = wear;
     wear.wrapS = THREE.RepeatWrapping;
     wear.magFilter = wear.minFilter = THREE.LinearFilter;
     wear.needsUpdate = true;
@@ -961,6 +963,7 @@ export class Track {
       }
     });
     for (const t of this.textures ?? []) t.dispose();
+    this.wearTexture?.dispose();
     this.floodMask?.texture.dispose();
     this.land?.dispose();
   }

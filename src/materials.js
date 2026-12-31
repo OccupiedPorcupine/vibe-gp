@@ -152,10 +152,10 @@ export function asphaltMaterial({ street = false, wear = null, wearLength = 1 } 
     if (!MOBILE) {
       // marbles: bits of rubber thrown off the tyres, swept off the line, so they lie on the dusty off-line asphalt
       // (in patches), outside the line and towards the edges; the off-line surface is paler, unrubbered
-      const off = smoothstep(1.8, 5.0, ad);
+      const off = smoothstep(1.6, 2.2, ad).mul(smoothstep(4.0, 3.2, ad)); // the 1.6-4 m beside the line
       const patchy = smoothstep(0.45, 0.62, mx_fractal_noise_float(p.mul(0.09), 2).mul(0.5).add(0.5));
-      const marble = pebbles(p.mul(1.3), 0.75, smoothstep(34.0, 8.0, dist)).mul(off).mul(patchy);
-      lined0 = mix(lined0.mul(float(1).add(off.mul(0.2))), color(0x0a0a0b), marble.mul(0.75));
+      const marble = pebbles(p.mul(2.4), 0.4, smoothstep(30.0, 8.0, dist)).mul(off).mul(patchy);
+      lined0 = mix(lined0.mul(float(1).add(smoothstep(1.8, 5.0, ad).mul(0.2))), color(0x0a0a0b), marble.mul(0.75));
     }
   }
   const lined = RAIN ? lined0.mul(mix(float(1), float(0.3), wet)).mul(mix(float(1), float(0.7), puddle)) : lined0;

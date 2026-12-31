@@ -11,8 +11,12 @@ const HEAVY = 130 / 3.6; // m/s: a stop that sheds this much leaves lock-up mark
 const SKID_FROM = 52, SKID_TO = 16; // m before the corner point (where the braking is all but done)
 const RUBBER_AFTER = 25; // m of rubber past the corner point
 
+export const MAX_WIDTH = 4096; // texels: well inside WebGPU's 8192 texture limit (the Nordschleife has ~10k path samples)
+
+/** { data, width }: one RGBA8 row, `width` = min(N, MAX_WIDTH) texels along the lap (max of R and B, mean of G and A when it is resampled). */
 export function wearData(P, line) {
-  const N = P.N, ds = P.ds, d = new Uint8Array(N * 4);
+  const N = P.N, ds = P.ds, full = new Uint8Array(N * 4);
+  const d = full;
   const rubber = new Float32Array(N), skid = new Float32Array(N);
   const ramp = (x, a, b) => Math.min(1, Math.max(0, (x - a) / (b - a)));
   for (const z of brakingZones(P, line)) {
@@ -41,5 +45,14 @@ export function wearData(P, line) {
     d[i * 4 + 2] = Math.round(Math.min(1, skid[i]) * 255);
     d[i * 4 + 3] = Math.round(Math.min(1, hw / WIDTH_SCALE) * 255);
   }
-  return d;
+  const W = Math.min(N, MAX_WIDTH);
+  if (W === N) return { data: full, width: N };
+  const out = new Uint8Array(W * 4);
+  for (let j = 0; j < W; j++) {
+    const a = Math.floor((j * N) / W), b = Math.max(a + 1, Math.floor(((j + 1) * N) / W));
+    let r = 0, g = 0, bb = 0, al = 0;
+    for (let i = a; i < b; i++) { r = Math.max(r, full[i * 4]); g += full[i * 4 + 1]; bb = Math.max(bb, full[i * 4 + 2]); al += full[i * 4 + 3]; }
+    out[j * 4] = r; out[j * 4 + 1] = Math.round(g / (b - a)); out[j * 4 + 2] = bb; out[j * 4 + 3] = Math.round(al / (b - a));
+  }
+  return { data: out, width: W };
 }
