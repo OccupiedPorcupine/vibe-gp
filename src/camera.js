@@ -1,16 +1,9 @@
 // Camera rig with a few classic racing views.
 import * as THREE from 'three/webgpu';
+import { DRIVER_CAM } from './driverCam.js';
 
 const MODES = ['chase', 'far', 'cockpit', 'driver', 'tv'];
-// The driver's helmet cam (body frame: +Z forward, +Y up): the eye where a seated driver's
-// is, low in the cockpit and under the halo, so the hoop runs along the top of the view, its
-// centre pillar drops down the middle and both front tyres and mirrors sit at the sides. The
-// look is ~10 degrees down, as a seated driver's is, over the wheel to the road ahead.
-// fov: vertical, degrees (16:9 gives ~89 across, as a real onboard); speedFov: how much it
-// widens at speed (less than the outside views: the cockpit framing stays put).
-// codeLift: the code-built car (?car=code, or until the model file is in) has its halo's hoop
-// higher over the driver: the eye sits that much higher in it, so the hoop still shows.
-export const DRIVER_CAM = { eye: [0, 0.755, -0.03], look: [0, -2.8, 20], fov: 58, speedFov: 5, codeLift: 0.05 };
+export { DRIVER_CAM }; // the driver's helmet cam (driverCam.js)
 // The T-cam (body frame): high over the airbox and a little behind it, looking a few degrees down,
 // so the halo is a low arc across the bottom of the view with the nose and front wing showing
 // over its front, and the mirrors clear of the corners.
@@ -94,9 +87,10 @@ export class CameraRig {
         // centre pillar ahead and both mirrors at the edges of the view
         const body = visual.body;
         body.updateWorldMatrix(true, false);
-        const lift = visual.assetSkinned ? 0 : DRIVER_CAM.codeLift;
-        targetPos = body.localToWorld(new THREE.Vector3(...DRIVER_CAM.eye).setY(DRIVER_CAM.eye[1] + lift));
-        targetLook = body.localToWorld(new THREE.Vector3(...DRIVER_CAM.look).setY(DRIVER_CAM.look[1] + lift));
+        const [up, fwd] = visual.assetSkinned ? [0, 0] : DRIVER_CAM.codeEye;
+        const shift = new THREE.Vector3(0, up, fwd);
+        targetPos = body.localToWorld(new THREE.Vector3(...DRIVER_CAM.eye).add(shift));
+        targetLook = body.localToWorld(new THREE.Vector3(...DRIVER_CAM.look).add(shift));
         stiffness = 1000;
         break;
       }

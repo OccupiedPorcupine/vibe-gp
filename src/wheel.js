@@ -16,9 +16,9 @@ import { tubeGeometry, sphereGeometry } from './geometry.js';
 import { plateGeometry } from './carGeometry.js';
 import { simpleMaterial } from './materials.js';
 
-// centre of the wheel, and how far it leans back towards the driver's eyes: low and close,
-// for the driver view's seated eye (camera.js DRIVER_CAM)
-const AT = [0, 0.615, 0.33];
+// centre of the wheel, and how far it leans back towards the driver's eyes: low, a little over
+// 0.3 m in front of the driver view's eye (driverCam.js)
+const AT = [0, 0.615, 0.44];
 const LEAN = 0.32; // rad
 const RATIO = 4; // steering wheel turns per front wheel turn (full lock ~125 degrees)
 const THICK = 0.026;
