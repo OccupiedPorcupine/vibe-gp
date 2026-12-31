@@ -214,12 +214,15 @@ export function grassMaterial(ground = 'grass') {
       const peb = pebbles(p, 0.28, smoothstep(60.0, 10.0, dist)).mul(smoothstep(0.35, 0.65, macro));
       meadow = mix(meadow, color(0x6f5a43), peb.mul(0.7));
     }
-  } else if (ground === 'dry') {
-    // dry Mediterranean ground: straw and khaki grass, bare tan soil, a few green patches
+  } else if (ground === 'dry' || ground === 'dryfresh') {
+    // dry Mediterranean ground: straw and khaki grass, bare tan soil, a few green patches.
+    // 'dryfresh' (Hungary, Esri World Imagery): the mown verges stay green-khaki and the straw is the land beyond
     meadow = mix(color(0x9b8c4f), color(0xb8a566), macro);
+    if (ground === 'dryfresh') meadow = mix(color(0x8a8a46), color(0xa6a45e), macro);
     meadow = mix(meadow, color(0xa9835a), smoothstep(0.58, 0.8, mid).mul(0.55)); // bare soil
     meadow = mix(meadow, color(0x6c7a3c), smoothstep(0.36, 0.14, mid).mul(0.5)); // a green hollow
     lawn = mix(color(0x978f48), color(0xaa9e58), macro.mul(0.6).add(mid.mul(0.4)));
+    if (ground === 'dryfresh') lawn = mix(color(0x6f8438), color(0x80914a), macro.mul(0.6).add(mid.mul(0.4)));
   } else if (ground === 'tropical') {
     // lush wet grass with the red laterite earth showing through where it is bare
     meadow = mix(color(0x2f6a22), color(0x438a2c), macro);
@@ -261,7 +264,7 @@ export function grassMaterial(ground = 'grass') {
   let bumpH = blades.mul(near);
   if (MOBILE) { /* Low: blade bump only */ }
   else if (ground === 'desert') bumpH = sandRipples(p, mid, smoothstep(70.0, 12.0, dist)).mul(1.6).add(blades.mul(near).mul(0.2));
-  else if (ground === 'dry') bumpH = bumpH.add(cracks(p, mid, smoothstep(40.0, 8.0, dist)).mul(-0.5).mul(smoothstep(0.55, 0.8, mid)));
+  else if (ground === 'dry' || ground === 'dryfresh') bumpH = bumpH.add(cracks(p, mid, smoothstep(40.0, 8.0, dist)).mul(-0.5).mul(smoothstep(0.55, 0.8, mid)));
   m.normalNode = bumpMap(bumpH, ground === 'desert' ? 0.5 : 0.35);
   return m;
 }
