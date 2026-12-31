@@ -180,14 +180,13 @@ export const TYRE = {
   FZ0: 2500, // N, reference load (≈ static corner load with fuel and driver)
   muLongScale: 1.25, // longitudinal grip relative to lateral: stronger braking and traction
   // braking: the ABS cap (physics.js) is the tyre's full longitudinal grip. What limits a real F1 car's stops is its
-  // brake torque (PARAMS.maxBrakeForce) at speed and its tyres at low speed (#459): the friction ellipse (tyreForce) keeps
+  // brake torque (PARAMS.maxBrakeForce) at speed and its tyres at low speed (#462): the friction ellipse (tyreForce) keeps
   // its full axes, so a braking tyre keeps its cornering grip, as in trail braking.
   brakeGripScale: 1,
   // the share of the grip the downforce gives that braking doesn't get (nose-down pitch and a floor that has lost its
   // ride height): braking decelerations measured on real cars (Brembo's Monza T4: 4.9 g peak, 2.09 s, 117 m for 334 -> 119
   // km/h, 65 m for 200 -> 0) fall off with speed much faster than the tyres' grip with their downforce would
   brakeAeroLoss: 0.5,
-
   // temperature (°C)
   tOpt: 105,
   tAmbient: 25,
