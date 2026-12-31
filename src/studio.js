@@ -7,6 +7,7 @@
 //   &ai=1: the car as an AI car is built (merged meshes, LOD, shadow stand-in); &lod=0..2 its level
 //   &quality=mobile: the Low profile (src/quality.js)
 //   &aero=1: active aero in straight-line mode (flaps open); &explode=0.4: the parts spread apart;
+//   &compound=soft|medium|hard: the tyres fitted (their sidewall markings);
 //   &damage=1: a damaged car with its broken parts beside it (see damageTest);
 //   &boxes=1: the collision boxes and damage points over it
 //   &debrischeck=1 (with &car=glb): skinning leaves every debris box where it was (see debrisCheck)
@@ -26,6 +27,7 @@ import { setDecalResolution } from './decals.js';
 import { GTCar } from './gtCar.js';
 import { BOXES } from './carShape.js';
 import { PARTS } from './damage.js';
+import { COMPOUNDS } from './tyres.js';
 import { SHOT_VIEWS, SHOT_ORDER } from './carShots.js';
 import { carAssetWanted, carAssetSettled, HINGED } from './carAsset.js';
 
@@ -119,6 +121,7 @@ async function main() {
   if (carAssetWanted() && !gt) await carAssetSettled(20000);
   if (debris) debrisCheck(car, debris);
   if (q.has('lod') && car.setLodLevel) car.setLodLevel(+q.get('lod'), true);
+  if (COMPOUNDS[q.get('compound')] && car.setCompound) car.setCompound(COMPOUNDS[q.get('compound')]);
   if (q.has('aero') && car.setActiveAero) car.setActiveAero(+q.get('aero') || 1); // active aero opened
   if (q.has('explode') && car.parts) explode(car, +q.get('explode') || 0.4);
   if (q.has('damage') && car.setDamage) damageTest(car, scene);
@@ -258,8 +261,32 @@ function debrisCheck(car, before) {
     worst = Math.max(worst, d);
     parts[id] = { mm: +(d * 1000).toFixed(3), hinged: HINGED.includes(id), probe: !!p.userData.debris.probe };
   }
-  window.__debrisCheck = { ok: worst < 0.001, worst, skinned: !!car.assetSkinned, parts };
+  const wheels = wheelDebris(car);
+  window.__debrisCheck = { ok: worst < 0.001 && wheels.every((w) => w.ok), worst, skinned: !!car.assetSkinned, parts, wheels };
   console.log(`car model debris check: ${JSON.stringify(window.__debrisCheck)}`);
+}
+
+/**
+ * Each wheel torn off (car.spawnDebris, as car.setDamage does) must carry the file's tyre and
+ * rim, and no code tyre (the near one they replaced, an AI car's far one): counts the piece's
+ * visible meshes.
+ */
+function wheelDebris(car) {
+  const state = { vel: { x: 0, z: 0 }, yaw: 0, position: { x: 0, z: 0 } };
+  const out = car.wheels.map((w, i) => {
+    car.spawnDebris(w.steer, state, w.sx);
+    const piece = car.pieces.at(-1).obj;
+    const n = { fileTyre: 0, codeTyre: 0, file: 0 };
+    piece.traverseVisible((o) => {
+      if (!o.isMesh) return;
+      if (o.userData.tyre === 'file') n.fileTyre++;
+      else if (o.userData.tyre === 'code') n.codeTyre++;
+      else if (o.userData.asset) n.file++;
+    });
+    return { wheel: ['FL', 'FR', 'RL', 'RR'][i], ...n, ok: n.fileTyre > 0 && n.codeTyre === 0 && n.file > 0 };
+  });
+  car.clearDebris();
+  return out;
 }
 
 /**
