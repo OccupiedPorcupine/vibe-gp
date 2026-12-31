@@ -50,11 +50,13 @@ export const DAMAGE = {
   // front wing
   wingBreak: 0.7, // a wing half this damaged falls off
   wingSideShare: 0.5, // a wall hit square on the side (not head-on) hurts a wing this much as a head-on one: a scraped endplate bends, it takes a nose-first hit to snap it
+  frontWingGive: 0.17, // m: how much further out the wall damage treats the front wing than the fitted boxes put it: the damage model was tuned with the wing and nose tip 0.17 m further out, and the wing crumpling ahead of the structure is what keeps a front hit off the tyres
   wingAeroShare: 0.6, // share of its side's front downforce made by each half of the front wing
   bentAeroLoss: 0.6, // fraction of a half's downforce lost per unit damage while still attached
   wingDrag: 0.04, // fraction of the car's drag that comes from the whole front wing
   // rear wing
   rearWingBreak: 0.75,
+  rearWingGive: -0.37, // m: likewise for the rear wing (the fitted car is 0.37 m shorter at the back; the wing crumpling ahead of the engine and diffuser is what spares them)
   rearWingAeroShare: 0.45, // share of the rear axle's downforce made by the rear wing
   rearWingDrag: 0.25, // fraction of the car's drag from the rear wing (lost when it's gone)
   // floor
@@ -119,6 +121,7 @@ export const DAMAGE = {
  */
 const D = DAMAGE;
 const sideY = (s) => (s ? -1 : 1);
+const CRASH_STRUCTURE = 0.2; // m: the power unit's reach point sits this far behind the gearbox casing: the rear crash structure it is hit through (the damage model was tuned on it)
 /** Where the damage being added comes from, for the events (scripts/ai-check.mjs WINGLOG): set by the caller just before. */
 export const probe = { cause: 'wall', closing: 0, depth: 0 };
 
@@ -126,11 +129,11 @@ export const probe = { cause: 'wall', closing: 0, depth: 0 };
 const Zn = ZONES;
 export const PARTS = [
   // front wing: the endplate's front and rear ends on its outer face, and the mainplane's leading edge
-  ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.0, pts: [[Zn.frontEndplateL.x[1], Zn.frontEndplateL.y[1]], [Zn.frontEndplateL.x[0], Zn.frontEndplateL.y[1]], [Zn.frontWingL.x[1], Zn.frontWingL.y[0]]].map(([x, y]) => [x, y * sideY(s)]) })),
+  ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.0, give: D.frontWingGive, pts: [[Zn.frontEndplateL.x[1], Zn.frontEndplateL.y[1]], [Zn.frontEndplateL.x[0], Zn.frontEndplateL.y[1]], [Zn.frontWingL.x[1], Zn.frontWingL.y[0]]].map(([x, y]) => [x, y * sideY(s)]) })),
   // rear wing: the trailing edge and the endplates' leading edge, both sides
-  { part: 'rearWing', i: null, k: 1.2, pts: [[Zn.rearEndplateL.x[0], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[0], -Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], -Zn.rearEndplateL.y[1]]] },
+  { part: 'rearWing', i: null, k: 1.2, give: D.rearWingGive, pts: [[Zn.rearEndplateL.x[0], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[0], -Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], Zn.rearEndplateL.y[1]], [Zn.rearEndplateL.x[1], -Zn.rearEndplateL.y[1]]] },
   // power unit / gearbox: behind it only the rear crash structure and the wing
-  { part: 'engine', i: null, k: 0.6, pts: [[Zn.engineCover.x[0], 0], [Zn.engineCover.x[0] + 0.32, 0.2], [Zn.engineCover.x[0] + 0.32, -0.2]] },
+  { part: 'engine', i: null, k: 0.6, pts: [[Zn.engineCover.x[0] - CRASH_STRUCTURE, 0], [Zn.engineCover.x[0] + 0.12, 0.2], [Zn.engineCover.x[0] + 0.12, -0.2]] },
   // floor edge, from ahead of the sidepod to the diffuser
   ...[0, 1].map((s) => ({ part: 'floor', i: s, k: 0.55, pts: [[Zn.floor.x[1], Zn.floor.y[1]], [Zn.floorEdgeL.x[1], Zn.floorEdgeL.y[1]], [-0.6, Zn.floorEdgeL.y[1]], [Zn.floorEdgeL.x[0], Zn.floor.y[1]], [Zn.diffuser.x[0], Zn.diffuser.y[1]]].map(([x, y]) => [x, y * sideY(s)]) })),
   ...[0, 1].map((s) => ({ part: 'sidepod', i: s, k: 0.9, pts: [[Zn.sidepodL.x[1], Zn.sidepodL.y[1]], [0.0, Zn.sidepodL.y[1]], [-0.6, Zn.sidepodL.y[1] - 0.01]].map(([x, y]) => [x, y * sideY(s)]) })),
@@ -317,14 +320,14 @@ export class CarDamage {
     const hit = Math.min(1.5, (speed - D.minSpeed) / (D.fullSpeed - D.minSpeed));
     if (hit <= 0) return;
     // how far each point reaches towards the wall; the furthest one touches it first
-    const reach = ([x, y]) => x * fwd + y * left;
+    const reach = ([x, y], p) => (x + (p.give ?? 0)) * fwd + y * left; // (a wing's give moves it along the car: see DAMAGE.frontWingGive)
     let first = -Infinity;
-    for (const p of PARTS) for (const q of p.pts) first = Math.max(first, reach(q));
+    for (const p of PARTS) for (const q of p.pts) first = Math.max(first, reach(q, p));
     const depth = D.crushMin + D.crushPerHit * hit;
     let off = null; // the wheel torn off by a hard hit square on it
     for (const p of PARTS) {
       let e = 0; // 1 = at the first contact, 0 = just beyond the crush depth
-      for (const q of p.pts) e = Math.max(e, 1 - (first - reach(q)) / depth);
+      for (const q of p.pts) e = Math.max(e, 1 - (first - reach(q, p)) / depth);
       if (p.part === 'wing') e *= D.wingSideShare + (1 - D.wingSideShare) * Math.max(0, fwd);
       if (e > 0) this.add(p.part, p.i, hit * p.k * e);
       if (p.part === 'tyre' && hit * p.k * e >= D.punctureHit) this.puncture(p.i, hit * p.k * e);
