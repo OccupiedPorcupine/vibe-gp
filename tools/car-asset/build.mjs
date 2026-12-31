@@ -39,11 +39,14 @@ try {
       author: 'shunqi',
       license: 'CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/)',
       changes: 'moved to the Vibe GP car frame and dimensions, wheels rescaled to 2026 tyre sizes, tyres removed, cut into parts, '
-        + 'livery removed, 2025 front-wheel winglets and the normal maps removed, decimated, textures reduced: '
+        + 'livery removed, 2025 front-wheel winglets and the normal maps removed, reshaped towards 2026 (beam wing removed, '
+        + 'rear wing rebuilt with three elements (main plane and two copies of the flap, 50/25/25 of the chord, slotted) on a 1.02 m span between new endplates, '
+        + 'the original endplates and flap tips removed, front wing endplate '
+        + 'winglets removed, front wing narrowed to 1.88 m, floor and lower bodywork narrowed), decimated, textures reduced: '
         + 'tools/car-asset/build_car_glb.py',
     },
   }));
-  console.log(`${out}: ${statSync(out).size} bytes, ${rep.after} triangles (source ${rep.before})`);
+  console.log(`${out}: ${statSync(out).size} bytes, ${rep.after} triangles (source ${rep.before}); reshape ${JSON.stringify(rep.reshape)}`);
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
