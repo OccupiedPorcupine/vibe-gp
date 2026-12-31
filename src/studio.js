@@ -11,6 +11,7 @@
 //   &damage=1: a damaged car with its broken parts beside it (see damageTest);
 //   &boxes=1: the collision boxes and damage points over it
 //   &debrischeck=1 (with &car=glb): skinning leaves every debris box where it was (see debrisCheck)
+//   &decalcheck=1 (with &car=glb): the wings' sponsor decals land on the file's parts (see decalCheck)
 //   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
 //   &car=glb: the model-file body (src/carAsset.js); &carurl=<url> another file
 //   view=shots: the fixed camera rig (src/carShots.js, scripts/car-shots.mjs) as a grid;
@@ -29,7 +30,7 @@ import { BOXES } from './carShape.js';
 import { PARTS } from './damage.js';
 import { COMPOUNDS } from './tyres.js';
 import { SHOT_VIEWS, SHOT_ORDER } from './carShots.js';
-import { carAssetWanted, carAssetSettled, HINGED } from './carAsset.js';
+import { carAssetWanted, carAssetSettled, HINGED, decalCover } from './carAsset.js';
 
 setDecalResolution(4200); // close-ups for comparing against photos: the logos at full sharpness
 
@@ -120,6 +121,7 @@ async function main() {
   const debris = carAssetWanted() && !gt && q.has('debrischeck') ? debrisCentres(car) : null;
   if (carAssetWanted() && !gt) await carAssetSettled(20000);
   if (debris) debrisCheck(car, debris);
+  if (q.has('decalcheck') && car.assetDecals) decalCheck(car);
   if (q.has('lod') && car.setLodLevel) car.setLodLevel(+q.get('lod'), true);
   if (COMPOUNDS[q.get('compound')] && car.setCompound) car.setCompound(COMPOUNDS[q.get('compound')]);
   if (q.has('aero') && car.setActiveAero) car.setActiveAero(+q.get('aero') || 1); // active aero opened
@@ -264,6 +266,19 @@ function debrisCheck(car, before) {
   const wheels = wheelDebris(car);
   window.__debrisCheck = { ok: worst < 0.001 && wheels.every((w) => w.ok), worst, skinned: !!car.assetSkinned, parts, wheels };
   console.log(`car model debris check: ${JSON.stringify(window.__debrisCheck)}`);
+}
+
+/**
+ * &decalcheck=1 (with &car=glb): every wing decal the team has, moved onto the file's part
+ * (carAsset.js placeDecals), lies within that part's bounds (at least 98% of it). Logs and sets
+ * window.__decalCheck { ok, decals }.
+ */
+function decalCheck(car) {
+  const decals = car.assetDecals.filter((d) => d.on).map((d) => ({
+    part: d.part, logo: d.logo ?? d.text, on: d.on.id, at: d.at.map((v) => +v.toFixed(3)), size: d.size.map((v) => +v.toFixed(3)), cover: +decalCover(d).toFixed(3),
+  }));
+  window.__decalCheck = { ok: decals.every((d) => d.cover >= 0.98), team: car.team.id, decals };
+  console.log(`car model decal check: ${JSON.stringify(window.__decalCheck)}`);
 }
 
 /**

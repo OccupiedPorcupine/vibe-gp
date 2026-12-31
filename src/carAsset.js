@@ -196,7 +196,7 @@ function rainTip(scene) {
 function skin(car, { scene, rainTip }) {
   if (car.assetSkinned) return;
   car.assetSkinned = true;
-  const paint = painter(car);
+  const paint = painter(car, scene);
   // the code's meshes that stay: the helmet, the mirror glass, an AI car's coarse far tyres
   // (its far levels of detail), and the brake drums inside the front wheels (2026: no covers
   // on the front rims, so the drum shows between the spokes)
@@ -365,17 +365,83 @@ function carbon() {
   return carbonColor(mix(mix(vec2(p.x, p.y), vec2(p.z, p.x), top), vec2(p.z, p.y), side));
 }
 
-function painter(car) {
+// The wings' sponsor decals are placed on the code-built car's parts, and the file's wings sit a
+// little elsewhere (its rear wing well ahead of the code one, its front endplates shorter and
+// higher). Each decal on one of these parts goes to the same place within the file node's bounds
+// as it had within the code part's, shrunk as much as the file's part is smaller; x (across the
+// car) stays, the spans being the same. The decal parts (teams' sponsors) and the nodes of each
+// (a side decal is placed by the left one: it goes on both):
+const DECAL_NODES = {
+  frontEndplate: ['frontEndplateL'], frontMain: ['frontWing', 'frontWingL', 'frontWingR'], frontFlaps: ['frontFlapL', 'frontFlapR'],
+  rearMain: ['rearWing'], rearFlap: ['rearFlap'], rearEndplate: ['rearEndplateL'],
+};
+// the axes of a decal's `at` by its facing, as decals.js projects it
+const AT_AXES = { side: ['z', 'y'], rear: ['x', 'y'], top: ['x', 'z'] };
+
+/** The bounds of a group's own meshes' vertices (not those of the parts it carries), or null. */
+function ownBounds(group) {
+  const box = new THREE.Box3();
+  const walk = (o) => {
+    for (const c of o.children) {
+      if (c.userData.part) continue;
+      if (c.isMesh) {
+        c.geometry.boundingBox ?? c.geometry.computeBoundingBox();
+        box.union(c.geometry.boundingBox);
+      }
+      walk(c);
+    }
+  };
+  if (group) walk(group);
+  return box.isEmpty() ? null : box;
+}
+
+/** Each wing decal of `car`'s team moved onto the file's part (see DECAL_NODES). */
+function placeDecals(car, scene) {
+  return (car.team.sponsors ?? []).map((d) => {
+    const ids = DECAL_NODES[d.part];
+    if (!ids) return d;
+    const bounds = (groups) => groups.reduce((b, g) => { const o = ownBounds(g); return o ? (b ? b.union(o) : o) : b; }, null);
+    const code = bounds(ids.map((id) => car.parts[id]).filter(Boolean));
+    const file = bounds(ids.map((id) => ({ children: [scene.getObjectByName(id)].filter(Boolean) })));
+    if (!code || !file) return d;
+    const at = d.at.slice();
+    let k = 1;
+    AT_AXES[d.facing ?? 'side'].forEach((ax, i) => {
+      if (ax === 'x') return;
+      const c0 = code.min[ax], c1 = code.max[ax], f0 = file.min[ax], f1 = file.max[ax];
+      at[i] = f0 + ((at[i] - c0) / (c1 - c0)) * (f1 - f0);
+      k = Math.min(k, (f1 - f0) / (c1 - c0));
+    });
+    return { ...d, at, size: d.size.map((s) => s * k), on: { id: ids.join(' '), box: file } };
+  });
+}
+
+/**
+ * How much of each moved wing decal (placeDecals) lies within its file part's bounds, in the
+ * plane it's projected in (1: all of it): the studio's &decalcheck=1.
+ */
+export function decalCover(d) {
+  const axes = AT_AXES[d.facing ?? 'side'], { box } = d.on;
+  let cover = 1;
+  axes.forEach((ax, i) => {
+    const c = d.at[i], h = d.size[i] / 2;
+    cover *= Math.max(0, Math.min(c + h, box.max[ax]) - Math.max(c - h, box.min[ax])) / (2 * h);
+  });
+  return cover;
+}
+
+function painter(car, scene) {
   const team = car.team, W = team.wings, kit = car.liveryKit;
   const cache = new Map();
   const once = (key, make) => {
     if (!cache.has(key)) cache.set(key, make());
     return cache.get(key);
   };
+  const sponsors = (car.assetDecals = placeDecals(car, scene));
   // paint with the decals of several of the code-built car's parts (a file mesh can span
-  // what are separate parts there: the rear wing's main plane, flap and endplates)
+  // what are separate parts there)
   const decorated = (base, partsOf, finish = team.finish) => {
-    const decals = (team.sponsors ?? []).filter((s) => partsOf.includes(s.part));
+    const decals = sponsors.filter((s) => partsOf.includes(s.part));
     if (!decals.length) return liveryMaterial(base, finish);
     const { node, textures } = applyDecals(base, decals);
     car.textures.push(...textures);
@@ -414,6 +480,20 @@ function painter(car) {
     return liveryMaterial(c, team.finish);
   };
 
+  // a wheel's paint (a solid colour, or the file's texture `src` for null) with the team's ring
+  // (colors.wheelRing, as the code-built car's covers have) from r0 to r1 m round the hub, on
+  // the outward faces (a wheel node's origin is its hub, x across)
+  const wheelPaint = (hex, r0, r1, src = null) => {
+    const ring = team.colors.wheelRing;
+    if (ring == null) return hex == null ? src : plain(hex);
+    const p = positionLocal, r = vec2(p.y, p.z).length();
+    const mask = smoothstep(r0 - 0.002, r0 + 0.002, r).mul(smoothstep(r1 + 0.002, r1 - 0.002, r))
+      .mul(smoothstep(0.5, 0.75, normalLocal.x.mul(sign(p.x))));
+    const base = hex == null ? texture(src.map).rgb : tint(hex);
+    const m = liveryMaterial(mix(base, tint(ring), mask), hex == null ? { roughness: 0.4, metalness: 0.5, clearcoat: 0.3 } : team.finish);
+    return m;
+  };
+
   return (livery, src, node) => {
     const name = src.name ?? '';
     switch (livery) {
@@ -423,16 +503,22 @@ function painter(car) {
       case 'mirror': return car.mirrorPaint;
       case 'headrest': return once('headrest', () => plain(0x17181a));
       case 'frontWing':
-        return name.includes('front_wing_c')
-          ? once('frontFlaps', () => solid(W.frontFlaps, ['frontFlaps']))
-          : once('frontMain', () => solid(W.frontMain, ['frontMain', 'frontEndplate']));
+        // by part, as the code-built car paints them: the main plane, the flaps and the endplates,
+        // each with the small brackets on it (the file's own flap material is only those)
+        if (node.startsWith('frontEndplate')) return once('frontEndplate', () => solid(W.frontEndplate, ['frontEndplate']));
+        if (node.startsWith('frontFlap')) return once('frontFlaps', () => solid(W.frontFlaps, ['frontFlaps']));
+        return once('frontMain', () => solid(W.frontMain, ['frontMain']));
       case 'rearWing':
         if (!name.includes('rear_wing')) return src;
         // the swan neck in the main plane's colour, without the wing's sponsor decals
         if (node === 'rearWingMount') return once('rearMount', () => solid(W.rearMain));
-        return once('rearWing', () => solid(W.rearMain, ['rearMain', 'rearFlap', 'rearEndplate']));
+        if (node.startsWith('rearEndplate')) return once('rearEndplate', () => solid(W.rearEndplate, ['rearEndplate']));
+        if (node === 'rearFlap') return once('rearFlap', () => solid(W.rearFlap, ['rearFlap']));
+        return once('rearWing', () => solid(W.rearMain, ['rearMain']));
       default:
-        if (name.includes('wheel_cover')) return once('cover', () => plain(team.colors.wheelCover ?? 0x111111));
+        if (name.includes('wheel_cover')) return once('cover', () => wheelPaint(team.colors.wheelCover ?? 0x111111, 0.17, 0.195));
+        // the front rims (no covers in 2026): the team's ring round the lip's outer face
+        if (name === 'wheel_rim' && node.startsWith('wheelF')) return once('rim', () => wheelPaint(null, 0.192, 0.215, src));
         return src;
     }
   };
