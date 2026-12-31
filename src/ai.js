@@ -42,6 +42,7 @@ import { PIT, KERB_WIDTH, angleDiff } from './trackPath.js';
 import { PitStop } from './pitStop.js';
 import { AI_PACE } from './tracks/aipace.js';
 import { AI_PACE_MC } from './tracks/aipaceMc.js';
+import { LEARN_TEMP } from './tracks/learnTemp.js';
 import { minCurvatureLine } from './lineSolve.js';
 import { BOXES, HULL, GT_SHAPE, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
 import { roadCarLine } from './safetyCar.js';
@@ -344,6 +345,12 @@ export const TIGHT_LOOK = { k: 1.2, base: 2, perSpeed: 0.3, vmax: 15 }; // m: th
 const LOCK_LIFT = { steer: 0.5, slide: 0.9, off: 2, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
 const COLD_CAUTION = 0.2; // grip the AI gives up on a fresh set still short of its window (see tyreGrip)
 const COLD_FROM = 85, COLD_SPAN = 13; // tread (C) below which the caution starts, and how far under it reaches in full
+/**
+ * TYRETEMP=1 (or ?tyretemp=1): the AI's grip allowance for the tread temperature is taken against the temperature the profile was
+ * learned at (LEARN_TEMP: the learner car's coldest wheel per 100 m, src/tracks/learnTemp.js), not against a medium that is always at
+ * its best. Off by default. `cap`: a tread hotter than the learner's gives no extra speed.
+ */
+export const TYRE_TEMP = { on: !!(globalThis.process?.env?.TYRETEMP || /[?&]tyretemp\b/.test(globalThis.location?.search ?? '')), cap: !globalThis.process?.env?.TYRETEMP_HOT };
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 /**
@@ -1600,6 +1607,16 @@ export class AIDriver {
     // (hards take longer to come in, softs grip sooner). Below its window a compound with
     // less grip than the medium is driven with extra care: in the races, cold hards slid
     // off far more than that difference alone predicts.
+    const lt = TYRE_TEMP.on ? LEARN_TEMP[car.track?.def?.id] : null;
+    if (lt) {
+      // against the temperature the profile was learned at here: a cooler tread costs its grip whatever the compound
+      let r = tempGrip(cold, c.tOpt) / tempGrip(lt[Math.min(lt.length - 1, Math.max(0, Math.floor(car.trackS / 100)))], COMPOUNDS.medium.tOpt);
+      if (TYRE_TEMP.cap && r > 1) r = 1;
+      let g = c.grip * r;
+      if (g > 1) g = 1 + (g - 1) * SOFT_USE;
+      const [cl] = TYRE.cliff, tt = Math.min(1, Math.max(0, (wear - TYRE_CARE_FROM) / (cl - TYRE_CARE_FROM)));
+      return g * (1 - (1 - wearGrip(wear)) * (this.style.tyreCare + (1 - this.style.tyreCare) * tt * tt * (3 - 2 * tt)));
+    }
     let warm = tempGrip(cold, c.tOpt) / tempGrip(cold, COMPOUNDS.medium.tOpt);
     if (warm < 1) warm **= 1 + 2 * Math.min(1, Math.max(0, (c.tOpt - 10 - cold) / 25));
     // more grip than a medium: only some of it is used (all of it made the softs runaway
