@@ -19,6 +19,7 @@ import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry, 
 import { DAMAGE } from './damage.js';
 import { VOL, airGlow } from './beams.js';
 import { SteeringWheel } from './wheel.js';
+import { buildContactShadow } from './contactShadow.js';
 
 /** Layer holding the mirror glass: the main camera must enable it, mirror cameras don't. */
 export const MIRROR_LAYER = 1;
@@ -309,6 +310,8 @@ export class Car {
       }
     });
     for (const m of this.mirrors) m.glass.castShadow = m.glass.receiveShadow = false;
+    this.contact = buildContactShadow(); // the contact zone under the floor and tyres, which the shadow map can't resolve
+    this.group.add(this.contact);
 
     this.buildSmoke();
 
@@ -1183,6 +1186,7 @@ export class Car {
     if (touchdown) LAST_AIR.copy(this.group.quaternion).multiply(this.tilt.quaternion).multiply(this.body.quaternion);
     this.wasAirborne = airborne;
     this.group.position.set(state.position.x, (state.height ?? 0) + (state.air ?? 0) + lift, state.position.z);
+    this.contact.fade((state.air ?? 0) + lift);
     if (airborne) this.group.rotation.set(0, state.yaw, 0, 'YXZ');
     else this.group.rotation.set(-Math.atan(state.gradeF ?? 0), state.yaw, Math.atan(state.gradeL ?? 0), 'YXZ');
     for (const w of this.wheels) {
