@@ -38,6 +38,8 @@
 // wing change (key F) fits a new front wing. Nothing else can be fixed in a stop; a reset
 // (R) gives a fresh car, and switching damage off (B) repairs everything.
 
+import { component, COMPONENT_IDS } from './carComponents.js';
+
 export const DAMAGE = {
   minSpeed: 3, // m/s into the wall before anything breaks (a gentle scrape is free)
   fullSpeed: 22, // m/s into the wall (≈ 80 km/h): a fragile part right at the contact is destroyed
@@ -265,6 +267,34 @@ export class CarDamage {
    */
   get undrivable() {
     return this.suspension.some((x) => x >= D.suspensionBroken) || this.engine >= D.engineDead;
+  }
+
+  /**
+   * Damage level of a component (carParts.js id; see carComponents.js), 0 intact .. 1 destroyed:
+   * the level of the group it reads (wing half, corner, ...). The mean of the two edges for the
+   * floor, and 1 for a wheel torn off. 0 for an id that doesn't break.
+   */
+  level(id) {
+    const c = component(id);
+    if (!c || !c.group) return 0;
+    if (c.group === 'tyre' && this.wheelOff[c.i]) return 1;
+    const v = this[c.group];
+    if (c.i !== null) return v[c.i];
+    if (typeof v === 'number') return v;
+    return Math.max(...v); // both halves of a wing, the floor's two edges: the worse side
+  }
+
+  /** Has the component come away (broken off, torn off, or failed past its limit)? */
+  gone(id) {
+    const c = component(id);
+    if (!c) return false;
+    if (c.group === 'tyre') return this.wheelOff[c.i];
+    return c.off !== null && this.level(id) >= (typeof c.off === 'string' ? D[c.off] : c.off);
+  }
+
+  /** Every component's { id, level, gone } (the HUD, the studio and the bench read this). */
+  components() {
+    return COMPONENT_IDS.map((id) => ({ id, level: this.level(id), gone: this.gone(id) }));
   }
 
   /** Is anything at all damaged? */
