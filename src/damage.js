@@ -119,6 +119,9 @@ export const DAMAGE = {
  */
 const D = DAMAGE;
 const sideY = (s) => (s ? -1 : 1);
+/** Where the damage being added comes from, for the events (scripts/ai-check.mjs WINGLOG): set by the caller just before. */
+export const probe = { cause: 'wall', closing: 0, depth: 0 };
+
 export const PARTS = [
   // front wing: endplate tip, the endplate's outer face and the mainplane's leading edge
   ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.0, pts: [[2.98, 0.897], [2.3, 0.897], [2.98, 0.35]].map(([x, y]) => [x, y * sideY(s)]) })),
@@ -420,6 +423,6 @@ export class CarDamage {
     if (side === null) this[part] = after;
     else this[part][side] = after;
     if (part === 'tyre' && after >= D.failFrom && before < D.failFrom) this.scheduleFailure(side, after);
-    this.events.push({ part, side, before, level: after });
+    this.events.push({ part, side, before, level: after, amount, cause: probe.cause, closing: probe.closing, depth: probe.depth });
   }
 }

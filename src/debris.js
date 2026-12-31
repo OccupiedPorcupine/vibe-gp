@@ -9,6 +9,7 @@
 // (car.pieces, made by car.js makePiece, drawn in car.debris); stepDebris() moves every car's pieces once per physics
 // step and tests them against every car.
 import * as THREE from 'three/webgpu';
+import { probe } from './damage.js';
 import { carBoxes, boxOverlap, boxGone } from './carShape.js';
 
 export const DEBRIS = {
@@ -185,5 +186,6 @@ function hitBy(p, car, dt) {
   const sin = Math.sin(car.yaw), cos = Math.cos(car.yaw);
   const ox = hit.px - car.position.x, oz = hit.pz - car.position.z;
   const x = ox * sin + oz * cos, y = ox * cos - oz * sin;
+  probe.cause = 'debris';
   car.damage.hitPart(def.part, def.i ?? (y >= 0 ? 0 : 1), amount, x, true); // a piece cuts rather than batters
 }

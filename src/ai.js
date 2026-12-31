@@ -45,7 +45,7 @@ import { AI_PACE_MC } from './tracks/aipaceMc.js';
 import { minCurvatureLine } from './lineSolve.js';
 import { BOXES, HULL, GT_SHAPE, carBoxes, carHull, boxOverlap, boxGone } from './carShape.js';
 import { roadCarLine } from './safetyCar.js';
-import { DAMAGE } from './damage.js';
+import { DAMAGE, probe } from './damage.js';
 import { Flags, SC, YELLOW } from './flags.js';
 import { SectorBoard, SectorClock, sectorBounds } from './sectors.js';
 
@@ -1974,9 +1974,9 @@ function collidePair(A, B, dt) {
     if (excess > 0) {
       pointVel(A, hit.px, hit.pz, va);
       pointVel(B, hit.px, hit.pz, vb);
-      const snap = -((vb.x - va.x) * hit.nx + (vb.z - va.z) * hit.nz) > CONTACT.wingSnap;
-      if (!isSolid(da)) crush(A, da, snap ? Infinity : excess);
-      if (!isSolid(db)) crush(B, db, snap ? Infinity : excess);
+      const clos = -((vb.x - va.x) * hit.nx + (vb.z - va.z) * hit.nz), snap = clos > CONTACT.wingSnap;
+      if (!isSolid(da)) crush(A, da, snap ? Infinity : excess, clos, excess);
+      if (!isSolid(db)) crush(B, db, snap ? Infinity : excess, clos, excess);
       if (gone(A, da) || gone(B, db)) continue; // it broke off: nothing left to push
       if (!solid || excess > solid.depth) solid = Object.assign(crushed, hit, { depth: excess });
     } else if (!fragile || hit.depth > fragile.depth) fragile = hit;
@@ -2071,7 +2071,8 @@ function collidePair(A, B, dt) {
 }
 
 /** A wing crushed `depth` m further past its limit: it bends by that much (DAMAGE.wingCrush); Infinity snaps it. */
-function crush(car, d, depth) {
+function crush(car, d, depth, closing = 0, over = 0) {
+  probe.cause = depth === Infinity ? 'snap' : 'crush'; probe.closing = closing; probe.depth = over;
   if (car.damageOn) car.damage.hitPart(d.part, d.i, Math.min(depth / DAMAGE.wingCrush, 1));
 }
 
@@ -2140,6 +2141,7 @@ function damageParts(car, boxes, hits, peak) {
   for (let i = 0; i < N_BOX; i++) {
     const amount = hits.amount[i];
     if (amount <= peak[i]) continue;
+    probe.cause = 'car'; probe.closing = 0; probe.depth = 0;
     const d = boxes[i].def;
     // where the hit landed, in the car frame: which side, and how far forward
     const rx = hits.x[i] - car.position.x, rz = hits.z[i] - car.position.z;
