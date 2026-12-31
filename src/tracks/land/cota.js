@@ -1,6 +1,7 @@
 // Run-off and surroundings for this circuit: see src/tracks/land/README.md.
 // Circuit of the Americas: the run-off comes from its src/tracks/runoff.js entry (auto 'mixed'), not matched to imagery here.
 export default {
+  scenery: { ground: 'dryfresh' }, // Esri World Imagery z15/z17: tan-olive Texas scrub, pale caliche earth, little lush grass
   // The named grandstands on their OpenStreetMap footprints (building=grandstand ways, ids in the comments; (c) OpenStreetMap
   // contributors, ODbL): [lap metres at the middle, side, from, to, rows, back, crowd fill], the along-track extent of each
   // footprint, `back` the gap between the barrier and its near edge less the usual 7 m. The long one by the pit straight keeps
