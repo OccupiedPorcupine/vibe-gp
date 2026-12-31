@@ -17,7 +17,7 @@ import { texture, uniform, positionWorld, vec2, float, min, clamp, mix, smoothst
 import { VERGE, SKIRT } from './terrain.js';
 import { LandLookup, LAND_KINDS, KIND, LAND_NONE, LAND_CELL } from './terrainCore.js';
 import { PIT } from './trackPath.js';
-import { ANISOTROPY } from './quality.js';
+import { ANISOTROPY, MOBILE } from './quality.js';
 
 /** Land kinds, lowest priority first (a later kind is drawn over an earlier one). */
 export { LAND_KINDS, KIND };
@@ -70,6 +70,14 @@ export function setShadeCentre(x, z) {
   shadeAt.value.set(x, z);
 }
 
+// where the land is wood (the forest kind): 0..1 per cell, filtered. The ground shader (landBlend) shows
+// a forest floor, not just the painted canopy, over it close to the camera (#357). Not built on Low.
+const black = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+black.needsUpdate = true;
+const woodTex = texture(black, vec2(0.5));
+/** How wooded the ground is at the shaded point (0..1; the near raster only). */
+export const woodSample = woodTex.sample(nearUv).r;
+
 /** The baked land colour (rgb) and coverage (a) at the shaded point. */
 export const landSample = landTex.sample(nearUv).mul(nearW).add(farTex.sample(farUv).mul(farW));
 
@@ -84,6 +92,7 @@ export function setLandMaps(land) {
   farSize.value.set(far ? far.nx * FAR_CELL : 1, far ? far.nz * FAR_CELL : 1);
   farOn.value = far ? 1 : 0;
   shadeTex.value = land?.shade ?? white;
+  woodTex.value = land?.wood ?? black;
 }
 
 // ---- CPU side ----
@@ -142,6 +151,7 @@ export class LandMap extends LandLookup {
     for (const a of byKind(hand.filter((a) => a.over))) this.fillPoly(a.pts, KIND[a.kind]);
     this.waterBodies(field);
     this.texture = this.bakeColours(def.surfaces?.gravel, def.scenery?.landColors);
+    this.wood = MOBILE ? null : this.bakeWood();
     // the woods and scrub past it: the near file's own (forest and scrub areas stand in the far
     // raster too, for those reaching out) and osm/<id>-far.js's (osm.far)
     this.far = osm.far ? new FarMap(P, this, [...osmAreas, ...(osm.far.areas ?? []).map((a) => ({ kind: a[0], pts: ringsOf(a) }))], hand, def.scenery?.landColors) : null;
@@ -383,6 +393,21 @@ export class LandMap extends LandLookup {
     return tex;
   }
 
+  /** The wood mask: 255 on the forest kind's cells (filtered and mipmapped, so its edges are soft). */
+  bakeWood() {
+    const { nx, nz, cls } = this;
+    const data = new Uint8Array(nx * nz);
+    let any = false;
+    for (let k = 0; k < data.length; k++) if (cls[k] !== NONE && LAND_KINDS[cls[k]] === 'forest') { data[k] = 255; any = true; }
+    if (!any) return null;
+    const tex = new THREE.DataTexture(data, nx, nz, THREE.RedFormat, THREE.UnsignedByteType);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
+    tex.generateMipmaps = true;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
   /**
    * Bake the static shadows of the trees, stands and buildings into a texture on the near raster's
    * cells (R: 255 lit .. darker in shadow), which the ground shader multiplies its colour by
@@ -450,6 +475,7 @@ export class LandMap extends LandLookup {
 
   dispose() {
     this.texture.dispose();
+    this.wood?.dispose();
     this.shade?.dispose();
     this.far?.dispose();
   }
