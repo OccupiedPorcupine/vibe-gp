@@ -359,6 +359,28 @@ export class Car {
   }
 
   /**
+   * Take code-built meshes the model file stands in for out of the car for good (src/carAsset.js):
+   * their geometry is disposed now unless a mesh still on the car uses it, their materials with
+   * the car's (dispose). The arrays that list them (the tyres, the shadow casters, the levels of
+   * detail) drop them too.
+   */
+  retireMeshes(meshes) {
+    if (!meshes.size) return;
+    for (const o of meshes) o.removeFromParent();
+    const used = new Set();
+    this.group.traverse((o) => o.isMesh && used.add(o.geometry));
+    this.retiredMaterials ??= new Set();
+    for (const o of meshes) {
+      if (!used.has(o.geometry)) o.geometry.dispose();
+      this.retiredMaterials.add(o.material);
+    }
+    const keep = (a) => a && a.filter((x) => !meshes.has(x.o ?? x));
+    this.tyreMeshes = keep(this.tyreMeshes);
+    this.shadowCasters = keep(this.shadowCasters);
+    this.lodMeshes = keep(this.lodMeshes);
+  }
+
+  /**
    * Shadows for AI cars: a closed, low-poly stand-in (~400 triangles, from this team's shape
    * and the wheel layout) casts the car's shadow instead of its ~60 real meshes, which stop
    * casting. It's two meshes, as the car is: the bodywork on the sprung body (so it pitches,
@@ -1177,6 +1199,7 @@ export class Car {
         mats.add(o.material);
       }
     });
+    for (const m of this.retiredMaterials ?? []) mats.add(m); // (the code-built meshes the model file stood in for)
     for (const m of mats) if (!SHARED.has(m) && !m.userData.assetShared) m.dispose(); // shared ones outlive any one car
     for (const m of this.mirrors) m.target?.dispose();
     this.smokeGeo?.dispose();

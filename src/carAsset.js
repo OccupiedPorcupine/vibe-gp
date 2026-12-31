@@ -173,6 +173,18 @@ function prepare(scene) {
     o.userData.asset = true; // its geometry is shared by every car (car.dispose leaves it)
     for (const mat of Array.isArray(o.material) ? o.material : [o.material]) mat.userData.assetShared = true;
   });
+  // each named node's meshes straight under it (their transforms are all identity now): the groups
+  // between go, as every object on a car costs each frame, drawn or not; and the meshes never
+  // move within their node, so their matrices needn't be recomposed each frame
+  for (const top of scene.children) {
+    const meshes = [];
+    top.traverse((o) => o.isMesh && meshes.push(o));
+    top.clear();
+    for (const o of meshes) {
+      o.matrixAutoUpdate = false;
+      top.add(o);
+    }
+  }
   return { scene, rainTip: rainTip(scene) };
 }
 
@@ -207,11 +219,14 @@ function skin(car, { scene, rainTip }) {
   for (const t of codeTyres) t.userData.tyre = 'code';
   const keep = new Set([...(car.helmet ?? []), ...car.mirrors.map((m) => m.glass), ...codeTyres.filter((t) => t.userData.lodFrom),
     ...car.wheels.filter((w) => w.front).map((w) => w.drum)]);
-  // hide a part's own code-built meshes (not those of the parts it carries)
+  // a part's own code-built meshes (not those of the parts it carries) go: out of the scene, not
+  // just hidden, since every object in it costs each frame (its matrix, and a visit in each pass's
+  // scene walk) drawn or not; with 22 cars that was ~1600 hidden meshes
+  const gone = new Set();
   const hide = (o) => {
     for (const c of o.children) {
       if (c.userData.part) continue;
-      if (c.isMesh && !keep.has(c)) c.visible = false;
+      if (c.isMesh && !keep.has(c) && !c.userData.asset) gone.add(c);
       hide(c);
     }
   };
@@ -277,6 +292,7 @@ function skin(car, { scene, rainTip }) {
     const at = lamp.geometry.boundingBox.getCenter(new THREE.Vector3());
     rain.position.add(rainTip.clone().setZ(rainTip.z + 0.004).sub(at));
   }
+  car.retireMeshes(gone);
   car.adoptAssetMeshes(added);
 }
 
