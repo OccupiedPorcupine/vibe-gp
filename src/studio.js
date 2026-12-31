@@ -56,6 +56,9 @@ const VIEWS = {
   wingRear: { pos: [0, 1.0, -5.2], at: [0, 0.82, -2.1], fov: 16, label: 'rear wing from behind' },
   wingSlots: { pos: [1.5, 1.45, -3.7], at: [0.15, 0.86, -2.08], fov: 20, label: 'rear wing elements and slots' },
   wingTop: { pos: [0, 4.5, -2.05], at: [0, 0.8, -2.05], fov: 22, label: 'rear wing from above' },
+  // the broken parts damageTest lays beside the car (&damage=1): the left side's, the right side's
+  debrisL: { pos: [5.6, 3.6, -0.4], at: [1.7, 0.1, -0.4], fov: 42, label: 'broken parts (left)' },
+  debrisR: { pos: [-5.6, 3.6, -0.4], at: [-1.7, 0.1, -0.4], fov: 42, label: 'broken parts (right)' },
 };
 for (const [k, v] of Object.entries(SHOT_VIEWS)) VIEWS[`shot-${k}`] = v;
 const SHOTS = SHOT_ORDER.map((k) => `shot-${k}`);
@@ -226,12 +229,39 @@ function damageTest(car, scene) {
   });
 }
 
-/** Spread the car's parts out from its middle by `k` m, to show them apart. */
+/**
+ * Spread the car's parts out by `k` m, to show them apart: each part on the car's body from its
+ * middle, and each part another one carries (a wing's halves, flaps and endplates, the floor's
+ * edges and diffuser) by half that, away from the middle of its parent's own meshes.
+ */
 function explode(car, k) {
   car.parts.powerUnit.visible = true; // (hidden under the engine cover on the car)
+  car.group.updateMatrixWorld(true);
+  // the middle of a part's own visible meshes (not those of the parts it carries)
+  const middle = (p) => {
+    const box = new THREE.Box3();
+    const walk = (o) => {
+      for (const c of o.children) {
+        if (c.userData.part || !c.visible) continue;
+        if (c.isMesh) box.expandByObject(c);
+        walk(c);
+      }
+    };
+    walk(p.children[0]);
+    return box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
+  };
+  const away = new Map();
+  for (const p of Object.values(car.parts)) {
+    const parent = p.userData.parent && car.parts[p.userData.parent];
+    const a = parent && middle(p), b = parent && middle(parent);
+    if (a && b && a.distanceToSquared(b) > 1e-4) away.set(p, a.sub(b).normalize());
+  }
   const at = new THREE.Vector3(), dir = new THREE.Vector3();
   for (const p of Object.values(car.parts)) {
-    if (p.userData.parent) continue; // carried by its parent
+    if (p.userData.parent) {
+      if (away.has(p)) p.position.addScaledVector(away.get(p), k / 2);
+      continue;
+    }
     at.copy(p.position);
     dir.set(at.x, Math.max(0, at.y - 0.3) * 0.6, at.z * 0.35);
     if (dir.lengthSq() < 1e-4) continue;
