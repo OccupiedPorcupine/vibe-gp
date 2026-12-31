@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { uniform, mix, pmremTexture } from 'three/tsl';
+import { uniform, mix, pmremTexture, vec3, float, dot } from 'three/tsl';
 import { Track } from './track.js';
 import { TRACKS } from './tracks/index.js';
 import { Car, MIRROR_LAYER, SHADOW_LAYER, PARKED, setLodScale } from './car.js';
@@ -312,7 +312,12 @@ async function start() {
   const mixc = (a, b, t) => new THREE.Color(a).lerp(new THREE.Color(b), Math.min(1, Math.max(0, t)));
   const duskEnv = () => {
     const g = new THREE.PMREMGenerator(renderer);
-    const t = g.fromScene(Object.assign(new THREE.Scene(), { backgroundNode: twilightSkyNode(sunDirU, MOON_DIR, nightU, sunsetU, { disc: false, ridges: false }) }), 0.0, 0.1, 100, { size: 256 }).texture;
+    const sky = twilightSkyNode(sunDirU, MOON_DIR, nightU, sunsetU, { disc: false, ridges: false });
+    // the sun is low from the start (6 degrees), so the sky's blue is nearly all the light a dark surface gets, and the pit-straight
+    // asphalt read navy (#428): the lit environment is pulled toward a warm grey, less so as the night sky takes over
+    const grey = vec3(dot(sky, vec3(0.2126, 0.7152, 0.0722))).mul(vec3(1.0, 0.9, 0.78));
+    const lit = mix(sky, grey, float(0.6).mul(float(1).sub(nightU)));
+    const t = g.fromScene(Object.assign(new THREE.Scene(), { backgroundNode: lit }), 0.0, 0.1, 100, { size: 256 }).texture;
     g.dispose();
     return t;
   };
