@@ -315,8 +315,8 @@ async function start() {
     sun.intensity = 2.2 * (0.78 + 0.22 * k) * ws + nk.intensity * n * (1 - ws);
     // grazing sun: bigger shadow biases so the long shadows neither acne nor float off their casters
     const grazing = Math.min(4, Math.max(1, 0.5 / Math.max(Math.sin(el * Math.PI / 180), 0.12)));
-    sun.shadow.normalBias = 0.02 * grazing;
-    sun.shadow.bias = -0.0005 * grazing;
+    sun.shadow.normalBias = 0.01 * grazing; // (from the day's base, the box's 0.0002 / 0.01 above)
+    sun.shadow.bias = -0.0002 * grazing;
     const key = `${Math.round(n * 8)}:${Math.round(el / 4)}`;
     if (key !== duskEnvKey) {
       duskEnvKey = key;
@@ -342,8 +342,8 @@ async function start() {
     floodU.value = 1;
     shadeDay.value = night ? 0 : 1;
     duskDef = null;
-    sun.shadow.normalBias = 0.02;
-    sun.shadow.bias = -0.0005;
+    sun.shadow.normalBias = 0.01;
+    sun.shadow.bias = -0.0002;
   }
 
   const input = new Input();
