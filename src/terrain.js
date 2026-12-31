@@ -101,22 +101,39 @@ function coniferGeometry() {
   return { crown: mergeGeometries(crown), trunk };
 }
 
-/** Palm: a tall thin trunk and a head of drooping fronds (local origin at the base, ~1 m tall). */
+/**
+ * Palm: a tall, slightly tapered trunk and a head of 7 drooping fronds (local origin at the base, ~1 m tall).
+ * A frond is a folded strip (a raised rib, the edges lower) arching up and out and drooping at the tip,
+ * widest about a third of the way along and ending in a point: 3 rows, 6 triangles (a palm is ~54 triangles with its trunk, the old cone-frond one ~48). Drawn double-sided (treeMaterial).
+ */
 function palmGeometry() {
-  const fronds = [];
-  for (let k = 0; k < 9; k++) {
-    // a thin flattened cone tipped out and down from the top of the trunk
-    const f = new THREE.ConeGeometry(0.06, 0.55, 4, 1, true);
-    f.scale(1, 1, 0.25);
-    f.translate(0, 0.275, 0);
-    f.rotateZ(-1.15 - (k % 3) * 0.25);
-    f.rotateY((k / 9) * Math.PI * 2 + (k % 2) * 0.3);
-    f.translate(0, 0.92, 0);
-    fronds.push(f);
+  const FR = 7, L = 0.52;
+  const rows = [0, 0.5, 1]; // along the frond: the foot, the middle (the arch's crest), the tip
+  const pos = [], idx = [];
+  for (let k = 0; k < FR; k++) {
+    const yaw = (k / FR) * Math.PI * 2 + (k % 2) * 0.22, c = Math.cos(yaw), s = Math.sin(yaw);
+    const tilt = 0.55 + (k % 3) * 0.14; // how steeply it leaves the crown
+    const base = pos.length / 3;
+    const at = (r, side, rib) => {
+      const t = rows[r], out = t * L, up = L * (tilt * t - 0.85 * t * t); // an arch that droops past halfway
+      const w = 0.075 * Math.sin(Math.PI * Math.min(1, 0.18 + 0.82 * t)) * (1 - t * 0.35);
+      // the strip's sideways direction is perpendicular to the frond's horizontal heading
+      return [c * out - s * w * side, 0.93 + up + rib * 0.02 * (1 - t), s * out + c * w * side];
+    };
+    for (let r = 0; r < 2; r++) for (const [side, rib] of [[-1, 0], [0, 1], [1, 0]]) pos.push(...at(r, side, rib));
+    pos.push(...at(2, 0, 0));
+    const a = base, b = base + 3, tip = base + 6;
+    idx.push(a, b, a + 1, a + 1, b, b + 1, a + 1, b + 1, a + 2, a + 2, b + 1, b + 2);
+    idx.push(b, tip, b + 1, b + 1, tip, b + 2);
   }
-  const trunk = new THREE.CylinderGeometry(0.018, 0.03, 0.94, 6, 1, true);
+  const crown = new THREE.BufferGeometry();
+  crown.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  crown.setIndex(idx);
+  crown.computeVertexNormals();
+  // a slightly tapered trunk, wider at the foot, and a little swell under the crown
+  const trunk = new THREE.CylinderGeometry(0.022, 0.034, 0.94, 6, 1, true);
   trunk.translate(0, 0.47, 0);
-  return { crown: mergeGeometries(fronds), trunk };
+  return { crown, trunk };
 }
 
 /** Broadleaf: trunk and a lumpy rounded crown (local origin at the base, ~1 m tall). */
@@ -158,7 +175,7 @@ function treeGeometry({ crown, trunk }) {
  * rather than smooth plastic; each tree tinted by its `tint` (per instance). The trunk is
  * plain bark. Local units: the tree is ~1 tall before instancing.
  */
-function treeMaterial(tipLight, clumpScale) {
+function treeMaterial(tipLight, clumpScale, palm = false) {
   const m = new THREE.MeshStandardNodeMaterial();
   const h = positionLocal.y; // 0..1 up the tree
   const clumps = mx_noise_float(positionLocal.mul(clumpScale)).mul(0.5).add(0.5);
@@ -166,7 +183,10 @@ function treeMaterial(tipLight, clumpScale) {
   const occl = mix(float(0.5), float(1.05), h.mul(0.5).add(clumps.mul(tipLight)).add(leaves.mul(0.15)).clamp(0, 1));
   const trunk = attribute('trunk', 'float');
   m.colorNode = mix(vec3(occl).mul(attribute('tint', 'vec3')), color(0x4a3a2c), trunk);
-  m.normalNode = bumpMap(clumps.mul(0.7).add(leaves.mul(0.3)).mul(trunk.oneMinus()), 1.2);
+  if (palm) m.side = THREE.DoubleSide; // the fronds are single strips
+  // a palm trunk is ringed with old leaf scars (40 along its height, ~0.3 m on a 12 m palm)
+  const rings = palm ? sstep(0.35, 0.5, fract(positionLocal.y.mul(40.0)).sub(0.5).abs().mul(2.0)).mul(trunk) : float(0);
+  m.normalNode = bumpMap(clumps.mul(0.7).add(leaves.mul(0.3)).mul(trunk.oneMinus()).add(rings.mul(0.6)), 1.2);
   m.roughnessNode = mix(float(0.85), float(0.95), trunk);
   m.metalnessNode = float(0.0);
   return m;
@@ -210,7 +230,7 @@ export function plantTrees(items, group, dry = false) {
     const tree = treeGeometry(geo);
     geo.crown.dispose();
     geo.trunk.dispose();
-    const mat = treeMaterial(tipLight, clumpScale);
+    const mat = treeMaterial(tipLight, clumpScale, name === 'palm');
     for (const list of tiles.values()) {
       // the tile's own geometry: the tree's buffers, and this tile's tints
       const g = new THREE.BufferGeometry();
