@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import { texture, uv, float } from 'three/tsl';
 import { boxGeometry } from './geometry.js';
-import { simpleMaterial, layered } from './materials.js';
+import { simpleMaterial, layered, shutterMaterial } from './materials.js';
 import { drawLogo } from './logos.js';
 import { garageTeam } from './teams.js';
 import { PIT } from './trackPath.js';
@@ -142,8 +142,8 @@ export function buildGarageFronts(pit, group, front, lanePaint, openIn = () => f
   const o = pit.outer; // garage side, as a sign on the lane's left normal
   const pitch = pit.garagePitch;
   const textures = [];
-  const door = simpleMaterial(0x15161a, 0.9);
-  const shutter = simpleMaterial(0x9a9da3, 0.55, 0.4);
+  const door = shutterMaterial(0x15161a, 0.8, 0.1);
+  const shutter = shutterMaterial(0x9a9da3, 0.55, 0.4);
   const spareBand = simpleMaterial(0x3a3d44, 0.6);
   const boardW = pitch * 0.94, boardH = 1.4;
   const boards = [], boxes = []; // pictures to pack into one texture each
