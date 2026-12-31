@@ -158,6 +158,7 @@ while (race.finishOrder.length < race.entries.filter((e) => !e.retired).length &
   race.stepAI(holding, dt, { resets: !process.env.NORESETS, safetyCar: process.env.SC !== '0' });
   boards?.step(boardCars);
   frames++;
+  if (process.env.HOT) for (const e of race.entries) e.physics.engineTemp = Math.max(e.physics.engineTemp, +process.env.HOT); // HOT=125: hold every engine at least this hot (°C), to see the AI's lift-and-coast
   if (process.env.BRAKEZONES) { // BRAKEZONES=1: each braking zone of the first car (brake over 0.5): where, how far, how long, speed in and out
     const bz = (globalThis.__bz ??= { on: null, zones: [] }), ph = race.entries[0].physics, b = ph.input?.brake ?? ph.brake ?? 0;
     if (b > 0.5 && !bz.on) bz.on = { s: ph.trackS, t: race.time, v: ph.speed, lap: race.entries[0].lap };

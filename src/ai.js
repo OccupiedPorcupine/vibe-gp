@@ -873,6 +873,14 @@ export class AIDriver {
     // the car's own damage: no point charging at the limit with half a front wing
     vt *= 1 - 0.12 * Math.min(1, car.damage.wing[0] + car.damage.wing[1]);
     vt *= 1 - 0.2 * Math.max(0, ...car.damage.air.map((a) => 1 - a)); // nursing a flat tyre round to the pits
+    // the rest of the car's damage costs grip the profile was learned with (#353 stage 6): a bent arm, a torn floor, a bent rear
+    // wing. Modest, and only on a hurt car. (A flat tyre is the line above, not counted twice here: the tyres' own damage is left out.)
+    const dm = car.damage;
+    vt *= 1 - 0.1 * Math.max(0, ...dm.suspension) - 0.06 * Math.max(0, ...dm.floor) - 0.06 * dm.rearWing; // (all zero with damage off)
+    // an engine running hot: lift and coast, lifting earlier before the braking zone (as a driver saving the engine), not slower round
+    // the corners; the power is already de-rated by the heat (physics.js)
+    const heat = !car.damageOn ? 0 : Math.min(1, Math.max(0, (car.engineTemp - (DAMAGE.tDerate - 10)) / (DAMAGE.tCritical - DAMAGE.tDerate + 10)));
+    if (heat > 0) vt = Math.min(vt, this.line.vAt(s + this.look.base + v * this.look.perSpeed + 15 * heat));
     // a yellow here or just ahead, or the safety car: slow to the flag's speed, and no
     // passing (src/flags.js). The safety car is in the traffic like any other car
     const flags = this.race?.flags;
