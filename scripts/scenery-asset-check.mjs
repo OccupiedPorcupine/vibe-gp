@@ -6,6 +6,9 @@
 //   WebAssembly decoders, which the GitHub Pages build's Content Security Policy doesn't allow),
 //   the colour atlas the size src/crowdAtlas.js lays out (cols x 128, rows x 256 px) with an
 //   alpha channel, the mask atlas half that, each file within its byte budget
+// - the grandstands' surface textures (stand-roof.webp, stand-concrete.webp) are WebP, square,
+//   a power of two (they repeat, with mip levels), with a height map in the alpha channel, each
+//   within its byte budget
 // - every person in the layout is seated, cheering or standing, and the kinds the crowd draws
 //   from (src/grandstands.js) aren't empty
 // - none of the tool's sources (MPFB, the MakeHuman packs) are in the repo
@@ -47,6 +50,16 @@ for (const [file, w, h, budget] of [['crowd-albedo.webp', W, H, 1_200_000], ['cr
   if (!info) continue;
   check(info.width === w && info.height === h, `${file}: ${info.width} x ${info.height} (layout: ${w} x ${h})`);
   check(info.alpha, `${file}: has an alpha channel`);
+  check(statSync(path).size <= budget, `${file}: ${statSync(path).size} bytes (budget ${budget})`);
+}
+for (const [file, budget] of [['stand-roof.webp', 400_000], ['stand-concrete.webp', 900_000]]) {
+  const path = resolve(root, 'public/scenery', file);
+  const info = webpInfo(readFileSync(path));
+  check(info !== null, `${file}: WebP`);
+  if (!info) continue;
+  const pow2 = (v) => (v & (v - 1)) === 0;
+  check(info.width === info.height && pow2(info.width), `${file}: ${info.width} x ${info.height}, square and a power of two`);
+  check(info.alpha, `${file}: has an alpha channel (the height map)`);
   check(statSync(path).size <= budget, `${file}: ${statSync(path).size} bytes (budget ${budget})`);
 }
 const n = CROWD_ATLAS.people.length;
