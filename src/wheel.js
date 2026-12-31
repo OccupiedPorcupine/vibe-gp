@@ -8,7 +8,8 @@
 //
 // The wheel's and the arms' meshes come from public/models/cockpit.glb (tools/cockpit-asset/: the
 // wheel modelled to the layout, the arms made with MPFB from MakeHuman's CC0 body), loaded once
-// and shared; until it has loaded (or if it can't), there's no wheel. Two canvas textures: the
+// and shared; until it has loaded there's no wheel, and if it can't load a plain stand-in (a slab with the same
+// printed face and display, grips and no arms: buildFallback). Two canvas textures: the
 // wheel's printed face (labels, dial numbers; drawn once), and the display (shift lights and
 // screen; redrawn every REDRAW), so a redraw uploads only the display. The arms are one skinned
 // mesh: each hand rides on the wheel, each arm reaches it as src/armReach.js works out.
@@ -56,7 +57,7 @@ function loadCockpit() {
       if (!parts.arms) throw new Error('no arms in the model');
       return parts;
     } catch (e) {
-      console.warn("the steering wheel's model didn't load: the driver view has no wheel", e);
+      console.warn("the steering wheel's model didn't load: the driver view has a plain stand-in wheel, no arms", e);
       return null;
     }
   })();
@@ -121,8 +122,51 @@ export class SteeringWheel {
     this.wait = 0;
     this.draw(null);
     loadCockpit().then((parts) => {
-      if (parts && !this.disposed) this.build(parts);
+      if (this.disposed) return;
+      if (parts) this.build(parts);
+      else this.buildFallback();
     });
+  }
+
+  /**
+   * The stand-in when the model file can't be loaded: a carbon slab the size of the wheel's outline, its printed face and
+   * the display on it, a rubber grip down each side. No arms (their rig is in the file).
+   */
+  buildFallback() {
+    const mat = (m) => (this.materials.push(m), m);
+    const { x0, y1, w, h } = FACE_BOX;
+    const cx = x0 + w / 2, cy = y1 - h / 2;
+    const plane = (pw, ph) => { // (the canvases' v runs down from the top: flip the plane's)
+      const g = new THREE.PlaneGeometry(pw, ph);
+      const uv = g.attributes.uv;
+      for (let i = 0; i < uv.count; i++) uv.setY(i, 1 - uv.getY(i));
+      return g;
+    };
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.02), this.carbon);
+    slab.position.set(cx, cy, 0);
+    const face = mat(new THREE.MeshStandardNodeMaterial());
+    face.colorNode = texture(this.faceTex).rgb;
+    face.roughnessNode = float(0.55);
+    const faceMesh = new THREE.Mesh(plane(w, h), face);
+    faceMesh.position.set(cx, cy, -0.0105); // (the face looks back at the driver: -Z)
+    faceMesh.rotation.y = Math.PI;
+    const screen = mat(new THREE.MeshBasicNodeMaterial({ fog: false }));
+    screen.colorNode = texture(this.tex).rgb.mul(float(1.15));
+    screen.toneMapped = false;
+    const display = new THREE.Mesh(plane(PANEL.w, PANEL.h), screen);
+    display.position.set(0, PANEL.y, -0.0115);
+    display.rotation.y = Math.PI;
+    const rubber = mat(simpleMaterial(0x141416, 0.92));
+    for (const side of [1, -1]) {
+      const grip = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, h * 0.7, 4, 8), rubber);
+      grip.position.set(side * (w / 2 - 0.004), cy, -0.004);
+      this.spin.add(grip);
+    }
+    this.spin.add(slab, faceMesh, display);
+    this.group.traverse((o) => {
+      if (o.isMesh) o.castShadow = o.receiveShadow = false;
+    });
+    this.steer(this.angle);
   }
 
   /** The wheel's and the arms' meshes, from the loaded model. */
