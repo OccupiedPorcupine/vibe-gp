@@ -65,7 +65,16 @@ export const DAMAGE = {
   floorLoss: 0.6, // fraction of one side's floor downforce lost at full damage
   // sidepods
   sidepodDrag: 0.05, // extra drag per crushed sidepod
-  sidepodCooling: 0.08, // engine power lost per crushed sidepod (overheating, de-rated)
+  radiatorLoss: 0.35, // share of the engine's cooling lost with both sidepods (the radiators) crushed (physics.js ENGINE_TEMP: the power unit then runs hotter)
+  tDerate: 120, // °C: the engine is de-rated from here ...
+  tCritical: 140, // ... losing overheatLoss of its power by here; past it the engine wears out (overheatWear a second at 10 °C over)
+  overheatLoss: 0.3,
+  overheatWear: 0.004,
+  // gearbox: a hurt one shifts slowly and loses its top gears
+  shiftSlow: 3, // shift time × (1 + this × damage)
+  gearLossFrom: 0.5, // damage where the first gear is lost (the highest) ...
+  gearLossStep: 0.15, // ... and each further this
+  gearsMax: 3, // at most this many
   // suspension
   suspToe: 0.035, // rad of toe-out at full damage (pulls the car toward that side)
   suspCamber: 0.3, // rad of camber shown at full damage
@@ -168,6 +177,7 @@ export class CarDamage {
   }
 
   reset() {
+    this.heatWear = 0; // engine wear from overheating not yet added (add() ignores less than 0.02)
     this.wing = [0, 0];
     this.rearWing = 0;
     this.floor = [0, 0];
@@ -271,8 +281,32 @@ export class CarDamage {
       rear: 1 - D.rearWingAeroShare * this.rearWingLoss, // rear downforce
       drag: 1 - D.wingDrag * (this.wingLoss(0) + this.wingLoss(1)) / 2 - D.rearWingDrag * this.rearWingLoss
         + D.sidepodDrag * (this.sidepod[0] + this.sidepod[1]),
-      power: (1 - D.enginePowerLoss * this.engine) * (1 - D.sidepodCooling * (this.sidepod[0] + this.sidepod[1])),
+      power: 1 - D.enginePowerLoss * this.engine,
     };
+  }
+
+  /** Share of the engine's cooling left: the radiators sit in the sidepods, so crushed ones cool it less. */
+  get cooling() {
+    return 1 - D.radiatorLoss * (this.sidepod[0] + this.sidepod[1]) / 2;
+  }
+
+  /** Top gears the gearbox has lost (0 when it's sound). */
+  get gearsLost() {
+    return this.engine < D.gearLossFrom ? 0 : Math.min(D.gearsMax, 1 + Math.floor((this.engine - D.gearLossFrom) / D.gearLossStep));
+  }
+
+  /** Shift time multiplier: a hurt gearbox is slow. */
+  get shiftSlow() {
+    return 1 + D.shiftSlow * this.engine;
+  }
+
+  /** Power unit at `temp` °C for dt s: de-rate factor (1 = none), and past tCritical it wears the engine. */
+  overheat(temp, dt) {
+    if (temp > D.tCritical) {
+      this.heatWear += D.overheatWear * dt * (temp - D.tCritical) / 10;
+      if (this.heatWear >= 0.02) { this.add('engine', null, this.heatWear); this.heatWear = 0; }
+    }
+    return 1 - D.overheatLoss * Math.min(1, Math.max(0, (temp - D.tDerate) / (D.tCritical - D.tDerate)));
   }
 
   /**

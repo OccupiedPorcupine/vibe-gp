@@ -112,6 +112,7 @@ export class Hud {
       wing: [0, 1].map((i) => document.getElementById(`wing-${i}`)),
       damageMap: document.querySelector('.damage-map'),
       damageState: document.getElementById('damage-state'),
+      engineTemp: document.getElementById('engine-temp'),
     };
     // the race standings sit under the timing panel, wherever its height ends (it grows with the sector rows, and is scaled on phones)
     const root = document.documentElement;
@@ -469,6 +470,9 @@ export class Hud {
     // the whole car: every part coloured by its damage, dashed where it has broken off
     e.damageMap.classList.toggle('off', !car.damageOn);
     setText(e.damageState, car.damageOn ? 'DAMAGE' : 'DAMAGE OFF');
+    setText(e.engineTemp, `ENG ${Math.round(car.engineTemp)}°`);
+    e.engineTemp.classList.toggle('warm', car.damageOn && car.engineTemp >= DAMAGE.tDerate - 12);
+    e.engineTemp.classList.toggle('hot', car.damageOn && car.engineTemp >= DAMAGE.tDerate);
     for (const p of this.damageParts) {
       const d = p.i === null ? dmg[p.part] : dmg[p.part][p.i];
       const lost = d >= p.breakAt;
