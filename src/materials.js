@@ -227,6 +227,7 @@ export function grassMaterial(ground = 'grass') {
       const grit = pebbles(p.mul(1.9), 0.55, smoothstep(40.0, 6.0, dist)).mul(0.6);
       meadow = mix(meadow, color(0x5e5648), rocks.mul(0.8));
       meadow = mix(meadow, color(0x7a705e), grit.mul(0.6));
+      lawn = mix(mix(lawn, color(0x5e5648), rocks.mul(0.5)), color(0x7a705e), grit.mul(0.5));
     }
     meadow = mix(meadow, color(0x6b6a45), smoothstep(0.72, 0.9, macro.mul(0.6).add(mid.mul(0.4))).mul(0.45)); // dry scrub
   } else if (ground === 'dry' || ground === 'dryfresh') {
