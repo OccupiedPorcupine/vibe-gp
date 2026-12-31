@@ -179,6 +179,13 @@ export const SURFACES = {
 export const TYRE = {
   FZ0: 2500, // N, reference load (≈ static corner load with fuel and driver)
   muLongScale: 1.25, // longitudinal grip relative to lateral: stronger braking and traction
+  // braking only: the share of that longitudinal grip the brakes' pressure may take (the ABS cap in physics.js;
+  // traction keeps all of it). A real F1 car's brakes are limited by their torque, not by the tyres: 1 made the
+  // game brake 1.75× harder (#145), and 0.5 takes ~2.8 g over 318→140 km/h where Brembo measure that stop in
+  // 1.85 s. It caps the pressure only: the friction ellipse (tyreForce) keeps its full axes, so a braking
+  // tyre keeps its cornering grip, as in trail braking (scaling the ellipse's longitudinal axis instead left no
+  // lateral grip at any real braking force, and the AI's learner could not find a clean brake share).
+  brakeGripScale: 0.5,
   // temperature (°C)
   tOpt: 105,
   tAmbient: 25,
@@ -304,8 +311,9 @@ export function tyreForce(surface, kappa, tanAlpha, Fz, grip) {
   const wx = (sx * sx) / (s * s);
   const mag = (wx * surface.long.at(s) + (1 - wx) * surface.lat.at(s)) * fmax;
   // friction ellipse: the longitudinal axis is slightly longer than the lateral one
+  const muX = TYRE.muLongScale; // (braking's lower grip is the ABS cap's, physics.js: the ellipse keeps its lateral grip under braking)
   return {
-    fx: mag * TYRE.muLongScale * (sx / s),
+    fx: mag * muX * (sx / s),
     fy: -mag * (sy / s),
     slide: s,
   };

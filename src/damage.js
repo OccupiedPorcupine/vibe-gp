@@ -119,7 +119,7 @@ const D = DAMAGE;
 const sideY = (s) => (s ? -1 : 1);
 export const PARTS = [
   // front wing: endplate tip, the endplate's outer face and the mainplane's leading edge
-  ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.0, pts: [[2.98, 0.94], [2.3, 0.94], [2.98, 0.35]].map(([x, y]) => [x, y * sideY(s)]) })),
+  ...[0, 1].map((s) => ({ part: 'wing', i: s, k: 1.0, pts: [[2.98, 0.897], [2.3, 0.897], [2.98, 0.35]].map(([x, y]) => [x, y * sideY(s)]) })),
   // rear wing: endplates and the trailing edge
   { part: 'rearWing', i: null, k: 1.2, pts: [[-2.74, 0.5], [-2.74, -0.5], [-2.45, 0.51], [-2.45, -0.51]] },
   // power unit / gearbox: behind it only the rear crash structure and the wing
@@ -130,7 +130,7 @@ export const PARTS = [
   ...[0, 1].map((s) => ({ part: 'mirror', i: s, k: 1.8, pts: [[0.7, 0.56 * sideY(s)]] })),
   // wheels: the tyre's outer face, front and back; the suspension behind it
   ...[0, 1, 2, 3].flatMap((c) => {
-    const front = c < 2, x = front ? 1.75 : -1.65, r = front ? 0.34 : 0.36, y = (front ? 0.95 : 1.0) * sideY(c % 2);
+    const front = c < 2, x = front ? 1.75 : -1.65, r = front ? 0.34 : 0.36, y = (front ? 0.9025 : 0.95) * sideY(c % 2); // the tyre's outer face: track + width / 2 (car.js CAR_DIMS)
     const pts = [[x + r, y], [x, y], [x - r, y], [x + (front ? r : -r), y * 0.82]];
     return [{ part: 'tyre', i: c, k: 0.9, pts }, { part: 'suspension', i: c, k: 0.75, pts }];
   }),

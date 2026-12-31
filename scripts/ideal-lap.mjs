@@ -82,7 +82,7 @@ function carLimits(c) {
     },
     /** braking deceleration (m/s²) at v with lateral acceleration a in use */
     brake(v, a) {
-      const f = Math.min(c.maxBrakeForce, (tyreX(v, true) + tyreX(v, false)) * ellipse(a, v));
+      const f = Math.min(c.maxBrakeForce, (tyreX(v, true) + tyreX(v, false)) * TYRE.brakeGripScale * ellipse(a, v)); // braking has less grip than traction
       return (f + drag(v)) / c.mass;
     },
   };

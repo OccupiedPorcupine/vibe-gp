@@ -27,10 +27,11 @@
 #  - reshapes it towards 2026: a three-element rear wing with no beam wing (the main plane and two
 #    copies of the flap, 50/25/25 of the chord, slotted), on a 1.02 m span between new flat
 #    endplates (the model's endplates and flap tips cut off);
-#    the front wing loses its endplate winglets and comes in to a 1.88 m span; and the floor and
+#    the front wing loses its endplate winglets and comes in to a 1.794 m span; and the floor and
 #    the lower bodywork are narrowed, the floor edge by 7.5 cm a side, tapering to nothing by
 #    0.45 m up (sidepods, nose, engine cover and floor tunnels stay the 2025 car's);
-#  - drops the tyres (--keep-tyres keeps them): the game's own show the compound on the sidewall;
+#  - keeps the tyres (--drop-tyres drops them; the game recolours their compound markings) and
+#    drops the front wheels' covers (2026 has none on the front axle);
 #  - strips the McLaren livery: painted parts get a neutral grey and lose their colour,
 #    roughness and metalness maps (those carry the sponsor shapes). Mechanical parts (tyres,
 #    rims, suspension, exhaust, cockpit) keep their colour, roughness and metalness maps;
@@ -49,10 +50,13 @@ TEX = int(arg('--tex', '1024'))
 REPORT = arg('--report')
 DEBUG = '--debug-colors' in argv
 KEEP_NORMALS = '--keep-normal-maps' in argv  # see below: off by default
-KEEP_TYRES = '--keep-tyres' in argv  # the game draws its own tyres (compound colours): off by default
+DROP_TYRES = '--drop-tyres' in argv  # the file's tyres are kept (carAsset.js recolours their compound markings)
 
 # ---- the game's car frame (src/car.js CAR_DIMS, src/carBody.js TYRE_WIDTH / CUTS) ----
-FRONT_AXLE, REAR_AXLE, HALF_TRACK = 1.75, -1.65, 0.8
+FRONT_AXLE, REAR_AXLE, HALF_TRACK = 1.75, -1.65, 0.7625
+# the hubs the model's suspension reaches as it is (where the wheels sat until #366 brought the
+# track in): its corners are pulled in by the difference, so the arms still end in the wheels
+SUSP_HUB = 0.8
 RADIUS = {'F': 0.34, 'R': 0.36}
 TYRE_W = {'F': 0.28, 'R': 0.375}
 NOSE_CUT = 2.0  # CUTS.nose: the nose ahead of the front bulkhead
@@ -244,18 +248,19 @@ move_x(O['rear_wing'], rear_wing_x)
 # Front wing: the 2026 span, FW_SPAN wide over the endplates' outer faces. The 2025 winglets
 # on the endplates' outer faces go; then the wing is pulled in: the centre section under the
 # nose (|x| < FW_KEEP) stays, the elements outboard of it are squeezed and the endplates
-# (|x| > FW_PLATE) are moved in whole, so they keep their thickness.
-FW_SPAN = 1.88  # m: as src/damage.js PARTS puts the endplates (±0.94), inside the 1.9 m car
+# (|x| > FW_PLATE) are moved in and narrowed to the code car's plate, FW_PLATE_IN to FW_SPAN / 2.
+FW_SPAN = 1.794  # m: the endplates' outer faces at ±0.897, as src/damage.js PARTS and carShape.js BOXES (#366)
+FW_PLATE_IN = 0.866  # src/carBody.js FRONT_WING.span (0.865), the endplate's inner face, + 1 mm
 FW_KEEP, FW_PLATE = 0.25, 0.97
 RESHAPE['frontWingletFaces'] = drop_islands(O['front_wing'], lambda x0, x1, y0, y1: x0 > 1.0 and x1 > 1.03)
 fw_out = max(abs(v.co.x) for v in O['front_wing'].data.vertices)
-fw_shift = FW_SPAN / 2 - fw_out
-fw_scale = (FW_PLATE + fw_shift - FW_KEEP) / (FW_PLATE - FW_KEEP)
+fw_scale = (FW_PLATE_IN - FW_KEEP) / (FW_PLATE - FW_KEEP)
+fw_plate = (FW_SPAN / 2 - FW_PLATE_IN) / (fw_out - FW_PLATE)  # the plate's narrowing
 def front_wing_x(c):
     a = abs(c.x)
     if a <= FW_KEEP:
         return c.x
-    a = FW_KEEP + (a - FW_KEEP) * fw_scale if a < FW_PLATE else a + fw_shift
+    a = FW_KEEP + (a - FW_KEEP) * fw_scale if a < FW_PLATE else FW_PLATE_IN + (a - FW_PLATE) * fw_plate
     return math.copysign(a, c.x)
 move_x(O['front_wing'], front_wing_x)
 RESHAPE['frontWingSpan'] = round(2 * max(abs(v.co.x) for v in O['front_wing'].data.vertices), 4)
@@ -367,17 +372,25 @@ for name, (ob, _) in parts.items():
     else:
         for v in me.vertices:
             v.co = to_car(v.co)
+        if name.startswith('suspension'):
+            # in to the hubs at HALF_TRACK: from the body mounts (unmoved) out to the outer ends
+            xs = [abs(v.co.x) for v in me.vertices]
+            a0, a1 = min(xs), max(xs)
+            k = (a1 - (SUSP_HUB - HALF_TRACK) - a0) / (a1 - a0)
+            for v in me.vertices:
+                v.co.x = math.copysign(a0 + (abs(v.co.x) - a0) * k, v.co.x)
     me.update()
 
-# the tyres go (after the hubs were found from them): the game keeps its own
-if not KEEP_TYRES:
-    for name, (ob, _) in parts.items():
-        if not name.startswith('wheel'):
-            continue
+# The front wheels lose their covers (2026: no wheel covers on the front axle; the rears keep
+# theirs), and with --drop-tyres every wheel its tyre (the game then draws its own)
+WHEEL_DROP = {'F': {'front_wheel_cover'}, 'R': set()}
+for name, (ob, _) in parts.items():
+    if name.startswith('wheel'):
+        drop = WHEEL_DROP[name[5]] | ({'front_tire', 'rear_tire'} if DROP_TYRES else set())
         slots = [sl.material.name if sl.material else '' for sl in ob.material_slots]
         bm = bmesh.new()
         bm.from_mesh(ob.data)
-        gone = [f for f in bm.faces if slots[f.material_index] in ('front_tire', 'rear_tire')]
+        gone = [f for f in bm.faces if slots[f.material_index] in drop]
         bmesh.ops.delete(bm, geom=gone, context='FACES')
         bm.to_mesh(ob.data)
         bm.free()
@@ -484,7 +497,7 @@ for name, (ob, _) in list(parts.items()):
 wsum = sum(t * w for _, _, _, t, w in pieces)
 # what the steps after the decimation add (the rear endplates, the cuts into parts and their
 # caps) comes out of the budget first, so the file ends up within it
-AFTER_DECIMATION = 2500
+AFTER_DECIMATION = 3000
 for name, p, mname, t, w in pieces:
     ratio = min(1.0, (BUDGET - AFTER_DECIMATION) * w / wsum)
     if ratio < 0.999:
@@ -635,7 +648,6 @@ def replace_part(name, pieces):
 # the hinge to the endplate, cut off at the endplate's inner face); the endplates
 # (frontEndplateL/R, outboard of FW_PLATE_IN: the plate with its foot and top fins).
 FW_HINGE = 0.3
-FW_PLATE_IN = FW_PLATE + fw_shift  # the endplates' inner faces (moved in with them)
 def tree(verts):
     verts = list(verts)
     t = kdtree.KDTree(len(verts))
@@ -722,6 +734,55 @@ def split_floor():
     replace_part('floor', out)
 split_floor()
 RESHAPE['capFaces'] = CAPS[0]
+
+# The front rims' spokes (after the decimation, which would wreck them). The file's front rims
+# are only an outer ring behind their covers, which 2026 cars don't have on the front axle: a
+# barrel, a hub and RIM_SPOKES spokes, dished from the hub out to the ring, in a dark satin metal.
+RIM_SPOKES = 10
+def add_spokes(ob, s):
+    me = ob.data
+    mat = bpy.data.materials.get('rim_spokes')
+    if mat is None:
+        mat = bpy.data.materials.new('rim_spokes')
+        mat.use_nodes = True
+        b = next(n for n in mat.node_tree.nodes if n.type == 'BSDF_PRINCIPLED')
+        b.inputs['Base Color'].default_value = (0.02, 0.02, 0.022, 1)
+        b.inputs['Metallic'].default_value = 0.7
+        b.inputs['Roughness'].default_value = 0.32
+    me.materials.append(mat)
+    slot = len(me.materials) - 1
+    bm = bmesh.new(); bm.from_mesh(me)
+    faces = []
+    def ring(r, x, n):  # wheel frame (Blender): x across, the wheel turning in y-z
+        return [bm.verts.new((x, r * math.cos(2 * math.pi * k / n), r * math.sin(2 * math.pi * k / n))) for k in range(n)]
+    def band(a, b, inward):
+        n = len(a)
+        for k in range(n):
+            q = (a[k], a[(k + 1) % n], b[(k + 1) % n], b[k])
+            faces.append(bm.faces.new(q if inward else q[::-1]))
+    # the barrel (seen from inside the wheel), and the hub behind the nut
+    out, inn = ring(0.186, s * 0.066, 32), ring(0.186, -s * 0.125, 32)
+    band(out, inn, s > 0)
+    h0, h1 = ring(0.062, s * 0.034, 16), ring(0.062, s * 0.052, 16)
+    band(h1, h0, s < 0)
+    faces.append(bm.faces.new(h1 if s > 0 else h1[::-1]))
+    # the spokes: a box each, tapering out to the ring and dished outwards
+    for k in range(RIM_SPOKES):
+        a = 2 * math.pi * (k + 0.5) / RIM_SPOKES
+        u, w = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+        vs = []
+        for r, half, x in ((0.055, 0.012, 0.046), (0.19, 0.008, 0.07)):
+            for dx in (-0.006, 0.006):
+                for side in (-1, 1):
+                    vs.append(bm.verts.new((s * (x + dx), r * u[0] + side * half * w[0], r * u[1] + side * half * w[1])))
+        box = bmesh.ops.convex_hull(bm, input=vs)
+        faces += [f for f in box['geom'] if isinstance(f, bmesh.types.BMFace)]
+    for f in faces:
+        f.material_index = slot
+    bmesh.ops.recalc_face_normals(bm, faces=faces[32:])  # (not the barrel's: it faces inwards)
+    bm.to_mesh(me); bm.free(); me.update()
+for name in ('wheelFL', 'wheelFR'):
+    add_spokes(parts[name][0], 1 if name.endswith('L') else -1)
 
 after = sum(tri_count(ob) for ob, _ in parts.values())
 
