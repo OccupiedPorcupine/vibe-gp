@@ -801,6 +801,9 @@ export class Car {
       this.mesh(cell, at(roundedBox(0.2, 0.06, 0.04, 0.012, 8), [0, 0.78, 0.12]), this.common.visor),
       this.mesh(cell, at(sphereGeometry(0.16, Math.round(16 * n), Math.round(10 * n), [1.15, 0.75, 0.8]), [0, 0.58, -0.1]), this.common.suit),
     ];
+    // the helmet's shell stays at every level of detail (an AI car's from afar: buildLod would drop
+    // it at 60 m for its size), so a car seen down a straight has its driver's colour in the cockpit
+    this.helmet[0].userData.lod = 2;
     // the player's steering wheel, with shift lights and a dash display (AI cars get one
     // when someone watches from their driver view: see ensureWheel)
     this.carbon = this.mats.carbon;
@@ -1257,21 +1260,28 @@ export class Car {
       this.driverView = on;
       this.driverViewSwaps = this.lodSwaps;
       for (const m of this.helmet) m.visible = !on;
-      for (const m of this.headrestMeshes()) m.visible = !on;
+      // the model file's headrest: the padding round the helmet the eye sits in, from beside the
+      // head forward past the shoulders, so close to the eye it walls off the sides of the view
+      for (const m of this.assetMeshes('headrest')) m.visible = !on;
     }
     if (on && dash && this.wheel) this.wheel.update(dash.car, dash.info, dash.dt);
   }
 
-  /**
-   * The model file's headrest, at every level and merged or not (setAssetLods): the padding round
-   * the helmet the driver view's eye sits in, from beside the head forward past the shoulders, so
-   * close to the eye it walls off the sides of the view. Hidden with the helmet.
-   */
-  headrestMeshes() {
+  /** T-cam: hide the model file's camera pod (its cockpit node), which the camera sits on top of. */
+  setTcamView(on) {
+    if (this.tcamView !== on || this.tcamViewSwaps !== this.lodSwaps) {
+      this.tcamView = on;
+      this.tcamViewSwaps = this.lodSwaps;
+      for (const m of this.assetMeshes('cockpit')) m.visible = !on;
+    }
+  }
+
+  /** A node of the model file's meshes, at every level and merged or not (setAssetLods). */
+  assetMeshes(node) {
     const out = [];
     for (const s of this.lodSwaps ?? []) {
       for (const list of [...s.levels, ...(s.whenMerged ?? [])]) {
-        for (const m of list) if (m.name === 'headrest' || (m.userData.merged?.length && m.userData.merged.every((n) => n === 'headrest'))) out.push(m);
+        for (const m of list) if (m.name === node || (m.userData.merged?.length && m.userData.merged.every((n) => n === node))) out.push(m);
       }
     }
     return out;

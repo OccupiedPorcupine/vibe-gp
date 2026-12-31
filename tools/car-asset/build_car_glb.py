@@ -60,6 +60,7 @@ FRONT_AXLE, REAR_AXLE, HALF_TRACK = 1.75, -1.65, 0.7625
 SUSP_HUB = 0.8
 RADIUS = {'F': 0.34, 'R': 0.36}
 TYRE_W = {'F': 0.28, 'R': 0.375}
+MIRROR_SHIFT = (0.02, 0.06)  # m: the mirrors moved inboard, down (carAsset.js GLASS follows)
 NOSE_CUT = 2.0  # CUTS.nose: the nose ahead of the front bulkhead
 
 # ---- the source model (measured): Blender Z up, nose towards -Y ----
@@ -380,6 +381,11 @@ for name, (ob, _) in parts.items():
             k = (a1 - (SUSP_HUB - HALF_TRACK) - a0) / (a1 - a0)
             for v in me.vertices:
                 v.co.x = math.copysign(a0 + (abs(v.co.x) - a0) * k, v.co.x)
+        if name.startswith('mirror'):
+            # housings and stalks down onto the sidepods and a little inboard (#444)
+            for v in me.vertices:
+                v.co.x -= math.copysign(MIRROR_SHIFT[0], v.co.x)
+                v.co.z -= MIRROR_SHIFT[1]
     me.update()
 
 # The front wheels lose their covers (2026: no wheel covers on the front axle; the rears keep

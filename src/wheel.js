@@ -6,8 +6,8 @@
 // (and an AI car watched from its driver view); the display is only redrawn while the driver
 // view is on. Our own layout and labels, after the features real F1 wheels share.
 //
-// One canvas texture for all of it: its top is the wheel's printed face (labels, dial
-// numbers; drawn once), its bottom the display (shift lights and screen; redrawn REDRAW).
+// Two canvas textures: the wheel's printed face (labels, dial numbers; drawn once), and the
+// display (shift lights and screen; redrawn every REDRAW), so a redraw uploads only the display.
 // The buttons and dial pointers, and the gloves and cuffs, are vertex-coloured: one mesh each.
 import * as THREE from 'three/webgpu';
 import { float, texture } from 'three/tsl';
@@ -51,12 +51,11 @@ const DIAL = { y: -0.058, knob: 0.0105, ring: [0.0128, 0.0158], nums: 0.0198 };
 const THUMBS = [[-0.12, 'ENG', 5, 0xff7a00], [0.12, 'DIFF', 3, 0x3a8dff]];
 const THUMB = { y: 0.052, r: 0.0085 };
 
-// The canvas: the face (the outline's bounds at FACE_PX px/m) on top, the display below
+// The face's canvas: the outline's bounds at FACE_PX px/m; the display's
 const FACE_BOX = { x0: -0.158, y1: 0.09, w: 0.316, h: 0.195 };
 const FACE_PX = 2025;
 const CW = 640, FH = 395;
-const DISP = { x: 64, y: 402, w: 512, h: 296 };
-const CH = 704;
+const DISP = { w: 512, h: 296 };
 
 export class SteeringWheel {
   /** carbon: the car's carbon material; accent / sleeve: the gloves' cuff and the race suit (hex). */
@@ -103,26 +102,30 @@ export class SteeringWheel {
       [[X(s * 0.142), 0.052, 0.004], [X(s * 0.15), 0.02, 0.004], [X(s * 0.151), -0.03, 0.004], [X(s * 0.142), -0.08, 0.004]], 0.019, 12)));
     mesh(mergeGeometries(grips), rubber);
 
-    // the printed face and the display share the canvas
-    this.canvas = document.createElement('canvas');
-    this.canvas.width = CW;
-    this.canvas.height = CH;
-    this.ctx = this.canvas.getContext('2d');
-    this.tex = new THREE.CanvasTexture(this.canvas);
-    this.tex.colorSpace = THREE.SRGBColorSpace;
-    this.tex.anisotropy = 8;
-    drawFace(this.ctx);
+    // the printed face (drawn once, uploaded once) and the display (redrawn): a canvas each
+    const canvasTexture = (w, h) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      return t;
+    };
+    this.faceTex = canvasTexture(CW, FH);
+    drawFace(this.faceTex.image.getContext('2d'));
+    this.tex = canvasTexture(DISP.w, DISP.h);
+    this.ctx = this.tex.image.getContext('2d');
     // the face: the outline just in front of the carbon, lit like it
     const face = mat(new THREE.MeshStandardNodeMaterial());
-    face.colorNode = texture(this.tex).rgb;
+    face.colorNode = texture(this.faceTex).rgb;
     face.roughnessNode = float(0.55);
     mesh(faceGeometry(outline), face);
     // the display glows (unlit, no fog, not tone mapped)
     const screen = mat(new THREE.MeshBasicNodeMaterial({ fog: false }));
     screen.colorNode = texture(this.tex).rgb.mul(float(1.15));
     screen.toneMapped = false;
-    const panel = new THREE.PlaneGeometry(PANEL.w, PANEL.h);
-    remapUv(panel, DISP);
+    const panel = new THREE.PlaneGeometry(PANEL.w, PANEL.h); // its uvs: the whole display canvas
     // turned to face -Z, which also puts its +u on the driver's right, as the canvas draws it
     mesh(panel, screen, [0, PANEL.y, FACE - 0.0012], [0, Math.PI, 0]);
 
@@ -251,7 +254,6 @@ export class SteeringWheel {
   draw(car, info = {}) {
     const g = this.ctx;
     g.save();
-    g.translate(DISP.x, DISP.y);
     const W = DISP.w, H = DISP.h;
     g.fillStyle = '#0b0c0e';
     g.fillRect(0, 0, W, H);
@@ -382,6 +384,7 @@ export class SteeringWheel {
     for (const g of this.geometries) g.dispose();
     for (const m of this.materials) m.dispose();
     this.tex.dispose();
+    this.faceTex.dispose();
   }
 }
 
@@ -408,7 +411,7 @@ function facePx(x, y) {
   return [(-x - FACE_BOX.x0) * FACE_PX, (FACE_BOX.y1 - y) * FACE_PX];
 }
 
-/** The face: the body's outline (wheel frame) just in front of it, facing the driver, uvs on the canvas's face. */
+/** The face: the body's outline (wheel frame) just in front of it, facing the driver, uvs on the face's canvas. */
 function faceGeometry(outline) {
   const pts = outline.map(([x, y]) => new THREE.Vector2(x, y));
   const tris = THREE.ShapeUtils.triangulateShape(pts, []);
@@ -416,7 +419,7 @@ function faceGeometry(outline) {
   for (const p of pts) {
     positions.push(p.x, p.y, FACE - 0.0004);
     const [u, v] = facePx(p.x, p.y);
-    uvs.push(u / CW, 1 - v / CH);
+    uvs.push(u / CW, 1 - v / FH);
   }
   for (const [a, b, c] of tris) {
     // facing -Z: clockwise seen from +Z
@@ -429,14 +432,6 @@ function faceGeometry(outline) {
   g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   g.setIndex(index);
   return g;
-}
-
-/** Point a plane's uvs at a region of the canvas. */
-function remapUv(geo, r) {
-  const uv = geo.attributes.uv;
-  for (let i = 0; i < uv.count; i++) {
-    uv.setXY(i, (r.x + uv.getX(i) * r.w) / CW, 1 - (r.y + (1 - uv.getY(i)) * r.h) / CH);
-  }
 }
 
 /** The printed face, drawn once: carbon, the screen's bezel, button labels, the dials' numbered rings. */
