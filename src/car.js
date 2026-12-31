@@ -14,7 +14,7 @@ import { withRaceNumber } from './teams/livery.js';
 import { racerOf } from './drivers.js';
 import { useCarAsset, forgetCarAsset, BLUR_REVS } from './carAsset.js';
 import {
-  liveryMaterial, paintMaterial, carbonMaterial, carbonColor, CARBON_FINISH, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
+  liveryMaterial, paintMaterial, carbonMaterial, carbonColor, CARBON_FINISH, HALO_FINISH, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
 } from './materials.js';
 import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry, positionLocal, fract, mix, float } from 'three/tsl';
 import { DAMAGE } from './damage.js';
@@ -301,7 +301,7 @@ export class Car {
     this.mats = {
       tub, carbon, black, wings, sidepod: livery('sidepod'), engine: livery('engine'),
       fin: this.shape.fin ? livery('fin') : null,
-      halo: paint(team.colors.halo), tcam: paint(team.colors.tcam), helmet: paintMaterial(helmetColor(team, seat)),
+      halo: team.colors.halo == null ? paint(null) : liveryMaterial(tint(team.colors.halo), HALO_FINISH), tcam: paint(team.colors.tcam), helmet: paintMaterial(helmetColor(team, seat)),
     };
     this.parts = {}; // component id -> its group (see buildParts)
     this.buildParts();
@@ -1245,16 +1245,36 @@ export class Car {
   /** Fit the steering wheel (built on first use for an AI car being watched from the cockpit). */
   ensureWheel() {
     if (this.wheel) return;
-    this.wheel = new SteeringWheel(this.carbon);
+    // the gloves' cuffs and the race suit's sleeves in the team's colours
+    const ui = this.team.ui ?? {};
+    this.wheel = new SteeringWheel(this.carbon, { accent: ui.secondary ?? 0x1c1d22, sleeve: ui.primary ?? 0x1c1d22 });
     this.body.add(this.wheel.group);
   }
 
   setDriverView(on, dash) {
-    if (this.driverView !== on) {
+    // (again once the model file's meshes are in: they come after the view may be on)
+    if (this.driverView !== on || this.driverViewSwaps !== this.lodSwaps) {
       this.driverView = on;
+      this.driverViewSwaps = this.lodSwaps;
       for (const m of this.helmet) m.visible = !on;
+      for (const m of this.headrestMeshes()) m.visible = !on;
     }
     if (on && dash && this.wheel) this.wheel.update(dash.car, dash.info, dash.dt);
+  }
+
+  /**
+   * The model file's headrest, at every level and merged or not (setAssetLods): the padding round
+   * the helmet the driver view's eye sits in, from beside the head forward past the shoulders, so
+   * close to the eye it walls off the sides of the view. Hidden with the helmet.
+   */
+  headrestMeshes() {
+    const out = [];
+    for (const s of this.lodSwaps ?? []) {
+      for (const list of [...s.levels, ...(s.whenMerged ?? [])]) {
+        for (const m of list) if (m.name === 'headrest' || (m.userData.merged?.length && m.userData.merged.every((n) => n === 'headrest'))) out.push(m);
+      }
+    }
+    return out;
   }
 
   /** Free GPU resources (call after removing the car from the scene). */
