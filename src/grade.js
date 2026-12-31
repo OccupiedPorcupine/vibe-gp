@@ -40,6 +40,16 @@ export class Grade {
     this.setStrength(strength);
   }
 
+  /** A look between two presets, `t` of the way from `a` to `b` (a twilight race follows its dusk). */
+  blend(a, b, t, strength = 1) {
+    const p = PRESETS[a] ?? PRESETS.day, q = PRESETS[b] ?? PRESETS.day, u = this.u, m = (x, y) => x + (y - x) * t;
+    u.temp.value = m(p.temp, q.temp); u.tint.value = m(p.tint, q.tint); u.gamma.value = m(p.gamma, q.gamma);
+    u.contrast.value = m(p.contrast, q.contrast); u.sat.value = m(p.sat, q.sat);
+    u.vignette.value = m(p.vignette, q.vignette); u.grain.value = m(p.grain, q.grain);
+    u.lift.value.set(...p.lift.map((v, i) => m(v, q.lift[i]))); u.gain.value.set(...p.gain.map((v, i) => m(v, q.gain[i])));
+    this.setStrength(strength);
+  }
+
   setStrength(k) {
     this.u.amount.value = Math.max(0, Number.isFinite(k) ? k : 1);
   }
