@@ -31,7 +31,7 @@ export default {
   // red/white kerbs
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
   night: true, // raced under floodlights
-  scenery: {trees: 0, paved: true, illuminated: true, city: true, tall: 1.4, sea: 'west'},
+  scenery: {trees: 0, conifer: 0, palms: 0.6, lowTrees: 0.5, dryTrees: true, paved: true, illuminated: true, city: true, tall: 1.4, sea: 'west'},
   corners: [
 
   ],

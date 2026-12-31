@@ -32,7 +32,7 @@ export default {
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
   night: true, // twilight race: starts at sunset, finishes under floodlights
   dusk: true, // the sun sets during the race (src/sun.js): the sky, the floodlights and the beams follow the race clock
-  scenery: {trees: 0.02, desert: true, palms: true},
+  scenery: {trees: 0.02, desert: true, palms: 0.6, conifer: 0, lowTrees: 0.5, dryTrees: true}, // Gulf: date palms and low acacia, no conifers
   corners: [
     { name: "Turn 1", at: 7 },
     { name: "Turn 5", at: 60 },

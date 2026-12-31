@@ -13,7 +13,9 @@ const CELL = 50, BLEND = 150;
 // colour, see grassMaterial), paved (painted asphalt run-off and paved ground instead of
 // any grass or sand, see pavedMaterial; `paint` = its two colours), illuminated (a brightly
 // lit night circuit, see ILLUMINATED in track.js), city (blocks of buildings beyond the circuit, see buildCity)
-// and tall (building height scale, e.g. the Las Vegas casinos).
+// and tall (building height scale, e.g. the Las Vegas casinos). Trees by climate: palms (true = 0.8, or the share of
+// the non-conifers), lowTrees (height scale of the other broadleaves, which also get wide crowns: acacia, mesquite) and
+// dryTrees (a dry olive palette, see plantTrees).
 export const SCENERY = {
   spa: { trees: 0.62, conifer: 0.7 }, // in the Ardennes forest: spruce and beech
   silverstone: { trees: 0.16, conifer: 0.1 }, // open farmland with tree lines
@@ -302,6 +304,7 @@ export function placeTrees(info, field, stands, trackId, scenery, occupied = nul
   const REACH = 380; // trees within this distance of the circuit
   const spacing = 9;
   const items = { conifer: [], broadleaf: [], palm: [] };
+  const palmShare = sc.palms === true ? 0.8 : sc.palms || 0; // the share of the non-conifers that are palms
   const onStand = (x, z) => stands.some((f) => {
     const a = (x - f.ox) * f.ax + (z - f.oz) * f.az, d = (x - f.ox) * f.dx + (z - f.oz) * f.dz;
     return Math.abs(a) < f.L / 2 + 12 && d > -12 && d < f.depth + 12;
@@ -330,9 +333,10 @@ export function placeTrees(info, field, stands, trackId, scenery, occupied = nul
       const dist = s.clear === Infinity ? farDist(field, jx, jz) : s.clear;
       if (rand() > smoothstep(REACH, REACH * 0.6, dist)) continue;
       const conifer = rand() < sc.conifer;
-      const palm = !conifer && sc.palms && rand() < 0.8;
-      const height = conifer ? 15 + rand() * 13 : palm ? 9 + rand() * 7 : 9 + rand() * 9;
-      const width = height * (conifer ? 0.75 + rand() * 0.3 : palm ? 0.55 + rand() * 0.2 : 0.8 + rand() * 0.35);
+      const palm = !conifer && palmShare > 0 && rand() < palmShare;
+      let height = conifer ? 15 + rand() * 13 : palm ? 9 + rand() * 7 : 9 + rand() * 9;
+      let width = height * (conifer ? 0.75 + rand() * 0.3 : palm ? 0.55 + rand() * 0.2 : 0.8 + rand() * 0.35);
+      if (!conifer && !palm && sc.lowTrees) { height *= sc.lowTrees; width = height * (1.5 + rand() * 0.5); } // low, wide-crowned (acacia, mesquite, ghaf)
       (conifer ? items.conifer : palm ? items.palm : items.broadleaf).push({ x: jx, y: s.y - 0.3, z: jz, height, width, yaw: rand() * Math.PI * 2, tint: rand() });
     }
   }
@@ -342,9 +346,10 @@ export function placeTrees(info, field, stands, trackId, scenery, occupied = nul
     const one = (x, y) => {
       const jz = -y, s = field.sample(x, jz);
       if (s.clear < 6 || onStand(x, jz) || occupied?.(x, jz) || land.waterAt(x, jz) || land.noTrees(x, jz)) return;
-      const conifer = rand() < sc.conifer * 0.6, palm = !conifer && sc.palms && rand() < 0.8;
-      const height = conifer ? 14 + rand() * 10 : palm ? 9 + rand() * 6 : 9 + rand() * 8;
-      const width = height * (conifer ? 0.75 : palm ? 0.6 : 0.9);
+      const conifer = rand() < sc.conifer * 0.6, palm = !conifer && palmShare > 0 && rand() < palmShare;
+      let height = conifer ? 14 + rand() * 10 : palm ? 9 + rand() * 6 : 9 + rand() * 8;
+      let width = height * (conifer ? 0.75 : palm ? 0.6 : 0.9);
+      if (!conifer && !palm && sc.lowTrees) { height *= sc.lowTrees; width = height * (1.5 + rand() * 0.5); }
       (conifer ? items.conifer : palm ? items.palm : items.broadleaf).push({ x, y: s.y - 0.3, z: jz, height, width, yaw: rand() * Math.PI * 2, tint: rand() });
     };
     for (const row of land.osm.treeRows ?? []) {
