@@ -864,6 +864,10 @@ export class Car {
       const pod = this.parts[sx > 0 ? 'sidepodL' : 'sidepodR'];
       pod.scale.set(1 - 0.3 * d, 1 - 0.15 * d, 1 - 0.05 * d);
       pod.rotation.z = sx * 0.06 * d;
+      // fractured: the carbon shell comes away as debris, the radiator inside stays exposed
+      const podOff = d >= DAMAGE.sidepodBreak;
+      if (podOff && pod.visible && state) this.spawnDebris(pod, state, sx);
+      pod.visible = !podOff;
       // floor edge: tears off
       const edge = this.floorEdges[i];
       const off = damage.floor[i] >= FLOOR_EDGE_OFF;
@@ -1576,7 +1580,7 @@ const DEBRIS_BOXES = (() => {
   const out = { rearWing: boxOf('rearWing', 'rearFlap', 'rearEndplateL', 'rearEndplateR') };
   for (const k of ['L', 'R']) {
     out[`frontWing${k}`] = boxOf(`frontWing${k}`, `frontFlap${k}`, `frontEndplate${k}`);
-    for (const id of ['frontEndplate', 'floorEdge', 'mirror']) out[id + k] = boxOf(id + k);
+    for (const id of ['frontEndplate', 'floorEdge', 'mirror', 'sidepod']) out[id + k] = boxOf(id + k);
   }
   for (const c of ['FL', 'FR', 'RL', 'RR']) out[`wheel${c}`] = boxOf(`wheel${c}`);
   return out;

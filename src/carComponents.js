@@ -30,7 +30,7 @@ export const COMPONENTS = Object.freeze([
     { id: `frontWing${k}`, group: 'wing', i, kind: 'carbon', off: 'wingBreak', own: true },
     { id: `frontFlap${k}`, group: 'wing', i, kind: 'carbon', off: 'wingBreak', own: false },
     { id: `frontEndplate${k}`, group: 'wing', i, kind: 'carbon', off: ENDPLATE_OFF, own: false },
-    { id: `sidepod${k}`, group: 'sidepod', i, kind: 'carbon', off: null, own: true },
+    { id: `sidepod${k}`, group: 'sidepod', i, kind: 'carbon', off: 'sidepodBreak', own: true },
     { id: `radiator${k}`, group: 'sidepod', i, kind: 'metal', off: null, own: false },
     { id: `mirror${k}`, group: 'mirror', i, kind: 'carbon', off: MIRROR_OFF, own: true },
     { id: `floorEdge${k}`, group: 'floor', i, kind: 'carbon', off: FLOOR_EDGE_OFF, own: true },

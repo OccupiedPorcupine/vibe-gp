@@ -64,6 +64,7 @@ export const DAMAGE = {
   floorAeroShare: 0.5, // share of all downforce made by the floor
   floorLoss: 0.6, // fraction of one side's floor downforce lost at full damage
   // sidepods
+  sidepodBreak: 0.9, // a sidepod shell this crushed fractures and comes away as debris (car.js; the cooling and drag follow its level as before)
   sidepodDrag: 0.05, // extra drag per crushed sidepod
   radiatorLoss: 0.35, // share of the engine's cooling lost with both sidepods (the radiators) crushed (physics.js ENGINE_TEMP: the power unit then runs hotter)
   tDerate: 120, // °C: the engine is de-rated from here ...
