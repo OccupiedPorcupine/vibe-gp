@@ -98,6 +98,14 @@ New scenery stays cheap if it follows these rules:
 - **Mark anything that moves later** with `mesh.userData.dynamic = true` so it isn't merged, then call `updateMatrix()` on it and `freezeStatic(track.group)` again after moving it. Changing a material (the start lamps) or animating in the shader (the crowd) is fine.
 - **Bound animated instances yourself**. Three.js can't compute a sphere for instances that move every frame. The pit crews share one sphere round the garages, so they're culled away from the pit lane.
 
+## Cars
+
+With 22 cars the cars are most of the scene's objects, and **every object costs each frame, drawn or not**: three.js recomputes its world matrix, and each render call's scene walk (`project`: the main view, the shadow map, the mirrors) visits it, hidden by its layer or not. Only `visible = false` stops the walk below it, and not the matrix update. A CPU profile of the model-file car (#364 stage 6, 22 cars on Low, headless WebGL) put its extra main-thread time in `project` (+0.54 ms a frame) and `updateMatrixWorld` (+0.30 ms), not in draw calls or materials: the ~1600 code-built meshes it replaced were still in the scene, only hidden. So, for anything on a car:
+
+- **Take what isn't drawn out of the scene** (`removeFromParent`) rather than hiding it: the meshes a model replaces (`car.retireMeshes`), the levels of detail not in use (`car.applySwaps` swaps a level's meshes in and out), a prop nobody uses (AI cars have no spare wing).
+- **No groups for structure.** Put meshes straight into the group that moves them, and set `matrixAutoUpdate = false` on those that never move within it.
+- **Merge what doesn't move on its own**, per material, while it's undamaged (`car.setMergedBody`), keeping each part's own meshes aside for when it's hit.
+
 ### Render bundles (tried, no gain)
 
 Issue #144, step 1. three.js r187's `BundleGroup` (WebGPU render bundles) records the draws of a group once per view and replays them. The scenery was put in one group per 1 km tile (`bundleStatic()`), and the main view, mirrors and shadow map were made to replay them correctly. It doesn't lower the render CPU, so it wasn't merged. The code is in the closed PR #164, branch `perf-bundles` (head 56b2a2a), with screenshots on `perf-bundles-shots`.
