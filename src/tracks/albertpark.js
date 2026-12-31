@@ -46,7 +46,7 @@ export default {
   elevation, // m above sea level around the lap (real terrain, see the generated file)
   // red/white kerbs: the green/yellow kerb markings were repainted for 2025 at the FIA's insistence
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
-  scenery: {trees: 0.32, conifer: 0.05},
+  scenery: {trees: 0.32, conifer: 0.05, ground: 'parkdry'},
   corners: [
     { name: "Turn 1", at: 11 },
     { name: "Turn 3", at: 41 },

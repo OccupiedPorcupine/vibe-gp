@@ -16,7 +16,7 @@ pixel ratio 1  quality auto 1.00 of 1
 - **fps and frame times**: the 50th and 90th percentile and the longest frame in the last second. At 60 Hz the frame time is locked to vsync (16.7 ms), so a fast frame and a barely-fast-enough one look the same here. The CPU line shows the headroom.
 - **render CPU**: the time spent inside `renderer.render` per frame, summed over every call, and how many calls there were. A frame has one call for the main view, one for the mirrors (desktop, camera within 40 m of your car), and one for each incident or director monitor. This is the CPU cost of preparing and submitting the scene, not GPU time.
 - **GPU**: the GPU's busy time per frame, from WebGPU timestamp queries on every render pass (shadow map, main view, mirrors, monitors, post-processing). `?perf=1` asks the renderer for them (`trackTimestamp`). Each pass's start and end stamps go into a union of intervals, so passes that overlap on a tile-based GPU (one pass's vertex work under the one before's fragment work) aren't counted twice; summing the passes' own times reads several times too high (36 ms a frame on High at 160 fps), and three.js's own `resolveTimestampsAsync()` only covers the last top-level render call. It's the median over the reads in the last second, and it doesn't depend on the frame cap (the same at 60 fps capped and 200 fps uncapped, within the scene's own variation). It's left out where the browser has no timestamp queries (the WebGL2 backend usually doesn't).
-- **draws and tris**: draw calls and triangles per frame, over every render call. The brackets split the last frame's draw calls by render call, in the order they ran (the main view, then the mirrors), then the shadow map. three.js draws the shadow map in a render call of its own, nested inside the main view's, so its time is part of the main view's.
+- **draws and tris**: draw calls and triangles per frame, over every render call. The brackets split the last frame's draw calls by render call, in the order they ran (the main view, then the mirrors), then the shadow map. three.js draws the shadow map in a render call of its own, nested inside the main view's, so its time is part of the main view's. The two mirrors take turns, one a frame, and they see a little different scene, so the draw count of a single frame alternates between two values a few draws apart (Barcelona on the grid: 530 and 535, every other frame). Read a single frame's numbers (the overlay, `renderer.info`) with that in mind: compare an even number of frames, or the averages, which `perf-bench` reports along with the min and max of its 1 s windows (#387).
 - **pixel ratio** and **quality**: the current render resolution and the Graphics setting; with Auto or Low, also the display rate the quality governor judges against once its warm-up is over (e.g. "30 Hz" under a 30 fps cap; "60 Hz" for a device that reads 30 but reached 60 in the 2 s low-resolution probe) and its step (how many rungs it has taken, the last one, and "(lowest)" once every rung is on).
 
 **The report**: `window.__perfReport` holds one line a second for the first 30 s on track, to catch warm-up hitches, then one line every 10 s while racing. Each line covers every frame since the line before and adds `slow`, the number of frames over 50 ms. Time in menus, loading or paused doesn't count, and loading a track starts the report's clock again.
@@ -62,6 +62,27 @@ On High (not Auto, Low or the light profile) the main view goes through a post-p
 - **URL switches** for comparing: `?post=0` turns the pipeline off (the same image as Auto at full resolution), `?bloom=0` leaves the glow out, and `?aa=smaa` or `?aa=msaa` swaps TRAA for SMAA or the renderer's 4× MSAA.
 
 With the pipeline on, the main view's scene pass runs nested inside the pipeline's render call. `?perf=1` still counts it as the main view, not as a shadow map.
+
+## Shader branches: only pay for the pixels that need a detail
+
+A ground detail that covers a few pixels (the forest floor on wooded cells, the alpine flowers on rough meadow) should not cost every ground pixel. Put it in a branch so the cost follows what is on screen. Forest floor #397: +0.14 to +0.24 ms GPU before, none after. The pattern (`landBlend` in `src/materials.js`, `alpineFlowers` in `src/groundDetail.js`):
+
+```js
+const body = Fn(() => {
+  const a = someSample.toVar();        // read everything the branch needs first
+  const out = a.toVar();
+  If(weight.greaterThan(0.001), () => {
+    out.assign(/* the expensive detail */);
+  });
+  return out;
+})();
+```
+
+- **`If` only works inside a `Fn`.** Called while a material is being built it fails with `Cannot read properties of null (reading 'If')`.
+- **No plain texture reads inside the branch.** WGSL needs `textureSample` in uniform control flow, so a texture-derived node first used inside an `If` fails to compile on WebGPU. Take explicit gradients from outside (`const dpx = dFdx(p).toVar()` and `dpy`) and sample with `texture(tex, uv).grad(dpx.mul(s), dpy.mul(s))`, and `toVar()` every texture-derived value you use inside, before the `If`. Texture-free work (hashes like `pebbles`) is fine in the branch.
+- **Don't capture a variable you reassign afterwards.** The `Fn` body runs later, at build time. If it reads a `let` that was reassigned to the branch's own output, TSL reports `Recursion detected` and writes invalid WGSL. Copy the input to a `const` before building the `Fn` (`const rgbIn = rgb`).
+- **Check on headed WebGPU, not just headless WebGL.** The `?webgl=1` path compiles GLSL, which accepts all of the above, so none of these fail there. Run `GPU=1` off-screen headed Chrome (`--enable-unsafe-webgpu`) and look for console `error`/`warning` lines from `THREE.WebGPURenderer` or `Error while parsing WGSL`.
+- **Measure.** A branch can cost more than it saves on a GPU that runs both sides in a wave. Compare `perf-bench` GPU at `AI=0` over several interleaved runs, before and after.
 
 ## Static scenery
 

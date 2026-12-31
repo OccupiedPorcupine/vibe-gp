@@ -11,7 +11,7 @@ import * as THREE from 'three/webgpu';
 import {
   uv, float, vec3, vec4, uniform, length, modelViewMatrix, normalView, positionView, normalize, dot, abs, smoothstep, clamp, cameraNear, cameraFar,
 } from 'three/tsl';
-import { viewportLinearDepth } from 'three/tsl';
+import { linearDepth, viewportDepthTexture, screenUV } from 'three/tsl';
 import { MOBILE } from './quality.js';
 import { glowU, floodU } from './night.js';
 import { haze } from './materials.js';
@@ -20,6 +20,13 @@ const params = new URLSearchParams(location.search);
 export const VOL = params.get('vol') !== '0';
 // the depth fade reads the depth buffer, which the WebGL2 backend can't copy: there the beams are left out (src/main.js sets this after init)
 export const volBackend = { depth: true };
+
+// The scene depth copy: three's shared one is a depth24plus texture, but the reversed-Z scene pass (src/main.js) renders depth32float, and the
+// copy between the two is refused (a console error every frame, #404). This one has the scene's format.
+const REVERSED_Z = params.get('depth') !== 'classic';
+const sceneDepthCopy = new THREE.DepthTexture();
+if (REVERSED_Z) sceneDepthCopy.type = THREE.FloatType;
+const viewportLinearDepth = linearDepth(viewportDepthTexture(screenUV, null, sceneDepthCopy));
 
 const LENGTH = 30; // m along the axis (the bank is 17 m up, tilted 50 degrees: the axis meets the road about 22 m on)
 const END_RADIUS = 10; // m at the far end

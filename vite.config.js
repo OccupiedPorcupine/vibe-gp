@@ -61,8 +61,12 @@ export default defineConfig({
 		rolldownOptions: {
 			output: {
 				// three.js in a chunk of its own: it rarely changes, so after a game update the
-				// browser keeps its cached copy and only fetches the (much smaller) game code
-				codeSplitting: { groups: [{ name: "three", test: /[\\/]node_modules[\\/](\.pnpm[\\/])?three/ }] },
+				// browser keeps its cached copy and only fetches the (much smaller) game code. Not
+				// the glTF loader: only ?car=glb loads it (src/carAsset.js), so it stays a lazy chunk
+				codeSplitting: { groups: [{
+					name: "three",
+					test: (id) => /[\\/]node_modules[\\/](\.pnpm[\\/])?three/.test(id) && !/[\\/]loaders[\\/]GLTFLoader\.js$/.test(id),
+				}] },
 			},
 		},
 	},
