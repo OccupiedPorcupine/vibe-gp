@@ -1,4 +1,4 @@
-// Front-wing fragility (#441): the player's car clipping the back of another car at 15, 25 and 40 km/h closing,
+// Front-wing fragility (#454): the player's car clipping the back of another car at 15, 25 and 40 km/h closing,
 // on the real physics, and what breaks. Prints a table (no pass/fail on the first run of the numbers);
 // with --check it fails if a 15 km/h clip takes the wing half off or a 40 km/h one costs nothing.
 //
