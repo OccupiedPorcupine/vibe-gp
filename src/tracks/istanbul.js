@@ -28,7 +28,7 @@ export default {
   elevation, // m above sea level around the lap (real terrain, see the generated file)
   // red/white kerbs
   kerb: { colors: [0xd0201c, 0xf2f2f2] },
-  scenery: {},
+  scenery: {ground: 'dry'},
   corners: [
     { name: "Turn 1", at: 10 },
     { name: "Turn 2", at: 18 },
