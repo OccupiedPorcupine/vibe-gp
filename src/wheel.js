@@ -24,6 +24,7 @@ const RATIO = 4; // steering wheel turns per front wheel turn (full lock ~125 de
 const THICK = 0.026;
 const FACE = -THICK / 2; // the face towards the driver is at -Z
 const REDRAW = 1 / 20; // s between display updates
+const ARM = [0.29, 0.27]; // upper arm, forearm (m)
 
 // Layout in the driver's view: (sx, y) m from the wheel's centre, sx + to the driver's right
 // (the wheel frame's -X). The carbon body's half outline (right side; mirrored), top to bottom:
@@ -152,14 +153,16 @@ export class SteeringWheel {
 
     // gloved hands on the grips, the thumbs over the face and the cuffs (in the team's colour)
     // towards the driver (local -Z is towards the eyes): one vertex-coloured mesh, turning
-    // with the wheel. The forearms don't turn with it: each runs from its elbow (fixed, low and
-    // back towards the driver, out of the view) to its wrist wherever the wheel has taken it
+    // with the wheel. The arms don't turn with it: each reaches from its shoulder (fixed, below
+    // the eyes) to its wrist wherever the wheel has taken it, the elbow bent out and down (see
+    // steer)
     const gloves = [];
     const GLOVE = 0x232428;
     this.arms = [];
     const sleeveMat = mat(simpleMaterial(sleeve, 0.85));
-    const forearm = new THREE.CylinderGeometry(0.026, 0.033, 1, 14, 1, true).translate(0, 0.5, 0);
-    this.geometries.push(forearm);
+    // a unit length of sleeve along +Y, stretched from one joint to the next
+    const limb = new THREE.CylinderGeometry(0.027, 0.034, 1, 14, 1, true).translate(0, 0.5, 0);
+    this.geometries.push(limb);
     for (const s of [1, -1]) {
       const x = (sx) => X(s * sx);
       gloves.push(paint(clean(sphereGeometry(1, 16, 12, [0.03, 0.05, 0.034]).translate(x(0.151), -0.004, 0.004)), GLOVE));
@@ -167,15 +170,20 @@ export class SteeringWheel {
       gloves.push(paint(clean(tubeGeometry([[x(0.14), 0.012, FACE - 0.011], [x(0.126), 0.016, FACE - 0.013], [x(0.116), 0.018, FACE - 0.011]], 0.0085, 10)), GLOVE));
       gloves.push(paint(clean(sphereGeometry(0.0088, 10, 8).translate(x(0.116), 0.018, FACE - 0.011)), GLOVE));
       gloves.push(paint(clean(tubeGeometry([[x(0.154), -0.028, -0.006], [x(0.162), -0.046, -0.05]], 0.029, 14)), accent));
-      const arm = new THREE.Mesh(forearm, sleeveMat);
-      arm.position.set(x(0.28), -0.25, -0.24); // the elbow
-      this.group.add(arm);
-      this.arms.push({ arm, wrist: new THREE.Vector3(x(0.162), -0.046, -0.05) });
+      const upper = new THREE.Mesh(limb, sleeveMat), fore = new THREE.Mesh(limb, sleeveMat);
+      upper.scale.set(1.25, 1, 1.25);
+      this.group.add(upper, fore);
+      this.arms.push({
+        upper, fore,
+        shoulder: new THREE.Vector3(x(0.2), -0.19, -0.32),
+        wrist: new THREE.Vector3(x(0.162), -0.046, -0.05),
+        pole: new THREE.Vector3(x(1), -0.6, 0).normalize(),
+      });
     }
     const gloveMat = mat(simpleMaterial(0xffffff, 0.85));
     gloveMat.vertexColors = true;
     mesh(mergeGeometries(gloves), gloveMat);
-    this._v = new THREE.Vector3();
+    this._v = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
     this._up = new THREE.Vector3(0, 1, 0);
     this.steer(0);
 
@@ -194,13 +202,29 @@ export class SteeringWheel {
     // driver (looking +Z) that is anticlockwise
     const a = -angle * RATIO;
     this.spin.rotation.z = a;
-    const c = Math.cos(a), sn = Math.sin(a), v = this._v;
-    for (const { arm, wrist } of this.arms) {
-      v.set(wrist.x * c - wrist.y * sn, wrist.x * sn + wrist.y * c, wrist.z).sub(arm.position);
-      const len = v.length();
-      arm.quaternion.setFromUnitVectors(this._up, v.divideScalar(len));
-      arm.scale.y = len;
+    // each arm: two bones (ARM: upper arm, forearm) from the shoulder to the wrist, the elbow
+    // where they meet, on the side its pole points to
+    const c = Math.cos(a), sn = Math.sin(a), [w, dir, p, elbow] = this._v;
+    for (const { upper, fore, shoulder, wrist, pole } of this.arms) {
+      w.set(wrist.x * c - wrist.y * sn, wrist.x * sn + wrist.y * c, wrist.z);
+      dir.subVectors(w, shoulder);
+      const d = Math.min(Math.max(dir.length(), ARM[0] - ARM[1] + 0.01), ARM[0] + ARM[1] - 0.001);
+      dir.normalize();
+      const along = (ARM[0] ** 2 - ARM[1] ** 2 + d * d) / (2 * d);
+      p.copy(pole).addScaledVector(dir, -pole.dot(dir)).normalize();
+      elbow.copy(shoulder).addScaledVector(dir, along).addScaledVector(p, Math.sqrt(Math.max(0, ARM[0] ** 2 - along ** 2)));
+      this.bone(upper, shoulder, elbow);
+      this.bone(fore, elbow, w);
     }
+  }
+
+  /** Stretch a limb mesh from a to b. */
+  bone(m, a, b) {
+    const v = this._v[1].subVectors(b, a); // (dir is done with by now)
+    const len = v.length();
+    m.position.copy(a);
+    m.quaternion.setFromUnitVectors(this._up, v.divideScalar(len));
+    m.scale.y = len;
   }
 
   /**
