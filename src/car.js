@@ -1248,10 +1248,13 @@ export class Car {
   /** Fit the steering wheel (built on first use for an AI car being watched from the cockpit). */
   ensureWheel() {
     if (this.wheel) return;
-    // the gloves' cuffs and the race suit's sleeves in the team's colours
+    // the race suit's sleeves and the gloves' wrist straps in the team's colour, the gloves' trim
+    // and stitching in its accent or second colour (whichever is lighter)
     const ui = this.team.ui ?? {};
     // (sat for the model file's car once that is in, like the driver view's eye: see camera.js)
-    this.wheel = new SteeringWheel(this.carbon, { accent: ui.secondary ?? 0x1c1d22, sleeve: ui.primary ?? 0x1c1d22, modelCar: () => !!this.assetSkinned });
+    this.wheel = new SteeringWheel(this.carbon, {
+      sleeve: ui.primary ?? 0x1c1d22, strap: ui.primary ?? 0x1c1d22, trim: [ui.accent, ui.secondary], modelCar: () => !!this.assetSkinned,
+    });
     this.body.add(this.wheel.group);
   }
 
