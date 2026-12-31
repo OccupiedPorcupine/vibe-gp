@@ -279,7 +279,7 @@ export class Car {
       }
       return plain.get(hex);
     };
-    // for the model-file body (src/carAsset.js, ?car=glb): the same paint, decals and number
+    // for the model-file body (src/carAsset.js; ?car=code keeps the code-built body): the same paint, decals and number
     this.liveryKit = { raceNumber, livery, paint };
     const W = team.wings;
     const wings = {
@@ -330,7 +330,7 @@ export class Car {
       this.buildLod();
       this.buildShadowProxy(); // after the LOD, which would put it on layer 0
     }
-    useCarAsset(this); // ?car=glb: the model-file body, now or once it has loaded
+    useCarAsset(this); // the model-file body (not with ?car=code), now or once it has loaded
   }
 
   /**

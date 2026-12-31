@@ -10,10 +10,10 @@
 //   &compound=soft|medium|hard: the tyres fitted (their sidewall markings);
 //   &damage=1: a damaged car with its broken parts beside it (see damageTest);
 //   &boxes=1: the collision boxes and damage points over it
-//   &debrischeck=1 (with &car=glb): skinning leaves every debris box where it was (see debrisCheck)
-//   &decalcheck=1 (with &car=glb): the wings' sponsor decals land on the file's parts (see decalCheck)
+//   &debrischeck=1 (not with &car=code): skinning leaves every debris box where it was (see debrisCheck)
+//   &decalcheck=1 (not with &car=code): the wings' sponsor decals land on the file's parts (see decalCheck)
 //   window.__studio.stats: the car's meshes drawn (≈ draw calls in one pass) and triangles
-//   &car=glb: the model-file body (src/carAsset.js); &carurl=<url> another file
+//   the model-file body (src/carAsset.js) by default, &car=code the code-built car; &carurl=<url> another file
 //   view=shots: the fixed camera rig (src/carShots.js, scripts/car-shots.mjs) as a grid;
 //   view=shot-<name> one of its views (front34 side rear34 top cockpit chase)
 //
@@ -117,7 +117,7 @@ async function main() {
   const car = gt ? new GTCar() : new Car(team, { ai: q.has('ai') });
   scene.add(car.group);
   car.update(PARKED, 0, gt ? 'orange' : undefined);
-  // ?car=glb: the model-file body (src/carAsset.js), once loaded (or the code-built car if it fails)
+  // the model-file body (src/carAsset.js), once loaded (or the code-built car if it fails or ?car=code)
   const debris = carAssetWanted() && !gt && q.has('debrischeck') ? debrisCentres(car) : null;
   if (carAssetWanted() && !gt) await carAssetSettled(20000);
   if (debris) debrisCheck(car, debris);
@@ -238,7 +238,7 @@ function damageTest(car, scene) {
 }
 
 /**
- * &debrischeck=1 (with &car=glb): skinning the car with the file must leave every part's debris
+ * &debrischeck=1 (the model-file car): skinning the car with the file must leave every part's debris
  * box (userData.debris, see car.setDebrisBoxes) where it was in the world, the re-hinged flaps'
  * (carAsset.js HINGED) included. A flap with no box of its own gets a probe box first, so its
  * pivot move is covered too. Logs and sets window.__debrisCheck { ok, worst (m), parts }.
@@ -269,7 +269,7 @@ function debrisCheck(car, before) {
 }
 
 /**
- * &decalcheck=1 (with &car=glb): every wing decal the team has, moved onto the file's part
+ * &decalcheck=1 (the model-file car): every wing decal the team has, moved onto the file's part
  * (carAsset.js placeDecals), lies within that part's bounds (at least 98% of it). Logs and sets
  * window.__decalCheck { ok, decals }.
  */

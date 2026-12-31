@@ -2,9 +2,9 @@
 // tools/car-asset/build.mjs from "F1 2025 McLaren MCL39" by shunqi (CC BY 4.0; the credit is in
 // the README, the settings' Controls tab and the file's own metadata).
 //
-// Behind ?car=glb for now: without it nothing here runs. With it, every Car (car.js) asks for
-// the file when it's built; until the file has loaded, and for good if it fails to, the car
-// keeps its code-built body. Once loaded, each car's code-built meshes are swapped for the
+// The default since stage 5; ?car=code keeps the code-built car (nothing here runs then). Every
+// Car (car.js) asks for the file when it's built; until the file has loaded, and for good if it
+// fails to, the car keeps its code-built body. Once loaded, each car's code-built meshes are swapped for the
 // file's, part by part: the file's nodes are named after car.parts ids (src/carParts.js) and
 // each goes inside that part's group, so the pivots, the damage poses, the debris, the active
 // aero and the wheel spin and steer all stay the code's. Body nodes keep their vertices in the
@@ -31,8 +31,11 @@ import { liveryMaterial, tint, CARBON_FINISH, carbonColor } from './materials.js
 
 const query = () => new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
 
-/** ?car=glb: the model-file body (stage 1 of #364 keeps it behind this flag). */
-export const carAssetWanted = () => query().get('car') === 'glb';
+/**
+ * The model-file body: on, unless ?car=code (the code-built car). Off where there's no page to
+ * load it in (the Node scripts: their cars have no bodies to show).
+ */
+export const carAssetWanted = () => typeof document !== 'undefined' && query().get('car') !== 'code';
 
 const BASE = (typeof import.meta.env !== 'undefined' && import.meta.env.BASE_URL) || '/';
 /** The file; ?carurl= points at another (a dev check: a missing one shows the fallback). */
