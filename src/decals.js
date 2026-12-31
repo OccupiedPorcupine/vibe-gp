@@ -128,8 +128,18 @@ export function applyDecals(base, decals = []) {
     } else {
       // on a left-facing (+X) surface the reader's right is towards the rear; mirrored on
       // right-facing ones. Going by the normal keeps inner faces of endplates readable too.
-      u = float(d.at[0]).sub(p.z).mul(sign(n.x)).div(w).add(0.5);
-      v = p.y.sub(d.at[1]).div(h).add(0.5);
+      // `angle` (radians) turns it, rising to the reader's right on the left side of the car
+      // (and so to the left on the right side: both rise towards the same end), to follow a
+      // slanted plate (src/carAsset.js sideFit)
+      const r = p.z.negate().add(d.at[0]).mul(sign(n.x)), up = p.y.sub(d.at[1]);
+      if (d.angle) {
+        const c = Math.cos(d.angle), sn = sign(n.x).mul(Math.sin(d.angle));
+        u = r.mul(c).add(up.mul(sn)).div(w).add(0.5);
+        v = up.mul(c).sub(r.mul(sn)).div(h).add(0.5);
+      } else {
+        u = r.div(w).add(0.5);
+        v = up.div(h).add(0.5);
+      }
       facing = smoothstep(0.3, 0.5, abs(n.x));
     }
     const inside = smoothstep(0.0, 0.002, u).mul(smoothstep(1.0, 0.998, u))

@@ -1,6 +1,6 @@
 // Shared livery helpers for the team definitions in src/teams/*.js (see src/teams.js).
 import { Vector4 } from 'three/webgpu';
-import { color, float, mix, smoothstep, positionLocal, normalLocal, uv, sin, abs, max, uniform } from 'three/tsl';
+import { color, float, mix, smoothstep, positionLocal, normalLocal, uv, sin, abs, max, uniform, attribute } from 'three/tsl';
 import { tint } from '../materials.js';
 
 // ---- small mask helpers (all return 0..1 float nodes) ----
@@ -16,16 +16,21 @@ export const band = (x, a, b, s = SOFT) => above(x, a, s).mul(below(x, b, s));
  * Vertical position around the section: +1 top, 0 widest point, -1 underside. The code-built
  * lofts carry it in their uv; a model file's mesh has texture uvs there, so for those
  * (withAroundFromNormal) it comes from the surface normal instead, which is the same thing on
- * a rounded section.
+ * a rounded section: the normal's own y, or a vertex attribute of it smoothed over the surface
+ * (src/carAsset.js: a decimated mesh's normals wander from vertex to vertex, which made the
+ * paint's edges ragged).
  */
-let aroundFromNormal = false;
-export const around = () => (aroundFromNormal ? normalLocal.y : sin(uv().x.mul(Math.PI * 2)));
+let aroundFrom = null; // null: the loft's uv; true: normalLocal.y; a string: that float attribute
+export const around = () => (aroundFrom === null ? sin(uv().x.mul(Math.PI * 2)) : aroundFrom === true ? normalLocal.y : attribute(aroundFrom, 'float'));
 
-/** Runs `build` with around() taken from the surface normal (for meshes without loft uvs). */
-export function withAroundFromNormal(build) {
-  const prev = aroundFromNormal;
-  aroundFromNormal = true;
-  try { return build(); } finally { aroundFromNormal = prev; }
+/**
+ * Runs `build` with around() taken from the surface normal (for meshes without loft uvs): from
+ * the float vertex attribute `name` if given (the normal's y, smoothed), else normalLocal.y.
+ */
+export function withAroundFromNormal(build, name = null) {
+  const prev = aroundFrom;
+  aroundFrom = name ?? true;
+  try { return build(); } finally { aroundFrom = prev; }
 }
 
 /** Layer colours over a base: layers = [[hex, mask], ...], later layers win. */

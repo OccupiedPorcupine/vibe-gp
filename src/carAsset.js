@@ -32,7 +32,7 @@
 // level's meshes are swapped into the scene rather than hidden, as every object in it costs each
 // frame, and the code meshes the file replaces are taken out of the car.
 import * as THREE from 'three/webgpu';
-import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2, texture, uniform, length } from 'three/tsl';
+import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2, texture, uniform, length, attribute } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyDecals } from './decals.js';
 import { withAroundFromNormal, withRaceNumber } from './teams/livery.js';
@@ -206,7 +206,188 @@ function prepare(scene) {
       top.add(o);
     }
   }
+  smoothAround(scene);
+  markTopFlap(scene);
   return { scene, rainTip: rainTip(scene) };
+}
+
+/**
+ * The front flaps' `topFlap` attribute (1 on the top element, 0 elsewhere), which painter paints
+ * in the team's wings.frontTopFlap: the file has the two flap elements in one mesh, the code-built
+ * car one mesh each. A flap mesh's loose parts (welded by position) are the elements: the top one
+ * is the higher of its two largest, and every other part (a bracket) goes with the element it's
+ * nearer in height. Every mesh of a flap node carries the attribute (painter's flap material reads it).
+ */
+function markTopFlap(scene) {
+  for (const top of scene.children) {
+    if (!top.name.startsWith('frontFlap')) continue;
+    top.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry, pos = g.attributes.position, idx = g.index;
+      const flag = new Float32Array(pos.count);
+      if (idx && /front_wing$/.test(o.material.name ?? '')) {
+        const weld = new Map(), id = new Int32Array(pos.count);
+        for (let i = 0; i < pos.count; i++) {
+          const k = `${Math.round(pos.getX(i) * 1e4)},${Math.round(pos.getY(i) * 1e4)},${Math.round(pos.getZ(i) * 1e4)}`;
+          if (!weld.has(k)) weld.set(k, weld.size);
+          id[i] = weld.get(k);
+        }
+        const up = Int32Array.from({ length: weld.size }, (_, i) => i);
+        const find = (i) => { while (up[i] !== i) i = up[i] = up[up[i]]; return i; };
+        for (let t = 0; t < idx.count; t += 3) {
+          const a = find(id[idx.getX(t)]);
+          up[find(id[idx.getX(t + 1)])] = a;
+          up[find(id[idx.getX(t + 2)])] = find(a);
+        }
+        const parts = new Map(); // root -> [vertex count, sum of y]
+        for (let i = 0; i < pos.count; i++) {
+          const r = find(id[i]), p = parts.get(r) ?? [0, 0];
+          p[0]++;
+          p[1] += pos.getY(i);
+          parts.set(r, p);
+        }
+        const big = [...parts.entries()].sort((a, b) => b[1][0] - a[1][0]).slice(0, 2).map(([r, [n, y]]) => [r, y / n]);
+        if (big.length === 2) {
+          const [hi, lo] = big[0][1] > big[1][1] ? big : [big[1], big[0]];
+          for (let i = 0; i < pos.count; i++) {
+            const r = find(id[i]), [n, y] = parts.get(r), m = y / n;
+            flag[i] = r === hi[0] || (r !== lo[0] && Math.abs(m - hi[1]) < Math.abs(m - lo[1])) ? 1 : 0;
+          }
+        }
+      }
+      g.setAttribute('topFlap', new THREE.BufferAttribute(flag, 1));
+    });
+  }
+}
+
+// the livery parts the painted shell (painter's bodywork) covers
+const BODYWORK = ['monocoque', 'sidepod', 'engine', 'floor'];
+const AROUND_R = 0.05; // m: how far the shell's normals are smoothed for its paint (smoothAround)
+
+/**
+ * The painted shell's `around` attribute (src/teams/livery.js around(): which way the surface
+ * faces, up +1 to down -1, that the liveries' bands and edges follow): each vertex's normal y
+ * averaged with those of the shell's vertices within AROUND_R (Gaussian weights, and only those
+ * facing the same way, so the two faces of a thin panel don't cancel). The decimated mesh's own
+ * normals wander from one vertex to the next, and the livery's edges, thresholds on it, came out
+ * ragged.
+ */
+function smoothAround(scene) {
+  const meshes = [];
+  for (const top of scene.children) if (BODYWORK.includes(top.userData.livery)) top.traverse((o) => o.isMesh && meshes.push(o));
+  let n = 0;
+  for (const o of meshes) n += o.geometry.attributes.position.count;
+  const P = new Float32Array(n * 3), N = new Float32Array(n * 3);
+  let k = 0;
+  for (const o of meshes) {
+    const { position: pos, normal: nor } = o.geometry.attributes;
+    for (let i = 0; i < pos.count; i++, k++) {
+      P[k * 3] = pos.getX(i); P[k * 3 + 1] = pos.getY(i); P[k * 3 + 2] = pos.getZ(i);
+      N[k * 3] = nor.getX(i); N[k * 3 + 1] = nor.getY(i); N[k * 3 + 2] = nor.getZ(i);
+    }
+  }
+  // a grid of AROUND_R cells: each vertex's neighbours are in the 27 cells round its own
+  const cell = (v) => Math.floor(v / AROUND_R);
+  const key = (x, y, z) => (x * 73856093) ^ (y * 19349663) ^ (z * 83492791);
+  const grid = new Map();
+  for (let i = 0; i < n; i++) {
+    const h = key(cell(P[i * 3]), cell(P[i * 3 + 1]), cell(P[i * 3 + 2]));
+    const list = grid.get(h);
+    if (list) list.push(i);
+    else grid.set(h, [i]);
+  }
+  const out = new Float32Array(n), r2 = AROUND_R * AROUND_R, s2 = 2 * (AROUND_R / 2) ** 2;
+  for (let i = 0; i < n; i++) {
+    const x = P[i * 3], y = P[i * 3 + 1], z = P[i * 3 + 2], cx = cell(x), cy = cell(y), cz = cell(z);
+    let sum = 0, wsum = 0;
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+      const list = grid.get(key(cx + a, cy + b, cz + c));
+      if (!list) continue;
+      for (const j of list) {
+        const dx = P[j * 3] - x, dy = P[j * 3 + 1] - y, dz = P[j * 3 + 2] - z, d2 = dx * dx + dy * dy + dz * dz;
+        if (d2 > r2) continue;
+        const facing = N[i * 3] * N[j * 3] + N[i * 3 + 1] * N[j * 3 + 1] + N[i * 3 + 2] * N[j * 3 + 2];
+        if (facing <= 0) continue;
+        const w = Math.exp(-d2 / s2) * facing;
+        sum += w * N[j * 3 + 1];
+        wsum += w;
+      }
+    }
+    out[i] = wsum ? sum / wsum : N[i * 3 + 1];
+  }
+  const pod = podAround(P, n);
+  k = 0;
+  for (const o of meshes) {
+    const count = o.geometry.attributes.position.count;
+    o.geometry.setAttribute('around', new THREE.BufferAttribute(out.slice(k, k + count), 1));
+    const a = out.slice(k, k + count), b = pod.slice(k, k + count);
+    for (let i = 0; i < count; i++) a[i] = Math.max(-1, Math.min(1, a[i] + POD.k * b[i]));
+    o.geometry.setAttribute('aroundPod', new THREE.BufferAttribute(a, 1));
+    k += count;
+  }
+}
+
+// the sidepods' sections (podAround): outboard of POD.x, between POD.y; POD.bin m along z
+const POD = { x: 0.25, y: [0.1, 0.7], bin: 0.02, smooth: 8, k: 0.35 };
+
+/**
+ * around() on the sidepods (the `aroundPod` attribute) from where a point is on the sidepod's
+ * section at its z, as the code-built sidepod's loft has it: 0 at the section's widest point,
+ * rising to +1 at its top and falling to -1 at its foot, in proportion to height. The
+ * pods' flanks are near vertical over most of their height, so their normals (around) hardly
+ * change there, and a livery edge drawn across a flank came out wherever the normal happened to
+ * cross it. Sections per side, in POD.bin slices smoothed over POD.smooth slices either way.
+ */
+function podAround(P, n) {
+  let z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < n; i++) {
+    z0 = Math.min(z0, P[i * 3 + 2]);
+    z1 = Math.max(z1, P[i * 3 + 2]);
+  }
+  const nb = Math.ceil((z1 - z0) / POD.bin) + 1;
+  const bin = (z) => Math.min(nb - 1, Math.floor((z - z0) / POD.bin));
+  const out = new Float32Array(n);
+  for (const side of [1, -1]) {
+    const top = new Float32Array(nb).fill(-Infinity), foot = new Float32Array(nb).fill(Infinity), wide = new Float32Array(nb).fill(0);
+    const inSection = (i) => P[i * 3] * side > POD.x && P[i * 3 + 1] > POD.y[0] && P[i * 3 + 1] < POD.y[1];
+    for (let i = 0; i < n; i++) {
+      if (!inSection(i)) continue;
+      const b = bin(P[i * 3 + 2]), y = P[i * 3 + 1];
+      top[b] = Math.max(top[b], y);
+      foot[b] = Math.min(foot[b], y);
+      wide[b] = Math.max(wide[b], P[i * 3] * side);
+    }
+    // the widest point's height: the vertices within 1 cm of the slice's widest
+    const wy = new Float32Array(nb), wc = new Float32Array(nb);
+    for (let i = 0; i < n; i++) {
+      if (!inSection(i)) continue;
+      const b = bin(P[i * 3 + 2]);
+      if (P[i * 3] * side > wide[b] - 0.01) { wy[b] += P[i * 3 + 1]; wc[b]++; }
+    }
+    // slices with nothing take the nearest that has; then each is smoothed along z
+    const have = [...Array(nb).keys()].filter((b) => wc[b] > 0);
+    if (!have.length) continue;
+    const raw = [...Array(nb)].map((_, b) => {
+      const h = have.reduce((a, c) => (Math.abs(c - b) < Math.abs(a - b) ? c : a));
+      return [top[h], foot[h], wy[h] / wc[h]];
+    });
+    const sm = raw.map((_, b) => {
+      const acc = [0, 0, 0];
+      let c = 0;
+      for (let d = -POD.smooth; d <= POD.smooth; d++) {
+        const r = raw[Math.max(0, Math.min(nb - 1, b + d))];
+        acc[0] += r[0]; acc[1] += r[1]; acc[2] += r[2]; c++;
+      }
+      return acc.map((v) => v / c);
+    });
+    for (let i = 0; i < n; i++) {
+      if (P[i * 3] * side < 0) continue;
+      const [t, f, w] = sm[bin(P[i * 3 + 2])], y = P[i * 3 + 1];
+      const a = y >= w ? (y - w) / Math.max(0.01, t - w) : -(w - y) / Math.max(0.01, w - f);
+      out[i] = Math.max(-1, Math.min(1, a));
+    }
+  }
+  return out;
 }
 
 /**
@@ -688,6 +869,7 @@ const DECAL_NODES = {
   frontEndplate: ['frontEndplateL'], frontMain: ['frontWing', 'frontWingL', 'frontWingR'], frontFlaps: ['frontFlapL', 'frontFlapR'],
   rearMain: ['rearWing'], rearFlap: ['rearFlap'], rearEndplate: ['rearEndplateL'],
 };
+const DECAL_FIT = 0.9;
 // the axes of a decal's `at` by its facing, as decals.js projects it
 const AT_AXES = { side: ['z', 'y'], rear: ['x', 'y'], top: ['x', 'z'] };
 
@@ -710,23 +892,124 @@ function ownBounds(group) {
 
 /** Each wing decal of `car`'s team moved onto the file's part (see DECAL_NODES). */
 function placeDecals(car, scene) {
-  return (car.team.sponsors ?? []).map((d) => {
+  const all = car.team.sponsors ?? [];
+  return all.map((d) => {
     const ids = DECAL_NODES[d.part];
     if (!ids) return d;
     const bounds = (groups) => groups.reduce((b, g) => { const o = ownBounds(g); return o ? (b ? b.union(o) : o) : b; }, null);
     const code = bounds(ids.map((id) => car.parts[id]).filter(Boolean));
     const file = bounds(ids.map((id) => ({ children: [scene.getObjectByName(id)].filter(Boolean) })));
     if (!code || !file) return d;
-    const at = d.at.slice();
+    const at = d.at.slice(), axes = AT_AXES[d.facing ?? 'side'];
     let k = 1;
-    AT_AXES[d.facing ?? 'side'].forEach((ax, i) => {
+    axes.forEach((ax, i) => {
       if (ax === 'x') return;
       const c0 = code.min[ax], c1 = code.max[ax], f0 = file.min[ax], f1 = file.max[ax];
       at[i] = f0 + ((at[i] - c0) / (c1 - c0)) * (f1 - f0);
       k = Math.min(k, (f1 - f0) / (c1 - c0));
     });
+    // a side logo (the endplates'): as large as the team's own size if that fits on the file's
+    // plate, else as large as fits, slid to where it fits (sideFit): shrunk with the part's
+    // bounds, the rear endplates' logos came out too small to read, and clipped by its outline
+    if ((d.facing ?? 'side') === 'side') {
+      // (two logos on one part: each in its own share of the part's height, the higher one above)
+      const mates = all.filter((o) => o.part === d.part && (o.facing ?? 'side') === 'side').sort((a, b) => b.at[1] - a.at[1]);
+      const f = sideFit(ids.map((id) => scene.getObjectByName(id)).filter(Boolean), at, d.size, [mates.indexOf(d), mates.length]);
+      if (f) return { ...d, at: f.at, size: d.size.map((s) => s * f.scale), ...(f.angle && { angle: f.angle }), on: { id: ids.join(' '), box: file } };
+    }
     return { ...d, at, size: d.size.map((s) => s * k), on: { id: ids.join(' '), box: file } };
   });
+}
+
+/**
+ * Where a side decal of size `size` ([along z, up y]) goes on the nodes' surface, as large as
+ * fits up to that size: over the decal's length the part must cover its height at every z (the
+ * part's height cut at each DECAL_SLICE along z, of which the decal takes DECAL_FIT), sliding along
+ * the part from `at` ([z, y]) to where it fits largest (the nearest such place), and as near
+ * `at`'s height as the part allows there; with `strips` decals on the part, within the
+ * `strip`th share of its height from the top; turned to follow the part's slant if it has one.
+ * { at, scale, angle }, or null if nothing fits.
+ */
+const DECAL_SLICE = 0.01;
+const slicesOf = new Map(); // node uuids -> { z0, lo[], hi[] } (each file's own, shared)
+function sideFit(nodes, at, size, [strip, strips] = [0, 1]) {
+  const key = nodes.map((n) => n.uuid).join();
+  if (!slicesOf.has(key)) {
+    // the part's side-facing triangles cut at the middle of each slice: the height of the cut there
+    const tris = [];
+    for (const nd of nodes) nd.traverse((o) => {
+      if (!o.isMesh) return;
+      const pos = o.geometry.attributes.position, idx = o.geometry.index;
+      const at = (i) => new THREE.Vector3().fromBufferAttribute(pos, idx ? idx.getX(i) : i);
+      const count = idx ? idx.count : pos.count;
+      const n = new THREE.Vector3(), e = new THREE.Vector3();
+      for (let t = 0; t < count; t += 3) {
+        const tri = [at(t), at(t + 1), at(t + 2)];
+        // (only the faces a side logo is printed on: not the plate's rolled top or its edges)
+        n.subVectors(tri[1], tri[0]).cross(e.subVectors(tri[2], tri[0])).normalize();
+        if (Math.abs(n.x) > 0.8) tris.push(tri);
+      }
+    });
+    if (!tris.length) return null;
+    const zs = tris.flat().map((p) => p.z);
+    const z0 = Math.min(...zs), n = Math.ceil((Math.max(...zs) - z0) / DECAL_SLICE) + 1;
+    const lo = new Float32Array(n).fill(Infinity), hi = new Float32Array(n).fill(-Infinity);
+    for (const t of tris) {
+      const tz0 = Math.min(t[0].z, t[1].z, t[2].z), tz1 = Math.max(t[0].z, t[1].z, t[2].z);
+      for (let i = Math.max(0, Math.ceil((tz0 - z0) / DECAL_SLICE - 0.5)); i < n; i++) {
+        const z = z0 + (i + 0.5) * DECAL_SLICE;
+        if (z > tz1) break;
+        for (let e = 0; e < 3; e++) {
+          const a = t[e], b = t[(e + 1) % 3];
+          if ((a.z - z) * (b.z - z) > 0 || a.z === b.z) continue;
+          const y = a.y + ((z - a.z) / (b.z - a.z)) * (b.y - a.y);
+          lo[i] = Math.min(lo[i], y);
+          hi[i] = Math.max(hi[i], y);
+        }
+      }
+    }
+    slicesOf.set(key, { z0, lo, hi });
+  }
+  const { z0, lo, hi } = slicesOf.get(key), n = lo.length;
+  // the plate's slant (dy/dz of the middle of its height, least squares; none under 0.1), which
+  // the decal follows: heights are measured from that slanted line (y - g z), along which a decal
+  // of height h at angle t takes h / cos t and its length l takes l cos t along z
+  const zi = (i) => z0 + (i + 0.5) * DECAL_SLICE;
+  let sz = 0, sy = 0, szz = 0, szy = 0, c = 0;
+  for (let i = 0; i < n; i++) {
+    if (lo[i] > hi[i]) continue;
+    const z = zi(i), y = (lo[i] + hi[i]) / 2;
+    sz += z; sy += y; szz += z * z; szy += z * y; c++;
+  }
+  let g = c > 2 ? (c * szy - sz * sy) / (c * szz - sz * sz) : 0;
+  if (!Number.isFinite(g) || Math.abs(g) < 0.1) g = 0;
+  const angle = Math.atan(-g), cos = Math.cos(angle);
+  // the height the part covers at every slice of [i0, i1], from the slanted line
+  const band = (i0, i1) => {
+    let a = -Infinity, b = Infinity;
+    for (let i = i0; i <= i1; i++) {
+      if (i < 0 || i >= n || lo[i] > hi[i]) return null;
+      a = Math.max(a, lo[i] - g * zi(i));
+      b = Math.min(b, hi[i] - g * zi(i));
+    }
+    if (b <= a) return null;
+    const h = (b - a) / strips; // (this decal's share of the height: strip 0 the top)
+    return [b - (strip + 1) * h, b - strip * h];
+  };
+  let best = null;
+  for (let s = 1; s > 0.2 && !best; s -= 0.05) {
+    const w = Math.ceil((size[0] * s * cos + size[1] * s * Math.abs(Math.sin(angle))) / DECAL_SLICE);
+    const need = (size[1] * s) / cos;
+    for (let i = 0; i + w <= n; i++) {
+      const b = band(i, i + w - 1);
+      if (!b || need > DECAL_FIT * (b[1] - b[0])) continue;
+      const z = z0 + (i + w / 2) * DECAL_SLICE;
+      if (best && Math.abs(z - at[0]) >= Math.abs(best.at[0] - at[0])) continue;
+      const m = ((1 - DECAL_FIT) * (b[1] - b[0])) / 2, y = Math.min(b[1] - need / 2 - m, Math.max(b[0] + need / 2 + m, at[1] - g * z));
+      best = { scale: s, at: [z, y + g * z], angle };
+    }
+  }
+  return best;
 }
 
 /**
@@ -769,8 +1052,12 @@ function painter(car, scene) {
   // where the mesh was cut into parts along its triangles.
   const bodywork = () => {
     const p = positionLocal;
-    const nodes = withAroundFromNormal(() => withRaceNumber(kit.raceNumber,
-      () => ({ mono: team.body('monocoque'), side: team.body('sidepod'), engine: team.body('engine') })));
+    // (around(): the shell's smoothed normal, and on the sidepods where a point is on its section)
+    const nodes = withRaceNumber(kit.raceNumber, () => ({
+      mono: withAroundFromNormal(() => team.body('monocoque'), 'around'),
+      side: withAroundFromNormal(() => team.body('sidepod'), 'aroundPod'),
+      engine: withAroundFromNormal(() => team.body('engine'), 'around'),
+    }));
     const band = (x, a, b, s) => smoothstep(a - s, a + s, x).mul(smoothstep(b + s, b - s, x));
     const sidepod = smoothstep(0.25, 0.29, abs(p.x)).mul(band(p.z, -1.2, 0.55, 0.03)).mul(band(p.y, 0.115, 0.62, 0.02));
     const engine = smoothstep(-0.13, -0.17, p.z).mul(sidepod.oneMinus());
@@ -823,7 +1110,10 @@ function painter(car, scene) {
         // by part, as the code-built car paints them: the main plane, the flaps and the endplates,
         // each with the small brackets on it (the file's own flap material is only those)
         if (node.startsWith('frontEndplate')) return once('frontEndplate', () => solid(W.frontEndplate, ['frontEndplate']));
-        if (node.startsWith('frontFlap')) return once('frontFlaps', () => solid(W.frontFlaps, ['frontFlaps']));
+        // the flaps: the top element in the team's top-flap colour (markTopFlap)
+        if (node.startsWith('frontFlap')) return once('frontFlaps', () => (W.frontTopFlap === W.frontFlaps ? solid(W.frontFlaps, ['frontFlaps'])
+          : decorated(mix(W.frontFlaps == null ? carbon() : tint(W.frontFlaps), W.frontTopFlap == null ? carbon() : tint(W.frontTopFlap), attribute('topFlap', 'float')),
+            ['frontFlaps'], W.frontFlaps == null && W.frontTopFlap == null ? CARBON_FINISH : team.finish)));
         return once('frontMain', () => solid(W.frontMain, ['frontMain']));
       case 'rearWing':
         if (!name.includes('rear_wing')) return src;
