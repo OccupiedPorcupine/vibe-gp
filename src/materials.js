@@ -247,6 +247,10 @@ export function grassMaterial(ground = 'grass') {
     meadow = mix(meadow, color(0x3a5626), smoothstep(0.42, 0.18, mid).mul(0.55));
     // mown: shorter, fresher and more even
     lawn = mix(color(0x447a2c), color(0x528834), macro.mul(0.6).add(mid.mul(0.4)));
+    if (ground === 'parkdry') { // a city park in a dry spell: green grass with straw-coloured worn patches
+      meadow = mix(meadow, color(0x9c9158), smoothstep(0.42, 0.66, mid).mul(0.75));
+      lawn = mix(lawn, color(0x8a9348), smoothstep(0.45, 0.7, mid.mul(0.6).add(macro.mul(0.4))).mul(0.5));
+    }
     if (ground === 'dunes') meadow = mix(meadow, color(0xcdb98e), smoothstep(0.55, 0.8, mid).mul(0.85));
     if (ground === 'city') meadow = mix(meadow, color(0x8f8a80), smoothstep(0.5, 0.75, mid).mul(0.7));
   }
@@ -256,7 +260,7 @@ export function grassMaterial(ground = 'grass') {
   const dir = squareWave(abs(uv().y).div(3.5)).mul(2.0).sub(1.0);
   const view = positionWorld.xz.sub(cameraPosition.xz).normalize();
   const lean = view.dot(vec2(g.x, g.y)).mul(dir); // + = blades lean away from the viewer: lighter
-  const stripeFade = smoothstep(450.0, 120.0, dist).mul(striped).mul(ground === 'desert' ? 0 : 1);
+  const stripeFade = smoothstep(450.0, 120.0, dist).mul(striped).mul(ground === 'desert' ? 0 : ground === 'dry' ? 0.3 : 1);
   c = c.mul(lean.mul(0.16).mul(stripeFade).add(1.0));
 
   // tufts: a little light/dark variation, stronger in the meadow
