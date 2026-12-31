@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Track } from './track.js';
 import { TRACKS } from './tracks/index.js';
 import { Car, MIRROR_LAYER, SHADOW_LAYER, PARKED, setLodScale } from './car.js';
+import { carAssetSettled } from './carAsset.js';
 import { CarPhysics, FUEL } from './physics.js';
 import { Input } from './input.js';
 import { bindTouch } from './touch.js';
@@ -13,8 +14,9 @@ import { Settings } from './settings.js';
 import { setHorizon } from './horizon.js';
 import { skyNode, nightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
 import { setFloodMask, nightU, setGlow, FloodlightPool } from './night.js';
-import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR } from './land.js';
+import { setLandMaps, setShadeCentre, shadeDay, SUN_DIR, SHADOW_HALF } from './land.js';
 import { sunFor } from './sun.js';
+const SHADOW_AHEAD = 13; // m: the shadow box's centre ahead of the viewed car
 import { LoadingBar, nextFrame } from './loading.js';
 import { CARDS } from './tracks/cards.js';
 import { TEAMS, teamById, teamLogoCanvas, teamGarage } from './teams.js';
@@ -187,12 +189,12 @@ async function start() {
   const SHADOW_SIZE = MOBILE ? 1024 : 2048;
   sun.shadow.mapSize.setScalar(SHADOW_SIZE);
   const sc = sun.shadow.camera;
-  sc.left = -40; sc.right = 40; sc.top = 40; sc.bottom = -40; sc.near = 1; sc.far = 300;
+  sc.left = -SHADOW_HALF; sc.right = SHADOW_HALF; sc.top = SHADOW_HALF; sc.bottom = -SHADOW_HALF; sc.near = 1; sc.far = 160;
   // the shadow pass draws the AI cars' low-poly stand-ins (car.js) as well as layer 0; with
   // a layer of its own enabled it no longer copies the main camera's layers
   sc.layers.enable(SHADOW_LAYER);
-  sun.shadow.bias = -0.0005;
-  sun.shadow.normalBias = 0.02;
+  sun.shadow.bias = -0.0002;
+  sun.shadow.normalBias = 0.01;
   scene.add(sun, sun.target);
 
   // ---- the quality governor (Graphics on Auto or Low; quality.js): when frames stutter it
@@ -861,6 +863,10 @@ async function start() {
     // stutter on the first frames. The render loop stays paused (`compiling`) until this is
     // done: a frame drawn meanwhile would create every pipeline synchronously, one at a
     // time, ahead of these asynchronous ones, which the GPU process can build in parallel.
+    // ?car=glb: give the model-file body a moment to arrive, so the race starts on it and its
+    // materials are compiled with the rest (src/carAsset.js; a slower load is put on later)
+    await carAssetSettled(3000);
+    if (token !== loadToken) return;
     loading.progress(0.86, 'Compiling shaders');
     await nextFrame();
     try {
@@ -1141,12 +1147,14 @@ async function start() {
     if (watching) car.setDriverView(false);
     input.endFrame();
 
-    // keep the shadow frustum centred on the car
+    // keep the shadow frustum on the car, centred SHADOW_AHEAD m ahead along its heading: the cars to catch are in front, and the chase camera
+    // only 6 m behind
     const p = viewed.position;
     const py = viewed.height;
-    sun.position.set(p.x + keyDir[0] * 100, py + keyDir[1] * 100, p.z + keyDir[2] * 100);
-    sun.target.position.set(p.x, py, p.z);
-    setShadeCentre(p.x, p.z);
+    const cx = p.x + Math.sin(viewed.yaw) * SHADOW_AHEAD, cz = p.z + Math.cos(viewed.yaw) * SHADOW_AHEAD;
+    sun.position.set(cx + keyDir[0] * 100, py + keyDir[1] * 100, cz + keyDir[2] * 100);
+    sun.target.position.set(cx, py, cz);
+    setShadeCentre(cx, cz);
     floods.update(camera.position, track?.floodStrength);
 
     boxMarker.update(dt, pitStop, !menu.visible && !driving);
