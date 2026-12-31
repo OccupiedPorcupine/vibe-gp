@@ -1884,12 +1884,13 @@ const CONTACT = {
   // a wing touching something gives way: it passes on a push of at most this (m/s² on each
   // car, about 0.2 g), and the overlap is left to grow as it crumples ...
   fragileShove: 2,
-  // ... up to this (m): then it is bent as far as it goes. Driven in any further at more
-  // than wingSnap (m/s, at the contact) it snaps off; slower, the structure behind it takes
-  // the push (the overlap beyond the limit is pushed out like a solid part's), and each
-  // step's crush past the limit bends it further (DAMAGE.wingCrush) until it breaks.
+  // ... up to this (m): then it is bent as far as it goes. Driven in any further, the structure
+  // behind it takes the push (the overlap beyond the limit is pushed out like a solid part's),
+  // and the wing is damaged by the closing speed at the contact (crush(): wingMin, wingSnap).
   fragileCrush: 0.1,
-  wingSnap: 6,
+  wingMin: 2, // m/s of closing (about 7 km/h): a wing crushed past its limit slower than this takes no damage from it
+  wingSnap: 14, // m/s (about 50 km/h): driven in at this speed or more it snaps off; between, the damage grows with the speed up to its break level
+  wingDeep: 0.02, // m past the limit for the full damage of the speed (less overlap, less)
   fragileHurt: 0.3, // damage a wing does to what it hits, relative to a solid part
   damageScale: 0.8, // closing speed × this, then like a wall impact (cars give a little)
   keep: 6, // a rub: the pair touched within the last few steps ...
@@ -1915,8 +1916,8 @@ const N_BOX = BOXES.length;
 const hullA = {}, hullB = {};
 const touching = []; // this step's overlapping box pairs: { i, j, hit } (reused)
 // per box of each car: this step's hardest hit, and where it landed (world x, z)
-const hitA = { amount: new Float64Array(N_BOX), x: new Float64Array(N_BOX), z: new Float64Array(N_BOX) };
-const hitB = { amount: new Float64Array(N_BOX), x: new Float64Array(N_BOX), z: new Float64Array(N_BOX) };
+const hitA = { src: new Uint8Array(N_BOX), clos: new Float64Array(N_BOX), depth: new Float64Array(N_BOX), amount: new Float64Array(N_BOX), x: new Float64Array(N_BOX), z: new Float64Array(N_BOX) };
+const hitB = { src: new Uint8Array(N_BOX), clos: new Float64Array(N_BOX), depth: new Float64Array(N_BOX), amount: new Float64Array(N_BOX), x: new Float64Array(N_BOX), z: new Float64Array(N_BOX) };
 const isSolid = (d) => d.kind !== 'fragile';
 const crushed = { depth: 0, nx: 0, nz: 0, px: 0, pz: 0 }; // a wing contact past its crush limit (reused)
 
@@ -1963,6 +1964,13 @@ function collidePair(A, B, dt) {
     }
   }
   if (n === 0) return;
+  const seen = (A.touches ??= new Map());
+  let rec = seen.get(B);
+  if (!rec) seen.set(B, (rec = { step: -1e9, peakA: new Float64Array(N_BOX), peakB: new Float64Array(N_BOX), vmax: 0 }));
+  const fresh = stepNo - rec.step > CONTACT.fresh;
+  if (fresh) { rec.hit = false; rec.vmax = 0; }
+  rec.vmax = Math.max(rec.vmax, Math.hypot(B.vel.x - A.vel.x, B.vel.z - A.vel.z)); // the fastest the two came together in this touch (before the wing gave way)
+  hitA.amount.fill(0); hitB.amount.fill(0); hitA.src.fill(0); hitB.src.fill(0);
   // Wings: short of their crush limit, they only give the small, capped shove below. Past
   // it, driven in fast they snap off; slowly, each step's crush bends them further, and one
   // still on takes the push of the overlap beyond the limit, like a solid part.
@@ -1972,11 +1980,11 @@ function collidePair(A, B, dt) {
     if (isSolid(da) && isSolid(db)) continue;
     const excess = hit.depth - CONTACT.fragileCrush;
     if (excess > 0) {
-      pointVel(A, hit.px, hit.pz, va);
-      pointVel(B, hit.px, hit.pz, vb);
-      const clos = -((vb.x - va.x) * hit.nx + (vb.z - va.z) * hit.nz), snap = clos > CONTACT.wingSnap;
-      if (!isSolid(da)) crush(A, da, snap ? Infinity : excess, clos, excess);
-      if (!isSolid(db)) crush(B, db, snap ? Infinity : excess, clos, excess);
+      // how fast they come together: the fastest in this touch, not what is left once the wing has given way (and the whole
+      // relative speed, not just its part across the overlap: a clip at an angle overlaps sideways, along a thin sliver)
+      const clos = rec.vmax;
+      if (!isSolid(da)) crush(A, da, hitA, i, clos, excess, hit);
+      if (!isSolid(db)) crush(B, db, hitB, j, clos, excess, hit);
       if (gone(A, da) || gone(B, db)) continue; // it broke off: nothing left to push
       if (!solid || excess > solid.depth) solid = Object.assign(crushed, hit, { depth: excess });
     } else if (!fragile || hit.depth > fragile.depth) fragile = hit;
@@ -1987,7 +1995,6 @@ function collidePair(A, B, dt) {
   // the parts that touched, and how hard: the closing speed across each overlap, at its
   // contact point (a spinning car's swinging tail hits harder than its centre moves)
   let speed = 0, sx = 0, sz = 0, first = 0;
-  hitA.amount.fill(0); hitB.amount.fill(0);
   const ta = (A.touched ??= new Float64Array(N_BOX).fill(-1e9)), tb = (B.touched ??= new Float64Array(N_BOX).fill(-1e9));
   for (let k = 0; k < n; k++) {
     const { i, j, hit } = touching[k];
@@ -2040,11 +2047,6 @@ function collidePair(A, B, dt) {
   // wing tip as the yaw swings it in), keeps rocking the two cars against each other, a yaw see-saw. The touching
   // bodies' friction resists their turning relative to each other, as it would. (An impact, a first touch and a
   // wing pressed on its own are untouched.)
-  const seen = (A.touches ??= new Map());
-  let rec = seen.get(B);
-  if (!rec) seen.set(B, (rec = { step: -1e9, peakA: new Float64Array(N_BOX), peakB: new Float64Array(N_BOX) }));
-  const fresh = stepNo - rec.step > CONTACT.fresh;
-  if (fresh) rec.hit = false;
   if (speed >= CONTACT.rubSpeed) rec.hit = true; // an impact: the touch that follows it is not a rub either
   if (wheels && !rec.hit && stepNo - rec.step <= CONTACT.keep) {
     // (weighted by yaw inertia, which follows each car's fuel load: the pair's yaw momentum is kept)
@@ -2070,10 +2072,20 @@ function collidePair(A, B, dt) {
   return speed;
 }
 
-/** A wing crushed `depth` m further past its limit: it bends by that much (DAMAGE.wingCrush); Infinity snaps it. */
-function crush(car, d, depth, closing = 0, over = 0) {
-  probe.cause = depth === Infinity ? 'snap' : 'crush'; probe.closing = closing; probe.depth = over;
-  if (car.damageOn) car.damage.hitPart(d.part, d.i, Math.min(depth / DAMAGE.wingCrush, 1));
+/**
+ * A wing crushed `excess` m past its limit while the cars close at `closing` m/s is hit as hard as the speed says: nothing
+ * below wingMin, the wing's break level at wingSnap (a half comes off), clean off beyond it, with a sliver of overlap
+ * counting for less (wingDeep). It goes in with the other hits of this step (the hardest counts), and damageParts passes on
+ * only what a touch adds beyond its hardest so far: a wing leaned on, or pushed again every step, isn't hit again every step.
+ */
+function crush(car, d, hits, i, closing, excess, hit) {
+  if (closing > CONTACT.wingSnap) { // snapped off at once: nothing left to push or hit
+    probe.cause = 'snap'; probe.closing = closing; probe.depth = excess;
+    if (car.damageOn) car.damage.hitPart(d.part, d.i, 1);
+    return;
+  }
+  const amount = Math.max(0, (closing - CONTACT.wingMin) / (CONTACT.wingSnap - CONTACT.wingMin)) * Math.min(1, excess / CONTACT.wingDeep) * DAMAGE.wingBreak;
+  if (amount > hits.amount[i]) { record(hits, i, amount, hit); hits.src[i] = 1; hits.clos[i] = closing; hits.depth[i] = excess; }
 }
 
 /**
@@ -2141,7 +2153,7 @@ function damageParts(car, boxes, hits, peak) {
   for (let i = 0; i < N_BOX; i++) {
     const amount = hits.amount[i];
     if (amount <= peak[i]) continue;
-    probe.cause = 'car'; probe.closing = 0; probe.depth = 0;
+    probe.cause = ['car', 'crush'][hits.src[i]]; probe.closing = hits.clos[i]; probe.depth = hits.depth[i];
     const d = boxes[i].def;
     // where the hit landed, in the car frame: which side, and how far forward
     const rx = hits.x[i] - car.position.x, rz = hits.z[i] - car.position.z;

@@ -515,7 +515,7 @@ console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
     expect('side by side: no hard contact, no damage', c.hard === 0 && total(A) + total(B) === 0, `hard ${c.hard}; A ${damaged(A)} | B ${damaged(B)}`);
   }
 
-  // --- 5. A steady push: a wing held against a tyre on full throttle, too slowly to break it
+  // --- 5. A steady push: a wing held against a tyre on full throttle, too slowly to break it (or to bend it much)
   for (const damageOn of [true, false]) {
     // A's left endplate behind B's right rear tyre; A on full throttle, B cruising, for 3 s
     const A = car(0, 0, 30), B = car(5.0, 1.75, 30);
@@ -560,7 +560,8 @@ console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
     expect(`${tag}: the wing doesn't sink in`, deepest < 0.15, `deepest ${deepest.toFixed(3)} m`);
     expect(`${tag}: the car behind can't drive through`, inContact > 0 && held < 0.5 && (!touchingAtEnd || Math.abs(endGap) < 0.5),
       `held at the limit closing up to ${held.toFixed(2)} m/s; ${touchingAtEnd ? `still touching, A ${endGap.toFixed(2)} m/s faster` : 'apart at the end'}`);
-    if (damageOn) expect(`${tag}: the wing bends (and in the end breaks)`, A.damage.wing[0] > 0.05, damaged(A));
+    // a wing leaned on at a closing speed too low to hurt it (ai.js CONTACT.wingMin) isn't worn away step after step (#441)
+    if (damageOn) expect(`${tag}: the wing stays on, not worn away`, !A.damage.broken(0) && A.damage.wing[0] < 0.2, damaged(A));
     else expect(`${tag}: no damage`, total(A) + total(B) === 0, damaged(A));
   }
 

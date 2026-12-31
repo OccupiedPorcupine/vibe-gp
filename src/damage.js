@@ -101,7 +101,6 @@ export const DAMAGE = {
   mirrorCrush: 0.5, // ... and takes the mirror past this much
   noseWing: 0.5, // share of a hit on the nose's tip that each front wing half takes
   diffuser: 0.5, // share of a hit on the gearbox that the floor (diffuser) on that side takes
-  wingCrush: 0.2, // m a wing is crushed past its limit (ai.js) for a full hit: a fast clip snaps it, a steady shove bends it
   // landings (landing()): how hard a corner was hit, as the speed of a quarter of the car
   // landing on it (physics.js: the push it took over a quarter of the car's mass)
   landMin: 3, // m/s: softer than this is free (≈ a 0.5 m drop: the suspension takes it)
