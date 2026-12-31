@@ -5,7 +5,7 @@
 import * as THREE from 'three/webgpu';
 import {
   color, float, vec2, vec3, uv, mix, step, fract, abs, smoothstep, fwidth, floor, hash, length,
-  positionWorld, mx_noise_float, cameraPosition, bumpMap, max,
+  positionWorld, positionLocal, positionGeometry, instanceIndex, mx_noise_float, cameraPosition, bumpMap, max,
 } from 'three/tsl';
 import { ribbonGeometry, boxGeometry } from './geometry.js';
 import { squareWave, tnoise } from './materials.js';
@@ -226,9 +226,24 @@ function fenceMaterial() {
   const wires = float(1).sub(float(1).sub(line(a, float(0.08))).mul(float(1).sub(line(b, float(0.08)))));
   const cables = line(uv().y.div(0.4), float(0.03));
   const alpha = float(1).sub(float(1).sub(wires).mul(float(1).sub(cables)));
-  m.colorNode = color(0x8c9094);
-  m.metalnessNode = float(0.6);
-  m.roughnessNode = float(0.45);
+  if (MOBILE) {
+    m.colorNode = color(0x8c9094);
+    m.metalnessNode = float(0.6);
+    m.roughnessNode = float(0.45);
+  } else {
+    // (#355) galvanised wire: bright zinc in patches, duller and darker where it's aged, rust-brown specks and grime
+    // low down; one colour for both faces (this stays a single transparent pass). Smooth patches only, no fine
+    // texture on the wire itself (it's mostly a line a pixel wide).
+    const patch = tnoise(vec2(uv().x, uv().y.mul(0.5)), 0.12).r.mul(0.6).add(tnoise(vec2(uv().x, uv().y), 0.5).b.mul(0.4));
+    const aged = smoothstep(0.4, 0.7, patch);
+    const low = smoothstep(1.6, 0.0, uv().y);
+    const rustSpeck = smoothstep(0.58, 0.7, tnoise(vec2(uv().x, uv().y), 0.9).a).mul(low);
+    let zinc = mix(color(0x9ea3a7), color(0x80858a), aged.mul(0.6));
+    zinc = mix(zinc, color(0x6b4a33), rustSpeck.mul(0.5));
+    m.colorNode = mix(zinc, zinc.mul(0.75), low.mul(0.5));
+    m.metalnessNode = mix(float(0.75), float(0.45), aged);
+    m.roughnessNode = mix(float(0.32), float(0.6), aged).add(rustSpeck.mul(0.15));
+  }
   m.opacityNode = alpha.mul(0.9);
   m.transparent = true;
   m.depthWrite = false;
@@ -237,6 +252,33 @@ function fenceMaterial() {
   // twice, back faces then front. The same colour either side and no depth writes, so the
   // order they blend in doesn't show
   m.forceSinglePass = true;
+  return m;
+}
+
+/**
+ * Fence posts, hot-dip galvanised (#355): zinc spangle patches, each post a little different in
+ * age (hash of its instance), rust at the foot and rain streaks down the shaft, a fine bump near
+ * the camera. Low keeps the flat steel.
+ */
+function postMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial({ color: 0x6d7175, roughness: 0.5, metalness: 0.7 });
+  if (MOBILE) return m;
+  const dist = length(cameraPosition.sub(positionWorld));
+  const near = smoothstep(50.0, 12.0, dist);
+  const age = hash(instanceIndex.toFloat().add(7919.0)); // 0..1 per post
+  const y = positionLocal.y;
+  const sp = tnoise(vec2(positionLocal.x.add(positionLocal.z), y), 0.5).b; // spangle: ~3 cm patches
+  const spangle = smoothstep(0.35, 0.65, sp);
+  const foot = smoothstep(1.5, 0.75, positionGeometry.y); // the post's own height (0.75 at its foot); positionLocal.y is world y here, the instance matrix is already applied
+  const rustAmt = foot.mul(smoothstep(0.2, 0.9, age)).mul(near.mul(0.7).add(0.3));
+  const streak = smoothstep(0.5, 0.7, tnoise(vec2(positionLocal.x.add(positionLocal.z).mul(9.0), y.mul(0.15)), 1.0).g).mul(age).mul(0.35);
+  let c = mix(mix(color(0x9ea3a7), color(0x7b8084), spangle), color(0x5c5f62), age.mul(0.5));
+  c = mix(c, color(0x6a4630), rustAmt.mul(0.75));
+  c = mix(c, c.mul(0.6), streak);
+  m.colorNode = c;
+  m.roughnessNode = mix(float(0.38), float(0.62), age).add(rustAmt.mul(0.25));
+  m.metalnessNode = mix(float(0.85), float(0.35), rustAmt);
+  m.normalNode = bumpMap(sp.mul(0.5).mul(near), 0.03);
   return m;
 }
 
@@ -251,7 +293,7 @@ export function buildBarriers(P, group, kerbColors = [0xc81414, 0xf5f5f5]) {
   const belt = beltMaterial([kerbColors[0], 0xf2f2f2]);
   const tyreTop = tyreTopMaterial();
   const fence = fenceMaterial();
-  const steel = new THREE.MeshStandardNodeMaterial({ color: 0x6d7175, roughness: 0.5, metalness: 0.7 });
+  const steel = postMaterial();
   const add = (geo, mat, shadow = false) => {
     const m = new THREE.Mesh(geo, mat);
     m.receiveShadow = true;
