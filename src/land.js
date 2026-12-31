@@ -61,7 +61,8 @@ white.needsUpdate = true;
 const shadeTex = texture(white, vec2(0.5));
 const shadeAt = uniform(new THREE.Vector2(0, 0));
 export const shadeDay = uniform(1); // 1 by day, 0 at night
-const shadeAmt = smoothstep(float(28), float(46), length(positionWorld.xz.sub(shadeAt))).mul(shadeDay);
+export const SHADOW_HALF = 25; // m: half the sun's shadow box (main.js); the baked shade fades in over 0.7 to 1.15 of it
+const shadeAmt = smoothstep(float(SHADOW_HALF * 0.7), float(SHADOW_HALF * 1.15), length(positionWorld.xz.sub(shadeAt))).mul(shadeDay);
 /** The factor the ground's colour is multiplied by: 1 where lit (or the shadow map covers). */
 export const landShade = mix(float(1), shadeTex.sample(nearUv).r, shadeAmt);
 /** Where the shadow map is centred (the viewed car). */
@@ -417,10 +418,11 @@ export class LandMap extends LandLookup {
    * [{ pts: [[x, z]...], h }]; stands: [{ ox, oz, ax, az, dx, dz, L, depth }]. Coarse (4 m cells,
    * filtered), but free at run time.
    */
-  bakeShade({ trees = {}, buildings = [], stands = [] }) {
+  bakeShade({ trees = {}, buildings = [], stands = [], sun = SUN_DIR }) {
     const { nx, nz, x0, z0 } = this;
     const lit = new Uint8Array(nx * nz).fill(255);
-    const sx = -SUN_DIR[0] / SUN_DIR[1], sz = -SUN_DIR[2] / SUN_DIR[1]; // shadow offset per m of height (world x, z)
+    const lowest = Math.max(sun[1], 0.4 * Math.hypot(sun[0], sun[2])); // a low sun's shadows are capped at 2.5 m per m of height
+    const sx = -sun[0] / lowest, sz = -sun[2] / lowest; // shadow offset per m of height (world x, z)
     // a capsule from a to b (world), radius r0 to r1, at most `val` lit: soft over a cell
     const capsule = (ax, az, bx, bz, r0, r1, val) => {
       const r = Math.max(r0, r1) + CELL;

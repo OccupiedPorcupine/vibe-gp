@@ -4,13 +4,13 @@
 import { MOBILE } from './quality.js';
 import * as THREE from 'three/webgpu';
 import {
-  color, float, vec3, uv, mix, step, fract, abs, sin, time, attribute, positionLocal, max,
+  color, float, vec2, vec3, uv, mix, step, fract, floor, abs, sin, time, attribute, positionLocal, positionWorld, cameraPosition, length, smoothstep, hash, bumpMap, max, normalLocal, transformDirection, modelWorldMatrix,
 } from 'three/tsl';
 import { ribbonGeometry } from './geometry.js';
 import { mergeGeometries } from './barriers.js';
 import { adBoardColor } from './ads.js';
 import { PIT } from './trackPath.js';
-import { simpleMaterial } from './materials.js';
+import { simpleMaterial, tnoise, wallAlong } from './materials.js';
 
 const ROW_DEPTH = 0.85, ROW_RISE = 0.42, FRONT = 1.6; // front wall height above the floor
 const SEAT_PITCH = 0.55;
@@ -38,9 +38,10 @@ function chooseSites(P) {
   const N = P.N, ds = P.ds;
   const sites = [];
   const out = (i, side) => (side > 0 ? P.wallL[i] + P.tyreL[i] : P.wallR[i] + P.tyreR[i]);
+  let back = 0; // extra setback of the listed stand being placed (a real one stands further from the wall)
   const frame = (i, side) => {
     const lx = P.leftX(i) * side, lz = P.leftZ(i) * side;
-    const d = out(i, side) + SETBACK;
+    const d = out(i, side) + SETBACK + back;
     return { ox: P.px[i] + lx * d, oz: P.pz[i] + lz * d, ax: P.tx[i], az: P.tz[i], dx: lx, dz: lz };
   };
   // nearest centreline sample within 60 m (null if none): a spatial grid, as
@@ -102,12 +103,12 @@ function chooseSites(P) {
     const d = Math.hypot(f.ox + f.dx * depth / 2 - (o.f.ox + o.f.dx * o.depth / 2), f.oz + f.dz * depth / 2 - (o.f.oz + o.f.dz * o.depth / 2));
     return d > (L + o.L) / 2 + standGap;
   });
-  const tryAdd = (i, side, lengths, rows, main) => {
+  const tryAdd = (i, side, lengths, rows, main, fill) => {
     const depth = rows * ROW_DEPTH;
     for (const L of lengths) {
       const f = fits(i, side, L, depth);
       if (f && clearOfOthers(f, L, depth)) {
-        sites.push({ i, side, L, rows, depth, main, f });
+        sites.push({ i, side, L, rows, depth, main, f, fill });
         return true;
       }
     }
@@ -123,6 +124,8 @@ function chooseSites(P) {
     P.resolveEntries(real, (i0, sgn, a, b, e) => {
       if (!sgn) return;
       const rows = e[4] ?? 12, total = (b - a) * ds;
+      back = e[5] ?? 0;
+      const fill = e[6]; // crowd fill 0..1 (default 0.8, 0.92 in a main stand)
       let lo = Infinity, hi = -Infinity;
       for (let d = a; d <= b; d++) {
         const h = P.roadY(P.wrap(i0 + d), sgn * 1000);
@@ -135,9 +138,10 @@ function chooseSites(P) {
       for (let k = 0; k < n; k++) {
         const mid = P.wrap(i0 + a + Math.round(((k + 0.5) * each) / ds));
         const L = Math.max(24, each - 2);
-        tryAdd(mid, sgn, [L, L * 0.8, L * 0.6, L * 0.4], rows, k === 0 && rows >= 14);
+        tryAdd(mid, sgn, [L, L * 0.8, L * 0.6, L * 0.4], rows, k === 0 && rows >= 14, fill);
       }
     });
+    back = 0;
     return sites;
   }
 
@@ -175,8 +179,62 @@ function chooseSites(P) {
 
 // ---------------------------------------------------------------- materials
 
+// Weathering shared by the stand's surfaces (#355): everything is a function of the world position
+// (the stands are drawn merged), near the camera only, and Low (MOBILE) keeps the flat materials.
+const standNear = () => smoothstep(90.0, 20.0, length(cameraPosition.sub(positionWorld)));
+const standAcross = wallAlong; // a horizontal coordinate along the face, for vertical streaks
+
 function concreteMaterial() {
-  return simpleMaterial(0xbdb9b0, 0.85);
+  if (MOBILE) return simpleMaterial(0xbdb9b0, 0.85);
+  const m = new THREE.MeshStandardNodeMaterial();
+  const p = positionWorld, near = standNear();
+  const blotch = tnoise(p.xz, 0.12).r.mul(0.6).add(tnoise(p.xz, 0.7).g.mul(0.4)); // ~1-8 m stains
+  const streak = smoothstep(0.6, 0.78, tnoise(vec2(standAcross().mul(1.3), p.y.mul(0.12)), 1.0).g); // rain runs, sparse
+  const fine = tnoise(vec2(standAcross().mul(3.0), p.y.mul(3.0)), 0.3).a; // pits, ~10 cm
+  let c = color(0xbdb9b0).mul(blotch.sub(0.5).mul(0.35).add(1.0));
+  c = mix(c, color(0x6f6c64), streak.mul(0.28).mul(near.mul(0.6).add(0.4)));
+  m.colorNode = c;
+  m.roughnessNode = float(0.85).add(fine.sub(0.5).mul(0.1));
+  m.metalnessNode = float(0.0);
+  m.normalNode = bumpMap(fine.mul(near), 0.04);
+  return m;
+}
+
+/**
+ * Roof sheeting: painted metal. The top gets only a light dusting; the underside, the only side
+ * seen from the track, gets grime and damp at the sides, the front lip and, lighter, the back (the beams' own steel is the steel material; uv runs 0..1 across
+ * the whole roof: u along it, v = 0 at the leading edge with the fascia and 1 at the back against the stand), darker and more matte there, patchy.
+ */
+function roofMaterial() {
+  if (MOBILE) return simpleMaterial(0xe4e6e8, 0.45, 0.3);
+  const m = new THREE.MeshStandardNodeMaterial();
+  const p = positionWorld, near = standNear();
+  const n = transformDirection(normalLocal, modelWorldMatrix);
+  const under = step(n.y, float(-0.3)); // facing down
+  const u = uv().x, v = uv().y;
+  const dust = smoothstep(0.5, 0.7, tnoise(p.xz, 0.2).r.mul(0.6).add(tnoise(p.xz, 0.9).b.mul(0.4))).mul(0.3);
+  // damp where the roof ends: its two sides and the front lip (v = 0 is the leading edge with the fascia, v = 1 the back against the stand), a lighter band at the back
+  const edge = max(smoothstep(0.75, 1.0, abs(u.mul(2.0).sub(1.0))), max(smoothstep(0.25, 0.0, v), smoothstep(0.88, 1.0, v).mul(0.5)))
+  const blot = tnoise(p.xz, 0.4).g;
+  const damp = edge.mul(smoothstep(0.3, 0.6, blot).mul(0.7).add(0.3)).add(smoothstep(0.5, 0.75, blot).mul(0.25)).clamp(0, 1).mul(under).mul(near.mul(0.6).add(0.4));
+  const base = mix(color(0xe9ebed), color(0xb9b6ac), dust.mul(float(1).sub(under)));
+  m.colorNode = mix(base, color(0x6c6a62), damp.mul(0.65));
+  m.roughnessNode = mix(float(0.4), float(0.75), damp.add(dust));
+  m.metalnessNode = float(0.3);
+  return m;
+}
+
+/** Steel columns and beams: painted grey steel, chalked and rusted in patches (rust only where it can collect, low and in blotches). */
+function steelMaterial() {
+  if (MOBILE) return simpleMaterial(0x5c6066, 0.5, 0.7);
+  const m = new THREE.MeshStandardNodeMaterial();
+  const p = positionWorld, near = standNear();
+  const age = tnoise(p.xz, 0.25).r.mul(0.6).add(tnoise(vec2(standAcross(), p.y), 0.9).b.mul(0.4));
+  const rust = smoothstep(0.55, 0.7, age).mul(near.mul(0.7).add(0.3));
+  m.colorNode = mix(mix(color(0x5c6066), color(0x777b80), smoothstep(0.4, 0.6, age).mul(0.5)), color(0x6a4630), rust.mul(0.55));
+  m.roughnessNode = mix(float(0.45), float(0.75), smoothstep(0.4, 0.65, age)).add(rust.mul(0.15));
+  m.metalnessNode = mix(float(0.7), float(0.35), rust);
+  return m;
 }
 
 /**
@@ -187,8 +245,17 @@ function seatMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const x = fract(uv().x.div(SEAT_PITCH));
   const seat = step(0.08, x).mul(step(x, 0.92)).mul(step(0.4, uv().y)).mul(step(uv().y, 0.9));
-  m.colorNode = mix(color(0xa9a59c), attribute('seatColor', 'vec3'), seat);
-  m.roughnessNode = mix(float(0.85), float(0.4), seat);
+  let seatCol = attribute('seatColor', 'vec3');
+  let rough = mix(float(0.85), float(0.4), seat);
+  if (!MOBILE) {
+    // (#355) moulded plastic: each seat a little different (sun-faded, scuffed), a soft sheen
+    const id = floor(uv().x.div(SEAT_PITCH)).add(floor(uv().y.mul(3.0)).mul(97.0));
+    const age = hash(id);
+    seatCol = mix(seatCol, seatCol.mul(1.25).add(0.05), age.mul(0.6)).mul(float(1).sub(smoothstep(0.85, 1.0, age).mul(0.25)));
+    rough = mix(float(0.85), float(0.28).add(age.mul(0.3)), seat);
+  }
+  m.colorNode = mix(color(0xa9a59c), seatCol, seat);
+  m.roughnessNode = rough;
   return m;
 }
 
@@ -345,8 +412,8 @@ export function buildGrandstands(P, group, land = null) {
   if (!sites.length) return [];
   const rand = rng(Math.round(P.length * 10));
   const concrete = concreteMaterial();
-  const roofMat = simpleMaterial(0xe4e6e8, 0.45, 0.3);
-  const steel = simpleMaterial(0x5c6066, 0.5, 0.7);
+  const roofMat = roofMaterial();
+  const steel = steelMaterial();
   // shared by every stand, so the stands can be drawn together (src/staticScene.js)
   const ads = adMaterial(), seats = seatMaterial();
   const seatColor = new THREE.Color();
@@ -398,7 +465,7 @@ export function buildGrandstands(P, group, land = null) {
     footprints.push({ ox: f.ox, oz: f.oz, ax: f.ax, az: f.az, dx: f.dx, dz: f.dz, L, depth: geo.depth, top: geo.roofTop }); // (top: the roof's highest point above the stand's floor)
 
     // crowd: fuller in the main stand; each stand leans towards one colour (team fans)
-    const fill = site.main ? 0.92 : 0.8;
+    const fill = site.fill ?? (site.main ? 0.92 : 0.8);
     const favourite = SHIRTS[Math.floor(rand() * 5)];
     for (let r = 0; r < rows; r++) {
       for (let x = -L / 2 + 0.4; x <= L / 2 - 0.4; x += SEAT_PITCH) {

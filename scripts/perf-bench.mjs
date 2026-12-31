@@ -66,7 +66,8 @@ async function run(track, quality) {
     });
     const q = (quality === 'high' ? '&quality=full' : '') + (process.env.EXTRA ?? ''); // EXTRA=&bundles=0: more URL switches
     await page.goto(`${base}?track=${track}&ai=${AI}&perf=1${q}`);
-    await page.waitForFunction(() => window.__game?.race && window.__perfReport, null, { timeout: 240000 });
+    // (with AI=0 there is no race object: wait for the player's physics instead; it hung here for the full timeout)
+    await page.waitForFunction(() => window.__game?.physics && window.__game?.track?.path && window.__perfReport, null, { timeout: 240000 });
     await page.waitForTimeout(SETTLE * 1000);
     // pin the camera at the player's grid slot (driver's eye, looking down the straight), so every
     // run draws the same scene, with the mirrors on: the cars driving about change little
@@ -92,7 +93,7 @@ async function run(track, quality) {
     return {
       track, quality, backend: d.gl ? 'webgl' : 'webgpu', fps: d.frames.length / DUR, p50: pct(sorted, 0.5), p90: pct(sorted, 0.9), p99: pct(sorted, 0.99),
       js: mean(d.js), jsP90: pct(js, 0.9), cpu: mean(lines.map((r) => r.cpu)), gpu: gpu.length ? mean(gpu) : null,
-      step: Math.max(0, ...lines.map((r) => +(/step (\d+)/.exec(r.quality)?.[1] ?? 0))), draws: mean(lines.map((r) => r.draws)), shadow: mean(lines.map((r) => r.shadow)), tris: mean(lines.map((r) => r.tris)), ratio: d.ratio, errors: errors.slice(0, 2),
+      step: Math.max(0, ...lines.map((r) => +(/step (\d+)/.exec(r.quality)?.[1] ?? 0))), draws: mean(lines.map((r) => r.draws)), drawsMin: Math.min(...lines.map((r) => r.draws)), drawsMax: Math.max(...lines.map((r) => r.draws)), shadow: mean(lines.map((r) => r.shadow)), tris: mean(lines.map((r) => r.tris)), ratio: d.ratio, errors: errors.slice(0, 2),
     };
   } finally {
     await browser.close();
@@ -101,12 +102,12 @@ async function run(track, quality) {
 
 const rows = [];
 console.log(`perf-bench: ${tracks.join(', ')} x ${qualities.join(', ')}; ${SETTLE} s settle + ${DUR} s record, ${base}`);
-console.log('track         gfx   fps   p50   p90   p99 | JS/frame  render CPU   GPU | draws (shadow)   Mtris');
+console.log('track         gfx   fps   p50   p90   p99 | JS/frame  render CPU   GPU | draws [min-max of the 1 s windows] (shadow)   Mtris');
 for (const track of tracks) {
   for (const quality of qualities) {
     const r = await run(track, quality);
     rows.push(r);
-    console.log(`${r.track.padEnd(13)} ${r.quality.padEnd(5)} ${r.fps.toFixed(0).padStart(4)} ${f1(r.p50).padStart(5)} ${f1(r.p90).padStart(5)} ${f1(r.p99).padStart(5)} | ${f2(r.js).padStart(8)} ${f2(r.cpu).padStart(11)} ${f2(r.gpu).padStart(6)} | ${r.draws.toFixed(0).padStart(5)} (${r.shadow.toFixed(0)})  ${(r.tris / 1e6).toFixed(2)}${r.backend === 'webgl' ? '  [WebGL]' : ''}${r.step ? `  [GOVERNOR STEPPED DOWN x${r.step}: not comparable, run again]` : ''}${r.errors.length ? `  ERRORS: ${r.errors.join(' | ')}` : ''}`);
+    console.log(`${r.track.padEnd(13)} ${r.quality.padEnd(5)} ${r.fps.toFixed(0).padStart(4)} ${f1(r.p50).padStart(5)} ${f1(r.p90).padStart(5)} ${f1(r.p99).padStart(5)} | ${f2(r.js).padStart(8)} ${f2(r.cpu).padStart(11)} ${f2(r.gpu).padStart(6)} | ${r.draws.toFixed(0).padStart(5)} [${r.drawsMin}-${r.drawsMax}] (${r.shadow.toFixed(0)})  ${(r.tris / 1e6).toFixed(2)}${r.backend === 'webgl' ? '  [WebGL]' : ''}${r.step ? `  [GOVERNOR STEPPED DOWN x${r.step}: not comparable, run again]` : ''}${r.errors.length ? `  ERRORS: ${r.errors.join(' | ')}` : ''}`);
   }
 }
 if (process.env.JSON) console.log(JSON.stringify(rows));

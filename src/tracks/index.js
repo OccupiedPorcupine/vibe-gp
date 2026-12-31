@@ -122,6 +122,7 @@ const FAR = {
 // The circuits' landmark files (src/landmarks.js has the format), each its own small chunk
 const LANDMARKS = {
   monaco: () => import('./landmarks/monaco.js'), jeddah: () => import('./landmarks/jeddah.js'), yasmarina: () => import('./landmarks/yasmarina.js'), suzuka: () => import('./landmarks/suzuka.js'), singapore: () => import('./landmarks/singapore.js'), lasvegas: () => import('./landmarks/lasvegas.js'), baku: () => import('./landmarks/baku.js'), albertpark: () => import('./landmarks/albertpark.js'), montreal: () => import('./landmarks/montreal.js'), cota: () => import('./landmarks/cota.js'), monza: () => import('./landmarks/monza.js'), sepang: () => import('./landmarks/sepang.js'), silverstone: () => import('./landmarks/silverstone.js'),
+  hungaroring: () => import('./landmarks/hungaroring.js'), nurburgring: () => import('./landmarks/nurburgring.js'), nordschleife: () => import('./landmarks/nordschleife.js'),
 };
 
 export const TRACKS = [
