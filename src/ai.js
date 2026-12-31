@@ -341,7 +341,7 @@ const TYRE_CARE_FROM = 0.6; // tyre wear from which every driver allows for the 
 export const SHORT_LOOK = { base: 1.5, perSpeed: 0.04 };
 export const LONG_LOOK = { base: 3, perSpeed: 0.08 };
 export const TIGHT_LOOK = { k: 1.2, base: 2, perSpeed: 0.3, vmax: 15 }; // m: the steering aim point's cap in a tight corner (see drive)
-const LOCK_LIFT = { steer: 0.95, slide: 1.05, off: 3, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
+const LOCK_LIFT = { steer: 0.5, slide: 0.9, off: 2, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
 const COLD_CAUTION = 0.2; // grip the AI gives up on a fresh set still short of its window (see tyreGrip)
 const COLD_FROM = 85, COLD_SPAN = 13; // tread (C) below which the caution starts, and how far under it reaches in full
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
