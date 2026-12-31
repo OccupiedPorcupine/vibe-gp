@@ -408,7 +408,7 @@ console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
     // from 7 m/s faster, its endplate 0.2 m short of the tyre
     // 5.13 m: the straight's real distance for the 5.2 samples-metres the scenario was tuned on
     // (the old uneven sampling put cars 'at 5.2 m' 7 cm short of it); the clip is a few cm wide
-    const mkB = () => car(5.4, 1.75, 50); // (5.13 on the 2.36 g brakes; the realistic ones, 1.26 g, stop A 0.27 m later, so the car is placed that much further on)
+    const mkB = () => car(5.5, 1.75, 50); // (5.13 on the old 2.36 g brakes, 5.4 on the realistic 1.26 g ones; the torque-capped brakes stop A a little sooner again)
     const A = car(0, 0, 57), B = mkB();
     const c = run(A, B, 60, { brake: 1 });
     const ref = alone(mkB, 60);
