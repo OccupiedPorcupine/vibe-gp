@@ -44,11 +44,11 @@ export const CAR_DIMS = {
   wheelbase: 3.4,
   frontAxle: 1.75,
   rearAxle: -1.65,
-  track: 0.8, // half-track: wheel centre x offset
+  track: 0.7625, // half-track: wheel centre x offset (0.8 until #366: the rear tyres' outer faces sit at 0.95, the 2026 rules' 1.9 m overall width)
   frontRadius: 0.34,
   rearRadius: 0.36,
-  frontWidth: 0.3,
-  rearWidth: 0.4,
+  frontWidth: 0.28, // the 2026 tyres (carBody.js TYRE_WIDTH): 25 mm narrower at the front (0.3 until #366)
+  rearWidth: 0.375, // and 30 mm narrower at the rear (0.4 until #366)
 };
 
 /** Wheel layout in the car frame (x forward from the CoG, y to the left), in the order FL, FR, RL, RR. */
@@ -350,7 +350,7 @@ export class Car {
         o.geometry.computeBoundingSphere();
         o.getWorldScale(s);
         const r = o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z);
-        this.lodMeshes.push({ o, upTo: r >= 0.4 ? 2 : r >= 0.2 ? 1 : 0, from: 0 });
+        this.lodMeshes.push({ o, upTo: o.userData.lod ?? (r >= 0.4 ? 2 : r >= 0.2 ? 1 : 0), from: 0 });
       }
     }
     if (this.lodMeshes) this.setLodLevel(this.lodLevel, true);
@@ -913,6 +913,7 @@ export class Car {
     piece.visible = true;
     piece.traverse((o) => {
       o.layers.enable(0); // the part may be hidden by the LOD (setLod)
+      if (o.userData.lodFrom) o.visible = false; // (a far tyre: the near one shows on the piece)
       if (o.userData.casts) o.castShadow = true; // off the car, the shadow stand-in doesn't cover it
     });
     part.matrixWorld.decompose(piece.position, piece.quaternion, piece.scale);
@@ -1141,7 +1142,7 @@ export class Car {
       const corner = this.part(`suspension${id}`, this.body, susp.mount, { carbon: false });
       this.mesh(corner, susp.geo, carbon, 1);
       steer.rotation.order = 'YZX'; // steer and toe, then camber in the wheel's own frame
-      this.wheels.push({ steer, spin, radius: c.r, front: c.front, sx, toe: 0, camber: 0, drop: 0, corner, span: susp.span });
+      this.wheels.push({ steer, spin, radius: c.r, front: c.front, sx, toe: 0, camber: 0, drop: 0, corner, span: susp.span, drum });
     });
   }
 

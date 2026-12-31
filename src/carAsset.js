@@ -15,11 +15,16 @@
 // halves, flaps and endplates; the rear wing's swan neck, main plane, flaps and endplates; the
 // floor, its edges and the diffuser), so each comes away on its own in a crash and the active
 // aero opens the file's flaps. Where a file node still stands in for another part (the nose for
-// its cameras, the cockpit for the T-cam), that part's code meshes are hidden too. The tyres stay
-// the code's (their sidewalls show the compound). Parts the file has nothing for (radiators,
-// power unit, uprights, rain light) keep their code-built meshes.
+// its cameras, the cockpit for the T-cam), that part's code meshes are hidden too.
+//
+// Since stage 4 the wheels are the file's too: its tyres (their markings recoloured to the
+// compound fitted, tyrePaint) and rims, with no covers on the front ones (2026 has none on the
+// front axle) but spokes the build adds. An AI car keeps its coarse code tyres for its far levels
+// of detail, and the front wheels their code brake drums, which show between the spokes. Parts
+// the file has nothing for (radiators, power unit, uprights, rain light) keep their code-built
+// meshes.
 import * as THREE from 'three/webgpu';
-import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2 } from 'three/tsl';
+import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2, texture, uniform } from 'three/tsl';
 import { applyDecals } from './decals.js';
 import { withAroundFromNormal, withRaceNumber } from './teams/livery.js';
 import { liveryMaterial, tint, CARBON_FINISH, carbonColor } from './materials.js';
@@ -192,9 +197,13 @@ function skin(car, { scene, rainTip }) {
   if (car.assetSkinned) return;
   car.assetSkinned = true;
   const paint = painter(car);
-  // the code's tyres stay too: their sidewalls show the compound fitted (the file's are always
-  // soft-red), and an AI car's have a coarse far level of detail
-  const keep = new Set([...(car.helmet ?? []), ...car.mirrors.map((m) => m.glass), ...car.tyreMeshes]);
+  // the code's meshes that stay: the helmet, the mirror glass, an AI car's coarse far tyres
+  // (its far levels of detail), and the brake drums inside the front wheels (2026: no covers
+  // on the front rims, so the drum shows between the spokes)
+  const codeTyres = car.tyreMeshes.slice();
+  for (const t of codeTyres) t.userData.tyre = 'code';
+  const keep = new Set([...(car.helmet ?? []), ...car.mirrors.map((m) => m.glass), ...codeTyres.filter((t) => t.userData.lodFrom),
+    ...car.wheels.filter((w) => w.front).map((w) => w.drum)]);
   // hide a part's own code-built meshes (not those of the parts it carries)
   const hide = (o) => {
     for (const c of o.children) {
@@ -208,14 +217,19 @@ function skin(car, { scene, rainTip }) {
     const node = src.clone();
     const name = node.name;
     const livery = node.userData.livery ?? null;
-    const drop = [];
     node.traverse((o) => {
       if (!o.isMesh) return;
-      if (/_tire$/.test(o.material.name ?? '')) return void drop.push(o);
-      o.material = paint(livery, o.material, name);
+      if (/_tire$/.test(o.material.name ?? '')) {
+        // the file's tyre, its markings in the compound's colour (car.setCompound); on an AI car
+        // drawn up close only, its coarse code tyre beyond
+        o.material = tyrePaint(car, o.material);
+        o.userData.tyre = 'file';
+        o.userData.lod = 0;
+        car.tyreMeshes.push(o);
+        if (car.ai && car.compound) o.userData.tyreColor = new THREE.Color(car.compound.hex);
+      } else o.material = paint(livery, o.material, name);
       added.push(o);
     });
-    for (const o of drop) o.removeFromParent();
     const corner = name.startsWith('wheel') ? CORNERS.indexOf(name.slice(5)) : -1;
     if (corner >= 0) {
       // the wheel: into the spinning group of that corner, whose origin is the hub
@@ -261,6 +275,43 @@ function skin(car, { scene, rainTip }) {
     rain.position.add(rainTip.clone().setZ(rainTip.z + 0.004).sub(at));
   }
   car.adoptAssetMeshes(added);
+}
+
+// The file's tyre materials with their compound markings recoloured: one per car (the player's:
+// car.setCompound sets its colour), or one per source material for every AI car (each tyre mesh
+// carries its colour, userData.tyreColor, as the code's AI tyres do)
+const sharedTyres = new Map();
+const SOFT = 0xd8261c; // the code's default compound colour (materials.js tyreMaterial)
+
+/**
+ * The file's tyre (its texture's markings are the soft compound's pure red) with the red in the
+ * compound's colour: how red a texel is (red over the other channels, 0.84 for the full red in
+ * linear) blends it towards the compound.
+ */
+function tyrePaint(car, src) {
+  const make = (perObject) => {
+    const m = new THREE.MeshStandardNodeMaterial();
+    m.name = src.name;
+    const c = uniform(new THREE.Color(car.compound?.hex ?? SOFT));
+    if (perObject) c.onObjectUpdate(({ object }) => object.userData.tyreColor ?? c.value);
+    const t = texture(src.map);
+    const red = t.r.sub(max(t.g, t.b)).div(0.84).clamp(0, 1);
+    m.colorNode = mix(t.rgb, c, red);
+    m.roughnessMap = src.roughnessMap;
+    m.metalnessMap = src.metalnessMap;
+    m.roughness = src.roughness;
+    m.metalness = src.metalness;
+    m.userData.compound = c;
+    m.userData.assetShared = perObject;
+    return m;
+  };
+  if (!car.ai) {
+    const m = make(false);
+    car.tyreMats.push(m);
+    return m;
+  }
+  if (!sharedTyres.has(src.name)) sharedTyres.set(src.name, make(true));
+  return sharedTyres.get(src.name);
 }
 
 const hinges = new Map(); // `${node name} ${x}` -> the leading edge there (shared by every car)

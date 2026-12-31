@@ -7,7 +7,8 @@
 //   build's Content Security Policy doesn't allow WebAssembly
 // - every node is a car.parts id (src/carParts.js) or one of the few that ride on one, and the
 //   painted ones say which livery part paints them
-// - the wheel nodes sit on the wheel centres of src/car.js WHEELS (within 1 mm)
+// - the wheel nodes sit on the wheel centres of src/car.js WHEELS (within 1 mm), each with its
+//   tyre and rim; the front ones with no wheel cover (2026) but spokes (stage 4)
 // - the 2026 shape (stage 2): the body without its wheels at most 1.9 m wide (the wheels sit
 //   on the game's track, src/car.js WHEELS), the front wing FRONT_WING_SPAN across its
 //   endplates, and no beam wing (no node of that name, nothing of the rear wing between the
@@ -39,13 +40,13 @@ const root = resolve(import.meta.dirname, '..');
 const file = resolve(root, process.argv[2] ?? 'public/models/car-2026.glb');
 const BUDGET = { bytes: 1.5e6, triangles: 72000 };
 // the 2026 shape: overall width (m, without the wheels), front wing span over the endplates
-// (src/damage.js PARTS: endplates at ±0.94), and the height under which the rear wing has
+// (src/damage.js PARTS: endplates at ±0.897), and the height under which the rear wing has
 // nothing between its swan neck and endplates (the beam wing's place, under the main plane)
 // and the rear wing: elements across the section rwSection out (main plane and two flaps), its
 // half-span (src/carBody.js REAR_WING span 0.5 + the plate, damage.js PARTS ±0.51), how far
 // under the main plane's underside its endplates' feet end (m), how far into a plate an element
 // may reach past its inner face (m), and the main plane's share of the elements' total chord
-const LIMITS = { width: 1.9, frontWingSpan: 1.88, beamTop: 0.52, rwSection: 0.2, rearElements: 3, rearWingHalf: 0.51, plateFoot: [0.01, 0.05], plateInset: 0.005, mainShare: [0.45, 0.55] };
+const LIMITS = { width: 1.9, frontWingSpan: 1.794, beamTop: 0.52, rwSection: 0.2, rearElements: 3, rearWingHalf: 0.51, plateFoot: [0.01, 0.05], plateInset: 0.005, mainShare: [0.45, 0.55] };
 const EXTRA_NODES = ['cockpit', 'headrest']; // not parts: they ride on the survival cell
 const ALLOWED_EXT = ['KHR_mesh_quantization', 'KHR_texture_transform', 'KHR_materials_clearcoat', 'EXT_texture_webp'];
 // the wings and the floor in their parts (stage 3), each on that part's pivot
@@ -97,6 +98,16 @@ for (const id of PAINTED) {
   const w = WHEELS[i];
   const d = Math.hypot(t[0] - w.y, t[1] - w.r, t[2] - w.x);
   check(`wheel${c} on its hub`, d < 0.001, `off by ${(d * 1000).toFixed(1)} mm`);
+  // stage 4: the file's tyre and rim on every wheel; no wheel cover on the front ones (2026: the
+  // front wheel covers are gone), whose open rim has spokes and a barrel instead
+  const mats = new Set();
+  const walk = (k) => {
+    for (const p of k.mesh !== undefined ? json.meshes[k.mesh].primitives : []) mats.add(json.materials[p.material]?.name);
+    for (const ch of k.children ?? []) walk(json.nodes[ch]);
+  };
+  if (n) walk(n);
+  check(`wheel${c} has its tyre and rim`, [...mats].some((m) => /_tire$/.test(m)) && mats.has('wheel_rim'), [...mats].join(', '));
+  if (w.front) check(`wheel${c} has no cover, and spokes`, ![...mats].some((m) => /wheel_cover/.test(m)) && mats.has('rim_spokes'), [...mats].join(', '));
 });
 
 // the 2026 shape: vertex positions of a top-level node in the car frame (the file's geometry is

@@ -408,7 +408,7 @@ console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
     // from 7 m/s faster, its endplate 0.2 m short of the tyre
     // 5.13 m: the straight's real distance for the 5.2 samples-metres the scenario was tuned on
     // (the old uneven sampling put cars 'at 5.2 m' 7 cm short of it); the clip is a few cm wide
-    const mkB = () => car(5.13, 1.75, 50);
+    const mkB = () => car(5.4, 1.75, 50); // (5.13 on the 2.36 g brakes; the realistic ones, 1.26 g, stop A 0.27 m later, so the car is placed that much further on)
     const A = car(0, 0, 57), B = mkB();
     const c = run(A, B, 60, { brake: 1 });
     const ref = alone(mkB, 60);
@@ -466,7 +466,7 @@ console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
   // --- 3b. A hard side hit still spins the cars (the rub damping of a side-by-side must not take a crash's spin out)
   {
     // 15 m/s into the side of a stopped car, 1.5 m ahead of its middle: it is spun, and the hitting car turned
-    const A = car(0, 0, 15), B = car(2.95 + 0.85 + 0.3, 1.5, 0, Math.PI / 2);
+    const A = car(0, 0, 15), B = car(2.95 + 0.85 + 0.3, 1.6, 0, Math.PI / 2);
     let peakA = 0, peakB = 0;
     run(A, B, 120, {}, (k) => (k === 0 ? {} : { brake: 1 }), () => {
       peakA = Math.max(peakA, Math.abs(A.yawRate));
@@ -479,9 +479,9 @@ console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
 
   // --- 4. Side by side, a light rub for 2 s
   {
-    // wheel to wheel at 50 m/s, 1.95 m apart (the rear tyres 0.05 m into each other), and A
+    // wheel to wheel at 50 m/s, 1.85 m apart (the rear tyres 0.05 m into each other: the car is 1.9 m wide), and A
     // steers a touch to the left, leaning on B the whole time
-    const A = car(0, 0, 50), B = car(0, 1.95, 50);
+    const A = car(0, 0, 50), B = car(0, 1.85, 50);
     // jitter: the cars knocked back and forth step to step. Watch each step's push (how far
     // collideCars moves B), and count the times B's sideways speed jumps one way and then
     // the other (after the first touch has sorted out the overlap they started with)
@@ -511,7 +511,7 @@ console.log('\ncar-to-car scenarios (Suzuka start straight, level)');
     console.log(`    side by side: A ${damaged(A)} | B ${damaged(B)} | in contact ${steps} of 240 steps, biggest push ${(maxPush * 1000).toFixed(2)} mm, ${flips} back-and-forth kicks, max yaw rate ${maxYaw.toFixed(3)} rad/s, apart ${apart.toFixed(2)} m, B now ${vAcross(B).toFixed(2)} m/s sideways | new touches ${c.touches} hard ${c.hard}`);
     expect('side by side: they rub', steps > 100, `${steps} steps`);
     expect('side by side: no jitter over 2 s', maxPush < 0.002 && flips <= 2 && maxYaw < 0.1, `push ${(maxPush * 1000).toFixed(2)} mm, ${flips} back-and-forth kicks, yaw rate ${maxYaw.toFixed(3)} rad/s`);
-    expect('side by side: a small shove, not a bounce', apart > 1.9 && apart < 2.5, `${apart.toFixed(2)} m apart`);
+    expect('side by side: a small shove, not a bounce', apart > 1.8 && apart < 2.4, `${apart.toFixed(2)} m apart`);
     expect('side by side: no hard contact, no damage', c.hard === 0 && total(A) + total(B) === 0, `hard ${c.hard}; A ${damaged(A)} | B ${damaged(B)}`);
   }
 
