@@ -118,7 +118,8 @@ try {
   json.asset = { ...json.asset, ...CREDIT };
   writeGlb(glb, json, bin);
   const albedo = join(models, 'hands-albedo.webp'), normal = join(models, 'hands-normal.webp');
-  execFileSync(CWEBP, ['-quiet', '-q', '88', '-m', '6', '-sharp_yuv', join(out, 'hands-albedo.png'), '-o', albedo]);
+  // (-exact: the colour under the alpha, the team accent's mask, is kept)
+  execFileSync(CWEBP, ['-quiet', '-q', '88', '-m', '6', '-sharp_yuv', '-exact', '-alpha_q', '70', join(out, 'hands-albedo.png'), '-o', albedo]);
   execFileSync(CWEBP, ['-quiet', '-q', '92', '-m', '6', join(out, 'hands-normal.png'), '-o', normal]);
   for (const f of [glb, albedo, normal]) console.log(`${f}: ${statSync(f).size} bytes`);
   console.log(`triangles: wheel ${Object.values(report.wheel_tris).reduce((a, b) => a + b, 0)}, arms ${report.arms_tris}, total ${report.total_tris}`);

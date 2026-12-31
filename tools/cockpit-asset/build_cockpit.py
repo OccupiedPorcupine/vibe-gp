@@ -454,6 +454,12 @@ RECLINE = 0.75
 GLOVE_T, CUFF_T, SLEEVE_T = 0.0016, 0.0068, 0.0045
 CUFF_END = 0.075
 STRAP = (0.018, 0.046)
+# the race suit's knit cuff, from the gauntlet's end up the arm (m); the glove's padding over the
+# knuckles (the back of the hand's panel gets less)
+RIB = 0.026
+GLOVE_PAD = 0.0014
+# the forearm's sleeve subdivided from the knit cuff to this short of the elbow (m)
+SMOOTH_SHORT = 0.02
 
 
 def arm_bone_kind(n):
@@ -464,6 +470,29 @@ def arm_bone_kind(n):
     if n in ('upperarm01.L', 'upperarm02.L'):
         return 'upper_L'
     return None
+
+
+def hand_anatomy(groups):
+    """(finger, segment) of a vertex from its MakeHuman weights: the finger it follows (1 thumb ..
+    5 little; metacarpal N leads to finger N + 1) and how far out along it (0 the hand's back and
+    palm, 1..3 the finger's bones), weight-averaged so they run smoothly across the mesh."""
+    fw = fs = sw = ss = 0.0
+    for n, x in groups.items():
+        if not n.endswith('.L') or x <= 0:
+            continue
+        if n.startswith('finger'):
+            f, k = (int(p) for p in n[6:-2].split('-'))
+            fw += x
+            fs += x * f
+            sw += x
+            ss += x * k
+        elif n.startswith('metacarpal'):
+            fw += x
+            fs += x * (int(n[10:-2]) + 1)
+            sw += x
+        elif n in ('wrist.L', 'lowerarm02.L'):
+            sw += x
+    return (fs / fw if fw > 0.3 else 0.0, ss / sw if sw else 0.0)
 
 
 def kasa_circle(pts):
@@ -606,7 +635,7 @@ def build_arm():
     me = bpy.data.meshes.new_from_object(human.evaluated_get(dg), depsgraph=dg)
     names = {g.index: g.name for g in human.vertex_groups}
     helper = {i for i, n in names.items() if n in ('HelperGeometry', 'JointCubes')}
-    weights = {}
+    weights, anat = {}, {}
     for v in human.data.vertices:
         w = {'upper_L': 0.0, 'fore_L': 0.0, 'hand_L': 0.0}
         other = 0.0
@@ -623,15 +652,19 @@ def build_arm():
         # the arm from just past the shoulder joint (no torso)
         if not hel and tot > 0.5 and (w['fore_L'] + w['hand_L'] > 0.02 or w['upper_L'] > 0.85):
             weights[v.index] = {k: x / tot for k, x in w.items()}
+            anat[v.index] = hand_anatomy({names[ge.group]: ge.weight for ge in v.groups})
     bm = bmesh.new()
     bm.from_mesh(me)
     bm.transform(human.matrix_world)
     bm.verts.ensure_lookup_table()
     dl = bm.verts.layers.deform.verify()
     groups = ['upper_L', 'fore_L', 'hand_L']
+    fing_l = bm.verts.layers.float.new('fing')  # which finger (1 thumb .. 5), 0 off the fingers
+    seg_l = bm.verts.layers.float.new('seg')    # how far out along it: 0 hand, 1..3 its bones
     for v in bm.verts:
         # (the mesh comes with MakeHuman's own weights, by its groups' indices: off with them)
         v[dl].clear()
+        v[fing_l], v[seg_l] = anat.get(v.index, (0.0, 0.0))
         w = weights.get(v.index)
         if w:
             for gi, g in enumerate(groups):
@@ -648,7 +681,10 @@ def build_arm():
     # is; edge loops where the gauntlet ends, for its lip
     wr, el = joints['wrist'], joints['elbow']
     uf = (el - wr).normalized()
-    for s in (CUFF_END - 0.003, CUFF_END + 0.003):
+    # (and round the strap's edges and the end of the suit's knit cuff, for their colours' edges)
+    cuts = [CUFF_END - 0.003, CUFF_END + 0.003, CUFF_END + RIB - 0.002, CUFF_END + RIB + 0.002]
+    cuts += [STRAP[0] - 0.0015, STRAP[0] + 0.0015, STRAP[1] - 0.0015, STRAP[1] + 0.0015]
+    for s in cuts:
         bmesh.ops.bisect_plane(bm, geom=bm.verts[:] + bm.edges[:] + bm.faces[:], dist=1e-5, plane_co=wr + uf * s, plane_no=uf)
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
     bm.normal_update()
@@ -656,6 +692,12 @@ def build_arm():
     reg = bm.verts.layers.float_color.new('reg')    # R sleeve, G strap, B palm, A gauntlet
     sdl = bm.verts.layers.float.new('sdist')         # how far along the arm from the wrist (m)
     tint = bm.verts.layers.float_color.new('tint')  # R sleeve, G strap
+    angl = bm.verts.layers.float.new('ang')          # round the arm: 0 the back of the hand, +-1 the palm
+    # (the palm's way at the wrist: towards the grip's axis)
+    rw = wr - axis_c
+    back = rw - axis_d * rw.dot(axis_d)
+    back = (back - uf * back.dot(uf)).normalized()
+    across = uf.cross(back)
     offs = []
     for v in bm.verts:
         s = (v.co - wr).dot(uf)
@@ -663,9 +705,10 @@ def build_arm():
             t = GLOVE_T
         elif s < CUFF_END:
             t = GLOVE_T + (CUFF_T - GLOVE_T) * min(1, (s - 0.004) / 0.018)
+        elif s < CUFF_END + RIB:
+            t = SLEEVE_T + 0.0008  # the suit's knit cuff, under the gauntlet's lip
         else:
             t = SLEEVE_T
-        offs.append(v.normal * t)
         # the palm side: facing the grip's axis
         rel = v.co - axis_c
         to_axis = -(rel - axis_d * rel.dot(axis_d))
@@ -673,14 +716,32 @@ def build_arm():
         if s < 0.01 and to_axis.length > 1e-6:
             k = v.normal.dot(to_axis.normalized())
             palm = max(0.0, min(1.0, (k - 0.05) / 0.4))
+        # the padding: over the knuckles, and a thinner panel over the back of the hand
+        fing, seg = v[fing_l], v[seg_l]
+        if palm < 0.5 and fing > 1.6:
+            t += GLOVE_PAD * max(0.0, 1 - abs(seg - 0.55) / 0.28) * (1 - 2 * palm)
+            if seg < 0.3 and -0.07 < s < -0.016:
+                t += GLOVE_PAD * 0.4 * (1 - 2 * palm)
+        offs.append(v.normal * t)
+        radial = v.co - wr - uf * s
+        v[angl] = math.atan2(radial.dot(across), radial.dot(back)) / math.pi
         sleeve = 1.0 if s >= CUFF_END else 0.0
         strap = 1.0 if STRAP[0] <= s <= STRAP[1] else 0.0
         gaunt = 1.0 if 0.004 <= s < CUFF_END else 0.0
         v[reg] = (sleeve, strap, palm, gaunt)
-        v[tint] = (sleeve, strap, 0.0, 1.0)
+        # (the knit cuff isn't the suit's colour)
+        v[tint] = (sleeve if s >= CUFF_END + RIB else 0.0, strap, 0.0, 1.0)
         v[sdl] = s
     for v, o in zip(bm.verts, offs):
         v.co += o
+    # the forearm's sleeve, which fills much of the view at a big lock, subdivided once (smoothed)
+    # so its outline doesn't show facets
+    fore_len = (el - wr).length
+    sleeve_faces = [f for f in bm.faces if all(CUFF_END + RIB - 0.004 < v[sdl] < fore_len - SMOOTH_SHORT for v in f.verts)]
+    edges = list({e for f in sleeve_faces for e in f.edges})
+    bmesh.ops.subdivide_edges(bm, edges=edges, cuts=1, smooth=1.0, use_grid_fill=True)
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    bm.normal_update()
     o = obj_from_bm('arm.L', bm, material('glove', (0.05, 0.05, 0.05), 0.8))
     for g in groups:
         o.vertex_groups.new(name=g)
@@ -753,7 +814,15 @@ def math_node(nt, op, a, b=None, clamp=False):
 
 
 def bake_material():
-    """The glove and the sleeve, procedurally: the colour and a bump to bake."""
+    """The glove and the sleeve, procedurally: their colour, the team-accent mask and a bump to
+    bake. Returns the material and its emission node (the accent mask, baked on its own).
+
+    The glove after a real race glove's: a dark knit back with separate finger panels, the seams
+    between them stitched in a lighter thread; padded knuckles and a padded panel over the back
+    of the hand, flex ribs over the middle knuckles; a grey suede palm with silicone grip dots and
+    silicone fingertip caps; a gauntlet with a trim at its end and a strap round the wrist (the
+    team's accent, with a small plain mark of two chevrons, no lettering). The race suit's sleeve
+    ends in a dark ribbed knit cuff, under the gauntlet's lip."""
     m = bpy.data.materials.new('glove_bake')
     nt = m.node_tree
     for n in list(nt.nodes):
@@ -761,38 +830,38 @@ def bake_material():
     out = node(nt, 'ShaderNodeOutputMaterial')
     bsdf = node(nt, 'ShaderNodeBsdfPrincipled')
     nt.links.new(bsdf.outputs[0], out.inputs['Surface'])
+    attr = lambda name: node(nt, 'ShaderNodeAttribute', _attribute_name=name).outputs['Fac']
     reg = node(nt, 'ShaderNodeAttribute', _attribute_name='reg')
-    sd = node(nt, 'ShaderNodeAttribute', _attribute_name='sdist').outputs['Fac']
     sep = node(nt, 'ShaderNodeSeparateColor')
     nt.links.new(reg.outputs['Color'], sep.inputs[0])
     sleeve, strap, palm = sep.outputs[0], sep.outputs[1], sep.outputs[2]
     gaunt = reg.outputs['Alpha']
+    sd, fing, seg, ang = attr('sdist'), attr('fing'), attr('seg'), attr('ang')
     co = node(nt, 'ShaderNodeTexCoord').outputs['Object']
+    M = lambda op, a, b=None, clamp=False: math_node(nt, op, a, b, clamp)
+    add = lambda a, b: M('ADD', a, b)
+    sub = lambda a, b: M('SUBTRACT', a, b)
+    mul = lambda a, b: M('MULTIPLY', a, b)
+    inv = lambda a: M('SUBTRACT', 1.0, a, True)
+
+    def ramp(x, lo, hi):
+        """0 below lo .. 1 above hi, smoothly."""
+        n = nt.nodes.new('ShaderNodeMapRange')
+        n.interpolation_type = 'SMOOTHSTEP'
+        n.clamp = True
+        nt.links.new(x, n.inputs['Value'])
+        n.inputs['From Min'].default_value, n.inputs['From Max'].default_value = lo, hi
+        return n.outputs['Result']
+
+    def line(x, c, w):
+        """1 on x = c, falling to 0 by w either side."""
+        return inv(ramp(M('ABSOLUTE', sub(x, c)), w * 0.35, w))
+
     def noise(scale, detail=2.0, rough=0.5):
         n = node(nt, 'ShaderNodeTexNoise', Scale=scale, Detail=detail, Roughness=rough)
         nt.links.new(co, n.inputs['Vector'])
         return n.outputs['Fac']
-    knit = noise(1400.0, 1.0)
-    grain = noise(220.0, 3.0)
-    vor = node(nt, 'ShaderNodeTexVoronoi', Scale=420.0)
-    nt.links.new(co, vor.inputs['Vector'])
-    # the palm's silicone grip dots, the seam where the palm meets the back
-    dots = math_node(nt, 'SUBTRACT', 1.0, math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', vor.outputs['Distance'], 0.22), 12.0, True), True)
-    palm_hi = math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', palm, 0.55), 4.0, True)
-    dots = math_node(nt, 'MULTIPLY', dots, palm_hi)
-    seam = math_node(nt, 'SUBTRACT', 1.0, math_node(nt, 'MULTIPLY', math_node(nt, 'ABSOLUTE', math_node(nt, 'SUBTRACT', palm, 0.5)), 9.0, True), True)
-    hand = math_node(nt, 'SUBTRACT', math_node(nt, 'SUBTRACT', 1.0, gaunt), sleeve, True)
-    seam = math_node(nt, 'MULTIPLY', seam, hand)
-    # the gauntlet's edge and the strap's
-    def band(lo, hi, soft=0.0015):
-        a = math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', sd, lo), 1 / soft, True)
-        b = math_node(nt, 'MULTIPLY', math_node(nt, 'SUBTRACT', hi, sd), 1 / soft, True)
-        return math_node(nt, 'MULTIPLY', a, b)
-    edge = band(CUFF_END - 0.007, CUFF_END - 0.002)
-    strap_edge = math_node(nt, 'ADD', band(STRAP[0], STRAP[0] + 0.0025, 0.0008), band(STRAP[1] - 0.0025, STRAP[1], 0.0008))
-    folds = noise(26.0, 2.0, 0.6)
-    # colour (linear): the glove near black, its palm a dark grey suede with lighter dots, the
-    # strap and the sleeve light (tinted in the game), the gauntlet's edge a light trim
+
     def mix(a, b, f):
         n = nt.nodes.new('ShaderNodeMix')
         n.data_type = 'FLOAT'
@@ -802,28 +871,113 @@ def bake_material():
             else:
                 nt.links.new(x, n.inputs[i])
         return n.outputs[0]
-    back = math_node(nt, 'ADD', 0.018, math_node(nt, 'MULTIPLY', knit, 0.016))
-    suede = math_node(nt, 'ADD', 0.045, math_node(nt, 'MULTIPLY', grain, 0.03))
-    c = mix(back, suede, palm)
-    c = mix(c, 0.11, dots)
-    c = mix(c, 0.09, seam)
-    c = mix(c, mix(back, 0.5, edge), gaunt)
-    c = mix(c, mix(0.72, 0.3, strap_edge), strap)
-    sleeve_c = math_node(nt, 'ADD', 0.56, math_node(nt, 'MULTIPLY', math_node(nt, 'ADD', folds, math_node(nt, 'MULTIPLY', knit, 0.3)), 0.16))
-    c = mix(c, sleeve_c, sleeve)
+
+    knit = noise(1400.0, 1.0)
+    grain = noise(220.0, 3.0)
+    folds = noise(26.0, 2.0, 0.6)
+    vor = node(nt, 'ShaderNodeTexVoronoi', Scale=420.0)
+    nt.links.new(co, vor.inputs['Vector'])
+    fine = node(nt, 'ShaderNodeTexVoronoi', Scale=900.0)
+    nt.links.new(co, fine.inputs['Vector'])
+    # stitches: a dash pattern through space (a dashed thread along any seam it lies beside)
+    xyz = node(nt, 'ShaderNodeSeparateXYZ')
+    nt.links.new(co, xyz.inputs[0])
+    F = 2 * math.pi / 0.0026
+    wave = mul(mul(M('SINE', mul(xyz.outputs[0], F)), M('SINE', mul(xyz.outputs[1], F))), M('SINE', mul(xyz.outputs[2], F)))
+    dash = ramp(M('ABSOLUTE', wave), 0.08, 0.22)
+
+    # the regions
+    hand = mul(inv(gaunt), inv(sleeve))           # the glove past the wrist
+    back = mul(inv(palm), hand)
+    fingers4 = ramp(fing, 1.5, 1.7)               # the four fingers (not the thumb)
+    on_finger = ramp(seg, 0.4, 0.7)
+    tip = mul(ramp(seg, 2.3, 2.55), hand)          # the fingertips
+    rib = mul(sleeve, inv(ramp(sd, CUFF_END + RIB - 0.0015, CUFF_END + RIB + 0.0015)))
+
+    # the seams: (groove, its stitched flanks)
+    seams = []
+    def seam(x, c, w, mask):
+        g = mul(line(x, c, w), mask)
+        flank = mul(sub(line(x, c, w * 2.6), line(x, c, w * 1.3)), mask)
+        seams.append((g, M('MAXIMUM', flank, 0.0)))
+    seam(palm, 0.5, 0.14, hand)                                     # palm to back, up each finger
+    seam(seg, 1.0, 0.07, mul(back, fingers4))                       # the finger panels' base, past the knuckle pads
+    seam(seg, 2.32, 0.05, hand)                                     # the fingertip caps
+    seam(M('FRACT', add(fing, 0.5)), 0.5, 0.07, mul(mul(back, fingers4), inv(on_finger)))  # between the finger panels
+    seam(sd, -0.016, 0.0013, mul(back, fingers4))                    # the back panel's wrist edge
+    seam(sd, 0.004, 0.0012, inv(sleeve))                            # glove to gauntlet
+    groove = seams[0][0]
+    stitch = seams[0][1]
+    for g, fl in seams[1:]:
+        groove = M('MAXIMUM', groove, g)
+        stitch = M('MAXIMUM', stitch, fl)
+    stitch = mul(mul(stitch, dash), inv(groove))
+
+    # the padding: the knuckles (a pad over each), the back panel; flex ribs over the middle knuckles
+    pad = mul(mul(inv(ramp(M('ABSOLUTE', sub(seg, 0.55)), 0.2, 0.32)), back), fingers4)
+    panel = mul(mul(mul(ramp(sd, -0.07, -0.062), inv(ramp(sd, -0.018, -0.016))), inv(on_finger)), mul(back, fingers4))
+    flex = mul(mul(mul(M('ABSOLUTE', M('SINE', mul(seg, math.pi * 9))), ramp(seg, 1.25, 1.35)), inv(ramp(seg, 1.75, 1.85))), back)
+    # the palm's silicone grip dots and the fingertips' finer ones
+    dots = inv(mul(sub(vor.outputs['Distance'], 0.22), 12.0))
+    palm_hi = M('MULTIPLY', sub(palm, 0.55), 4.0, True)
+    dots = mul(M('MAXIMUM', dots, 0.0), mul(mul(palm_hi, hand), inv(tip)))
+    fdots = mul(M('MAXIMUM', inv(mul(sub(fine.outputs['Distance'], 0.25), 10.0)), 0.0), tip)
+
+    # the strap's edges and its mark (two chevrons on the back of the wrist)
+    def band(lo, hi, soft=0.0015):
+        return mul(M('MULTIPLY', sub(sd, lo), 1 / soft, True), M('MULTIPLY', sub(hi, sd), 1 / soft, True))
+    edge = band(CUFF_END - 0.007, CUFF_END - 0.002)
+    strap_edge = add(band(STRAP[0], STRAP[0] + 0.0025, 0.0008), band(STRAP[1] - 0.0025, STRAP[1], 0.0008))
+    u = mul(M('ABSOLUTE', ang), math.pi * 0.032)                     # m from the back's middle
+    v = sub(sd, (STRAP[0] + STRAP[1]) / 2 + 0.002)
+    chev = add(line(sub(v, mul(u, 0.8)), 0.0025, 0.0013), line(sub(v, mul(u, 0.8)), -0.0025, 0.0013))
+    mark = mul(mul(mul(chev, inv(ramp(u, 0.006, 0.0068))), inv(ramp(M('ABSOLUTE', v), 0.0075, 0.0085))), strap)
+
+    # colour (linear): the knit back near black, the padding a touch lighter, the palm a dark
+    # grey suede with lighter dots, silicone fingertips, light thread; the strap and the sleeve
+    # light (tinted in the game), the knit cuff dark
+    back_c = add(0.026, mul(knit, 0.02))
+    c = mix(back_c, add(0.09, mul(grain, 0.03)), pad)                 # grey padded knuckles
+    c = mix(c, add(0.055, mul(grain, 0.02)), panel)
+    c = mix(c, add(0.075, mul(grain, 0.035)), palm)
+    c = mix(c, 0.16, dots)
+    c = mix(c, add(0.13, mul(grain, 0.03)), tip)
+    c = mix(c, 0.22, fdots)
+    c = mix(c, 0.01, groove)
+    c = mix(c, 0.55, stitch)
+    c = mix(c, mix(back_c, 0.6, edge), gaunt)
+    c = mix(c, 0.5, mul(line(sd, -0.0135, 0.0009), mul(back, fingers4)))  # the piping
+    c = mix(c, mix(mix(0.72, 0.3, strap_edge), 0.025, mark), strap)
+    sleeve_c = add(0.56, mul(add(folds, mul(knit, 0.3)), 0.16))
+    sleeve_c = mix(sleeve_c, mul(sleeve_c, 0.55), mul(sleeve, inv(ramp(sd, CUFF_END + RIB, CUFF_END + RIB + 0.006))))
+    rib_c = add(0.03, mul(knit, 0.015))
+    c = mix(c, mix(sleeve_c, rib_c, rib), sleeve)
     nt.links.new(c, bsdf.inputs['Base Color'])
     bsdf.inputs['Roughness'].default_value = 0.8
-    # height: the knit, the dots, the seam's groove, the sleeve's folds, the strap's edges
-    h = math_node(nt, 'MULTIPLY', knit, 0.25)
-    h = math_node(nt, 'ADD', h, math_node(nt, 'MULTIPLY', dots, 0.6))
-    h = math_node(nt, 'SUBTRACT', h, math_node(nt, 'MULTIPLY', seam, 0.8))
-    h = math_node(nt, 'ADD', h, math_node(nt, 'MULTIPLY', math_node(nt, 'MULTIPLY', folds, sleeve), 2.5))
-    h = math_node(nt, 'SUBTRACT', h, math_node(nt, 'MULTIPLY', strap_edge, 0.6))
-    h = math_node(nt, 'SUBTRACT', h, math_node(nt, 'MULTIPLY', edge, 0.4))
+    # the team accent's mask (the albedo's alpha): the gauntlet's trim, a piping round the back
+    # panel and the stitching
+    accent = M('MAXIMUM', M('MAXIMUM', mul(edge, gaunt), mul(line(sd, -0.0135, 0.0009), mul(back, fingers4))), stitch)
+    emit = node(nt, 'ShaderNodeEmission', Strength=1.0)
+    nt.links.new(accent, emit.inputs['Color'])
+    # height: the knit, the seams' grooves and raised stitches, the padding, the flex ribs, the
+    # grip dots, the knit cuff's ribs, the sleeve's folds, the strap's edges
+    h = mul(knit, 0.25)
+    h = add(h, mul(dots, 0.6))
+    h = add(h, mul(fdots, 0.5))
+    h = sub(h, mul(groove, 1.4))
+    h = add(h, mul(stitch, 0.5))
+    h = add(h, mul(pad, 1.6))
+    h = add(h, mul(panel, 0.6))
+    h = sub(h, mul(flex, 0.7))
+    h = add(h, mul(mul(M('ABSOLUTE', M('SINE', mul(ang, math.pi * 34))), rib), 1.2))
+    h = add(h, mul(mul(folds, mul(sleeve, inv(rib))), 2.5))
+    h = sub(h, mul(strap_edge, 0.6))
+    h = sub(h, mul(edge, 0.4))
+    h = sub(h, mul(mark, 0.3))
     bump = node(nt, 'ShaderNodeBump', Strength=1.0, Distance=0.0006)
     nt.links.new(h, bump.inputs['Height'])
     nt.links.new(bump.outputs['Normal'], bsdf.inputs['Normal'])
-    return m
+    return m, emit, out
 
 
 def bake_arm(o):
@@ -856,7 +1010,7 @@ def bake_arm(o):
     bpy.ops.uv.pack_islands(rotate=True, margin=0.004)
     bpy.ops.object.mode_set(mode='OBJECT')
     keep = o.data.materials[0]
-    m = bake_material()
+    m, emit, mout = bake_material()
     o.data.materials.clear()
     o.data.materials.append(m)
     sc = bpy.context.scene
@@ -865,8 +1019,10 @@ def bake_arm(o):
     sc.cycles.samples = 4
     sc.render.bake.margin = 8
     files = {}
-    for kind, name, cs in (('DIFFUSE', 'hands-albedo', 'sRGB'), ('NORMAL', 'hands-normal', 'Non-Color')):
-        img = bpy.data.images.new(name, TEX, TEX, alpha=False, float_buffer=False)
+    imgs = {}
+    for kind, name, cs in (('EMIT', 'hands-accent', 'Non-Color'), ('DIFFUSE', 'hands-albedo', 'sRGB'), ('NORMAL', 'hands-normal', 'Non-Color')):
+        img = bpy.data.images.new(name, TEX, TEX, alpha=kind == 'DIFFUSE', float_buffer=False)
+        imgs[kind] = img
         img.colorspace_settings.name = cs
         tn = m.node_tree.nodes.new('ShaderNodeTexImage')
         tn.image = img
@@ -874,11 +1030,26 @@ def bake_arm(o):
             n.select = False
         tn.select = True
         m.node_tree.nodes.active = tn
+        if kind == 'EMIT':
+            surf = mout.inputs['Surface'].links[0].from_socket
+            m.node_tree.links.new(emit.outputs[0], mout.inputs['Surface'])
+            bpy.ops.object.bake(type='EMIT', margin=8)
+            m.node_tree.links.new(surf, mout.inputs['Surface'])
+            m.node_tree.nodes.remove(tn)
+            continue
         if kind == 'DIFFUSE':
             sc.render.bake.use_pass_direct = False
             sc.render.bake.use_pass_indirect = False
             sc.render.bake.use_pass_color = True
             bpy.ops.object.bake(type='DIFFUSE', pass_filter={'COLOR'}, margin=8)
+            # the accent mask into the albedo's alpha (inverted: opaque but for the accent)
+            import numpy as np
+            px = np.empty(TEX * TEX * 4, dtype=np.float32)
+            img.pixels.foreach_get(px)
+            acc = np.empty_like(px)
+            imgs['EMIT'].pixels.foreach_get(acc)
+            px[3::4] = 1.0 - acc[0::4]
+            img.pixels.foreach_set(px)
         else:
             sc.render.bake.normal_space = 'TANGENT'
             bpy.ops.object.bake(type='NORMAL', margin=8)
@@ -904,7 +1075,7 @@ def export(wheel, arms, rig):
     mod.object = rig
     me = arms.data
     for a in list(me.attributes):
-        if a.name in ('reg', 'sdist') or (a.name in me.color_attributes and a.name != 'tint'):
+        if a.name in ('reg', 'sdist', 'fing', 'seg', 'ang') or (a.name in me.color_attributes and a.name != 'tint'):
             me.attributes.remove(me.attributes[a.name])
     me.color_attributes['tint'].name = 'Col'  # (the one colour the export takes, as the buttons')
     for o in wheel + [arms, rig]:

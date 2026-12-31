@@ -63,6 +63,13 @@ function loadCockpit() {
   return cockpit;
 }
 
+/** The lightest of a colour or a list of them (null ones skipped). */
+function lightest(c) {
+  const list = (Array.isArray(c) ? c : [c]).filter((x) => x != null).map((x) => new THREE.Color(x));
+  const lum = (x) => 0.2126 * x.r + 0.7152 * x.g + 0.0722 * x.b;
+  return list.reduce((a, b) => (lum(b) > lum(a) ? b : a), new THREE.Color(0xd8d8d8).multiplyScalar(list.length ? 0 : 1));
+}
+
 /** The grip at t (0 top .. 1 bottom) on side (+1 left): { centre, axis (up the grip) }, unturned. */
 function gripAt(t, side) {
   const P = GRIP.path, f = t * (P.length - 1), i = Math.min(P.length - 2, Math.floor(f)), k = f - i;
@@ -75,10 +82,12 @@ function gripAt(t, side) {
 
 export class SteeringWheel {
   /**
-   * carbon: the car's carbon material; accent / sleeve: the gloves' strap and the race suit (hex);
+   * carbon: the car's carbon material; sleeve / strap / trim: the race suit, the gloves' wrist
+   * strap and their trim and stitching (colours; trim may be a list: the lightest is taken, so the
+   * thread shows on the dark glove);
    * modelCar: whether the car is (by now) the model file's, not the code-built one (see fit).
    */
-  constructor(carbon, { accent = 0xff8000, sleeve = 0x1c1d22, modelCar = () => true } = {}) {
+  constructor(carbon, { sleeve = 0x1c1d22, strap = 0x1c1d22, trim = 0xd8d8d8, modelCar = () => true } = {}) {
     this.group = new THREE.Group(); // tilted towards the driver
     this.group.rotation.x = LEAN; // top forward, face tipped up towards the eyes
     this.modelCar = modelCar;
@@ -106,7 +115,7 @@ export class SteeringWheel {
     this.ctx = this.tex.image.getContext('2d');
     // (the suit's colour a shade down: the sleeve is in the cockpit's shadow and fills much of the
     // view at a big lock)
-    this.tints = { sleeve: uniform(new THREE.Color(sleeve).multiplyScalar(0.6)), strap: uniform(new THREE.Color(accent)) };
+    this.tints = { sleeve: uniform(new THREE.Color(sleeve).multiplyScalar(0.6)), strap: uniform(new THREE.Color(strap)), trim: uniform(lightest(trim)) };
 
     this.soc = 0.9; // the battery's charge (display only, see update)
     this.wait = 0;
@@ -142,12 +151,15 @@ export class SteeringWheel {
       this.spin.add(m);
     }
 
-    // the arms: the glove's and the sleeve's texture, the sleeve tinted the team's colour and
-    // the glove's wrist strap its accent (the vertex colour's red and green)
+    // the arms: the glove's and the sleeve's texture, the sleeve and the glove's wrist strap tinted
+    // the team's colour (the vertex colour's red and green), the glove's trim and stitching its
+    // accent (where the albedo's alpha is clear)
     const glove = mat(new THREE.MeshStandardNodeMaterial());
     const vc = vertexColor();
     // (the glove's dark knit lifted a little, so its shape reads in the cockpit's shade)
-    glove.colorNode = texture(parts.albedo).rgb.mul(mix(float(1.6), this.tints.sleeve, vc.r)).mul(mix(float(1), this.tints.strap, vc.g));
+    const albedo = texture(parts.albedo);
+    glove.colorNode = albedo.rgb.mul(mix(float(1.6), this.tints.sleeve, vc.r)).mul(mix(float(1), this.tints.strap, vc.g))
+      .mul(mix(float(1), this.tints.trim, float(1).sub(albedo.a)));
     glove.normalMap = parts.normal;
 
     glove.roughnessNode = float(0.82);

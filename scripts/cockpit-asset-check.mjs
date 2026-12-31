@@ -12,7 +12,8 @@
 //   tint colour; every vertex weighted to one side's joints only (a stray weight to the other
 //   arm's pulls the mesh apart as soon as the arms move)
 // - wheel and arms within TRIANGLES, the file within BYTES
-// - the arms' textures are WebP, square, at most 1024 px, each within its byte budget
+// - the arms' textures are WebP, square, at most 1024 px, each within its byte budget; the colour
+//   one with an alpha channel (the mask of the gloves' trim and stitching src/wheel.js tints)
 // - none of the tool's sources (MPFB, the .blend) are in the repo
 //
 // Exits non-zero if any check fails.
@@ -24,7 +25,7 @@ import { loadGlb } from './lib/glb.mjs';
 const root = resolve(import.meta.dirname, '..');
 const TRIANGLES = 20000;
 const BYTES = 600_000;
-const TEXTURES = { 'hands-albedo.webp': 150_000, 'hands-normal.webp': 400_000 };
+const TEXTURES = { 'hands-albedo.webp': 350_000, 'hands-normal.webp': 400_000 };
 let failed = 0;
 const check = (ok, what) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}`);
@@ -93,10 +94,10 @@ check(bytes <= BYTES, `cockpit.glb ${bytes} bytes (at most ${BYTES})`);
 function webpSize(buf) {
   if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WEBP') return null;
   const chunk = buf.toString('ascii', 12, 16);
-  if (chunk === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3) };
+  if (chunk === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3), alpha: (buf[20] & 0x10) !== 0 };
   if (chunk === 'VP8L') {
     const b = buf.readUInt32LE(21);
-    return { width: 1 + (b & 0x3fff), height: 1 + ((b >> 14) & 0x3fff) };
+    return { width: 1 + (b & 0x3fff), height: 1 + ((b >> 14) & 0x3fff), alpha: ((b >> 28) & 1) === 1 };
   }
   if (chunk === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
   return null;
@@ -106,6 +107,7 @@ for (const [name, budget] of Object.entries(TEXTURES)) {
   const s = webpSize(buf);
   check(s && s.width === s.height && s.width <= 1024, `${name} is WebP, square, at most 1024 px${s ? ` (${s.width}x${s.height})` : ''}`);
   check(buf.length <= budget, `${name} ${buf.length} bytes (at most ${budget})`);
+  if (name === 'hands-albedo.webp') check(!!s?.alpha, `${name} has the trim's mask in its alpha`);
 }
 
 const tracked = execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8' }).split('\n');
