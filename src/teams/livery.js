@@ -5,9 +5,24 @@ import { tint } from '../materials.js';
 
 // ---- small mask helpers (all return 0..1 float nodes) ----
 export const SOFT = 0.006;
+let sharp = 1; // withSharpEdges
+const SHARP_UP_TO = 0.06;
 /** 1 where x > t. */
-export const above = (x, t, s = SOFT) =>
-  typeof t === 'number' ? smoothstep(t - s, t + s, x) : smoothstep(t.sub(s), t.add(s), x);
+export const above = (x, t, s = SOFT) => {
+  if (typeof s === 'number' && s <= SHARP_UP_TO) s *= sharp;
+  return typeof t === 'number' ? smoothstep(t - s, t + s, x) : smoothstep(t.sub(s), t.add(s), x);
+};
+/**
+ * Runs `build` with the masks' edges `k` times as soft (those up to SHARP_UP_TO: wider ones are
+ * meant as fades). The shader's soft edges keep a moving car's paint from shimmering; the livery
+ * texture (tools/car-asset/bake.js) is filtered anyway, so it paints them crisp.
+ */
+export function withSharpEdges(k, build) {
+  const prev = sharp;
+  sharp = k;
+  try { return build(); } finally { sharp = prev; }
+}
+
 /** 1 where x < t. */
 export const below = (x, t, s = SOFT) => above(x, t, s).oneMinus();
 /** 1 where a < x < b. */
@@ -36,8 +51,38 @@ export function withAroundFromNormal(build, name = null) {
 /** Layer colours over a base: layers = [[hex, mask], ...], later layers win. */
 export function paint(baseHex, layers) {
   let c = tint(baseHex);
-  for (const [hex, mask] of layers) c = mix(c, tint(hex), mask.clamp(0, 1));
+  for (const [hex, mask] of layers) {
+    c = mix(c, tint(hex), mask.clamp(0, 1));
+    if (numberLayers && drawsNumber(mask)) numberLayers.push([hex, mask]);
+  }
   return c;
+}
+
+// withNumberLayers: the layers that draw the race number (a mask made with RACE_NUMBER's digits)
+let numberLayers = null;
+const drawsNumber = (mask) => {
+  if (!current) return false;
+  const digits = new Set(current.flatMap((d) => [d.on, d.rest]));
+  let found = false;
+  mask.traverse((n) => { found ||= digits.has(n); });
+  return found;
+};
+
+/**
+ * Runs `build` (inside withRaceNumber) and also collects the paint() layers that draw the race
+ * number: { node, layers: [[hex, mask], ...] }. A model car's body is a livery texture painted
+ * without the number (src/carAsset.js): the two cars of a team share it, and each draws its own
+ * number over it with these layers.
+ */
+export function withNumberLayers(build) {
+  const prev = numberLayers;
+  numberLayers = [];
+  try {
+    const node = build();
+    return { node, layers: numberLayers };
+  } finally {
+    numberLayers = prev;
+  }
 }
 
 // ---- race numbers: rounded seven-segment digits drawn in TSL ----

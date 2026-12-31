@@ -36,7 +36,8 @@ const tmp = mkdtempSync(join(tmpdir(), 'car-asset-'));
 try {
   const raw = join(tmp, 'car.glb'), packed = join(tmp, 'car-packed.glb'), report = join(tmp, 'report.json');
   execFileSync(BLENDER, ['--background', '--factory-startup', resolve(src), '--python', join(import.meta.dirname, 'build_car_glb.py'), '--',
-    '--out', raw, '--report', report, '--budget', opt.budget ?? '70000'], { stdio: ['ignore', 'ignore', 'inherit'] });
+    '--out', raw, '--report', report, '--budget', opt.budget ?? '70000', ...(opt['bake-mesh'] ? ['--bake-mesh', resolve(opt['bake-mesh'])] : [])],
+    { stdio: ['ignore', 'ignore', 'inherit'] });
   const rep = JSON.parse(readFileSync(report, 'utf8'));
   execFileSync('npx', ['--yes', 'gltfpack@1.3', '-i', raw, '-o', packed, '-kn', '-km', '-ke'], { stdio: 'inherit' });
   const credit = JSON.parse(readFileSync(raw).subarray(20, 20 + readFileSync(raw).readUInt32LE(12)).toString()).asset.copyright;
