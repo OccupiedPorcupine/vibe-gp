@@ -964,8 +964,8 @@ export class AIDriver {
         // (a car that owes us a place under yellow: go and take it back, alongside if need be)
         const owesUs = !!flags && flags.owesTo(o, this.entry);
         if (Math.abs(opLat - planned) < width || (d < 12 && !owesUs)) follow = Math.min(follow, gap <= 0 ? opV - 2 : safe);
-        else if (ovo && process.env.FOLLOWVAR === 'B' && d > 5) follow = Math.min(follow, Math.sqrt((opV + 6) ** 2 + 2 * PARAMS.brakeDecel * 0.6 * Math.max(0, gap)));
-        else if (ovo && process.env.FOLLOWVAR !== 'B' && process.env.FOLLOWVAR !== '0' && d > 5 && closing > 1) {
+        else if (this.state === 'overtake' && process.env.FOLLOWVAR === 'B' && d > 5) follow = Math.min(follow, Math.sqrt((opV + 6) ** 2 + 2 * PARAMS.brakeDecel * 0.6 * Math.max(0, gap)));
+        else if (this.state === 'overtake' && process.env.FOLLOWVAR !== 'B' && process.env.FOLLOWVAR !== '0' && d > 5 && closing > 1) {
           // pulled out to pass, so the car ahead is not in our way now: but it may move across, and we may have to come back to the
           // line. Project both laterally over the time to reach it (at most 1.5 s), the one ahead by its lateral speed and, if it is
           // defending, a move across that grows with the time: if they'd be within a car's width, follow it as if it were in our way (#463)
