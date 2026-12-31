@@ -11,8 +11,8 @@ export const SHOT_VIEWS = {
   rear34: { pos: [-4.3, 1.6, -5.4], at: [0, 0.5, -0.45], fov: 30, label: 'rear 3/4' },
   // straight down, a touch to the car's right so the nose points right
   top: { pos: [-0.3, 14, -0.1], at: [0, 0, -0.1], fov: 25, label: 'top' },
-  // the driver's eyes over the wheel, as camera.js 'driver' (fov 74)
-  cockpit: { pos: [0, 0.84, 0], at: [0, -0.5, 20], fov: 74, driver: true, label: 'cockpit' },
+  // the driver's eyes over the wheel, as camera.js 'driver' (DRIVER_CAM: keep the two the same)
+  cockpit: { pos: [0, 0.755, -0.03], at: [0, -2.8, 20], fov: 58, driver: true, label: 'cockpit' },
   // the chase camera parked: 6.2 m back, 2 m up, looking 4 m ahead (camera.js 'chase', fov 62)
   chase: { pos: [0, 2.0, -6.2], at: [0, 0.9, 4], fov: 62, label: 'chase' },
 };

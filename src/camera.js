@@ -2,8 +2,13 @@
 import * as THREE from 'three/webgpu';
 
 const MODES = ['chase', 'far', 'cockpit', 'driver', 'tv'];
-// eye-level view is wider so the side mirrors stay in shot
-const DRIVER_FOV = 74;
+// The driver's helmet cam (body frame: +Z forward, +Y up): the eye where a seated driver's
+// is, low in the cockpit and under the halo, so the hoop runs along the top of the view, its
+// centre pillar drops down the middle and both front tyres and mirrors sit at the sides. The
+// look is ~10 degrees down, as a seated driver's is, over the wheel to the road ahead.
+// fov: vertical, degrees (16:9 gives ~89 across, as a real onboard); speedFov: how much it
+// widens at speed (less than the outside views: the cockpit framing stays put).
+export const DRIVER_CAM = { eye: [0, 0.755, -0.03], look: [0, -2.8, 20], fov: 58, speedFov: 5 };
 // the chase cams follow a car into the air a little behind, like a TV camera operator
 const AIR_FOLLOW = 3; // 1/s
 
@@ -83,8 +88,8 @@ export class CameraRig {
         // centre pillar ahead and both mirrors at the edges of the view
         const body = visual.body;
         body.updateWorldMatrix(true, false);
-        targetPos = body.localToWorld(new THREE.Vector3(0, 0.84, 0.0));
-        targetLook = body.localToWorld(new THREE.Vector3(0, -0.5, 20)); // ~4 degrees down
+        targetPos = body.localToWorld(new THREE.Vector3(...DRIVER_CAM.eye));
+        targetLook = body.localToWorld(new THREE.Vector3(...DRIVER_CAM.look));
         stiffness = 1000;
         break;
       }
@@ -125,8 +130,9 @@ export class CameraRig {
     } else cam.lookAt(this.look);
 
     // speed sensation: widen FOV a little at speed (not in TV view)
-    const base = this.mode === 'driver' ? DRIVER_FOV : this.baseFov;
-    const fovTarget = this.mode === 'tv' ? 35 : base + Math.min(speed / 90, 1) * 14;
+    const driver = this.mode === 'driver';
+    const base = driver ? DRIVER_CAM.fov : this.baseFov;
+    const fovTarget = this.mode === 'tv' ? 35 : base + Math.min(speed / 90, 1) * (driver ? DRIVER_CAM.speedFov : 14);
     cam.fov += (fovTarget - cam.fov) * (1 - Math.exp(-4 * dt));
     // shake on wall impacts / kerbs
     const rough = { kerb: 0.015, gravel: 0.03, sausage: 0.05 }[car.surface] ?? 0;
