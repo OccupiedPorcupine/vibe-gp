@@ -79,7 +79,8 @@ async function main() {
   const renderer = new THREE.WebGPURenderer({ antialias: true, forceWebGL: q.has('webgl') });
   renderer.setPixelRatio(1);
   renderer.setSize(W, H);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.NeutralToneMapping;
+  renderer.toneMappingExposure = 1.25; // (Neutral has no ACES 1/0.6 gain: this matches ACES's mean brightness)
   renderer.shadowMap.enabled = true;
   document.body.appendChild(renderer.domElement);
   await renderer.init();

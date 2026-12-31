@@ -126,7 +126,7 @@ async function start() {
   const minRatio = Math.min(maxRatio, GRAPHICS === 'low' ? 0.5 : 0.6);
   renderer.setPixelRatio(maxRatio);
   renderer.setSize(innerWidth, innerHeight);
-  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMapping = THREE.NeutralToneMapping;
   renderer.toneMappingExposure = 1.0;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -179,7 +179,7 @@ async function start() {
       // height; ~35% at 1 km, ~57% at 2 km, and all haze before the end of the terrain
       haze: 0.00042 * hazeK(),
       key: { dir: SUN_DIR, color: 0xfff2dd, intensity: 2.2 },
-      exposure: 1.0,
+      exposure: 1.15, // (Neutral tone mapping has no 1/0.6 gain like ACES: this matches ACES's mean brightness by day)
     },
     night: {
       sky: nightSkyNode(MOON_DIR),
@@ -189,7 +189,7 @@ async function start() {
       haze: 0.0006,
       // keep the overhead key restrained so white lines/kerbs don't bloom; the point-light pool supplies the pools & reflections
       key: { dir: FLOOD_DIR, color: 0xf4f6ff, intensity: 1.1 },
-      exposure: 1.0,
+      exposure: 1.4, // (and by night, where Neutral read about a third darker than ACES)
     },
   };
   scene.fogNode = hazeNode(sunDirU, nightU);
@@ -344,6 +344,7 @@ async function start() {
     keyDir = dir.map((v) => v / len);
     sun.color.copy(mixc(nk.color, mixc(0xff9a55, 0xfff2dd, k), ws));
     sun.intensity = 2.2 * lightK() * (0.78 + 0.22 * k) * ws + nk.intensity * n * (1 - ws);
+    renderer.toneMappingExposure = ATMOSPHERE.day.exposure + (ATMOSPHERE.night.exposure - ATMOSPHERE.day.exposure) * n; // the exposure follows the dusk (day to night)
     // grazing sun: bigger shadow biases so the long shadows neither acne nor float off their casters
     const grazing = Math.min(4, Math.max(1, 0.5 / Math.max(Math.sin(el * Math.PI / 180), 0.12)));
     sun.shadow.normalBias = 0.01 * grazing; // (from the day's base, the box's 0.0002 / 0.01 above)
