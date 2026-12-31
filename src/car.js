@@ -12,7 +12,7 @@ import { MOBILE } from './quality.js';
 import { applyDecals } from './decals.js';
 import { withRaceNumber } from './teams/livery.js';
 import { racerOf } from './drivers.js';
-import { useCarAsset, forgetCarAsset } from './carAsset.js';
+import { useCarAsset, forgetCarAsset, BLUR_REVS } from './carAsset.js';
 import {
   liveryMaterial, paintMaterial, carbonMaterial, carbonColor, CARBON_FINISH, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
 } from './materials.js';
@@ -914,6 +914,8 @@ export class Car {
     piece.traverse((o) => {
       o.layers.enable(0); // the part may be hidden by the LOD (setLod)
       if (o.userData.lodFrom) o.visible = false; // (a far tyre: the near one shows on the piece)
+      if (o.userData.spinDisc) o.visible = false; // (a wheel's speed blur: off the car it tumbles)
+      if (o.userData.spinBlur) o.userData.spinBlur = 0;
       if (o.userData.casts) o.castShadow = true; // off the car, the shadow stand-in doesn't cover it
     });
     part.matrixWorld.decompose(piece.position, piece.quaternion, piece.scale);
@@ -1225,7 +1227,17 @@ export class Car {
       w.steer.rotation.y = (w.front ? state.steerAngle : 0) + w.toe;
       w.steer.rotation.z = w.camber;
       w.steer.position.y = w.radius - w.drop;
-      w.spin.rotation.x += (state.speed / w.radius) * dt;
+      const spin = state.speed / w.radius; // rad/s
+      w.spin.rotation.x = (w.spin.rotation.x + spin * dt) % (2 * Math.PI);
+      // speed blur (the model file's wheels, src/carAsset.js): 0 to 1 with the turns a second
+      if (w.blurMeshes) {
+        const k = Math.min(1, Math.max(0, (Math.abs(spin) / (2 * Math.PI) - BLUR_REVS[0]) / (BLUR_REVS[1] - BLUR_REVS[0])));
+        const blur = k * k * (3 - 2 * k);
+        for (const m of w.blurMeshes) {
+          m.userData.spinBlur = blur;
+          if (m.userData.spinDisc) m.visible = blur > 0.01;
+        }
+      }
     }
     this.wheel?.steer(state.steerAngle);
     // body pitch under accel/brake, roll in corners (smoothed in physics), up to the
