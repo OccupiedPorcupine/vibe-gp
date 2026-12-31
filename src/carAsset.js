@@ -339,9 +339,12 @@ const POD = { x: 0.25, y: [0.1, 0.7], bin: 0.02, smooth: 8, k: 0.35 };
  * cross it. Sections per side, in POD.bin slices smoothed over POD.smooth slices either way.
  */
 function podAround(P, n) {
-  const zs = [];
-  for (let i = 0; i < n; i++) zs.push(P[i * 3 + 2]);
-  const z0 = Math.min(...zs), nb = Math.ceil((Math.max(...zs) - z0) / POD.bin) + 1;
+  let z0 = Infinity, z1 = -Infinity;
+  for (let i = 0; i < n; i++) {
+    z0 = Math.min(z0, P[i * 3 + 2]);
+    z1 = Math.max(z1, P[i * 3 + 2]);
+  }
+  const nb = Math.ceil((z1 - z0) / POD.bin) + 1;
   const bin = (z) => Math.min(nb - 1, Math.floor((z - z0) / POD.bin));
   const out = new Float32Array(n);
   for (const side of [1, -1]) {
