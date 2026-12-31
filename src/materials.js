@@ -281,7 +281,19 @@ export function landBlend(base, baseRough, detail = float(1)) {
   // and mipmapped colour is already weighted by coverage: add it, don't mix it in again
   // (which darkened every edge between land and plain ground)
   // (and in the shade of the trees, stands and buildings baked into the land: land.js bakeShade)
-  return { color: base.mul(t.oneMinus()).add(landSample.rgb.mul(grain)).mul(landShade).mul(detail), rough: mix(baseRough, float(0.9), t) };
+  let lc = landSample.rgb.mul(grain);
+  if (!MOBILE) {
+    // High: the 4 m raster is a flat colour per cell, so close up (inside ~120 m) add what it can't hold:
+    // ~6 m patches of growth and a ~0.4 m blade/crop texture. Only on vegetated land: the raster has no
+    // kind channel, so 'vegetated' is read from the colour (green above blue; tarmac, concrete and
+    // roofs are neutral) and the kinds get the same treatment.
+    const veg = smoothstep(0.012, 0.07, landSample.g.sub(landSample.b));
+    const near = smoothstep(130.0, 25.0, length(cameraPosition.sub(positionWorld))).mul(veg);
+    const patch = tnoise(positionWorld.xz, 0.16 / 16).g.sub(0.5);
+    const fine = tnoise(positionWorld.xz, 2.3 / 16).a.sub(0.5);
+    lc = lc.mul(patch.mul(0.9).add(fine.mul(0.5)).mul(near).add(1.0));
+  }
+  return { color: base.mul(t.oneMinus()).add(lc).mul(landShade).mul(detail), rough: mix(baseRough, float(0.9), t) };
 }
 
 /**
