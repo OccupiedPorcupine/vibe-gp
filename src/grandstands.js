@@ -1,16 +1,21 @@
 // Spectator grandstands: placed opposite the pits on the start straight and on the
 // outside of the biggest corners wherever there's room, each a stepped concrete stand
-// with coloured seats, a cantilevered roof, sponsor fascias and an instanced crowd.
+// with coloured seats, a cantilevered roof, sponsor fascias and a crowd: one picture of a
+// person per seat (an impostor: a quad turned to face the camera, from an atlas of rendered
+// people, src/crowdAtlas.js).
 import { MOBILE } from './quality.js';
 import * as THREE from 'three/webgpu';
 import {
-  color, float, vec2, vec3, uv, mix, step, fract, floor, abs, sin, time, attribute, positionLocal, positionWorld, cameraPosition, length, smoothstep, hash, bumpMap, max, normalLocal, transformDirection, modelWorldMatrix,
+  color, float, vec2, vec3, vec4, uv, mix, step, fract, floor, abs, sin, time, attribute, positionWorld, cameraPosition, length, smoothstep, hash, bumpMap, max, min, normalLocal, transformDirection, modelWorldMatrix,
+  positionGeometry, varying, normalize, dot, acos, sqrt, log2, dFdx, dFdy, texture, screenCoordinate, interleavedGradientNoise, cameraViewMatrix,
 } from 'three/tsl';
 import { ribbonGeometry } from './geometry.js';
 import { mergeGeometries } from './barriers.js';
 import { adBoardColor } from './ads.js';
 import { PIT } from './trackPath.js';
 import { simpleMaterial, tnoise, wallAlong } from './materials.js';
+import { CROWD_ATLAS } from './crowdAtlas.js';
+import { crowdTextures } from './sceneryAssets.js';
 
 const ROW_DEPTH = 0.85, ROW_RISE = 0.42, FRONT = 1.6; // front wall height above the floor
 const SEAT_PITCH = 0.55;
@@ -18,11 +23,11 @@ const AISLE_EVERY = 14, AISLE_WIDTH = 1.2;
 const SETBACK = 7; // gap from the barrier's concrete to the stand front (m)
 const PLINTH = 4; // structure reaches this far below the floor
 
-// shirt colours: team colours, flag colours and plenty of everyday ones
-const SHIRTS = [0xe10600, 0xdc0000, 0x1e41ff, 0x0b1f4b, 0xff8000, 0xf2f2f2, 0x111111, 0xf2c200, 0x6b6b6b,
-  0x2e7d32, 0x88c5ff, 0xc2185b, 0xffffff, 0x203a72, 0x8d6e63];
-const PANTS = [0x1c2433, 0x111111, 0x2f3b52, 0x6b5b45, 0x3a3a3a, 0xc8b99a];
-const SKIN = [0xf1d1b5, 0xe0ac69, 0xc68642, 0x8d5524, 0x5c3a21, 0xffdbac];
+// shirts: mostly everyday muted ones; fans in team colours sit together (TEAM_SHIRTS)
+const SHIRTS = [0x2b3442, 0x3c3f44, 0x6d7178, 0xd9d6cf, 0xc9bfa6, 0x5b6146, 0x9e3a32, 0x3f5f86, 0x1d1e21,
+  0x6a2e3a, 0x2f5f45, 0xc9a646, 0x8a8f9a, 0x9fc0dc, 0xf0eee8, 0x4a5a6a, 0xb8563a, 0x5a7fb0];
+const TEAM_SHIRTS = [0xc8160f, 0xe8771a, 0x2c47c4, 0x1a6b54, 0x15203f];
+const PANTS = [0x1f2a3d, 0x2f4b6e, 0x161719, 0x4b4f55, 0x8c7a5b, 0x2a2f26, 0xc9c2b0, 0x24324a];
 const SEATS = [0x1e41ff, 0xd81e1e, 0x1f7a3a, 0x8a8f96, 0xff8000, 0x1d2a4d];
 
 function rng(seed) {
@@ -270,25 +275,74 @@ function adMaterial() {
 }
 
 /**
- * Crowd: per-instance shirt, trousers and skin colours (instanced attributes), and the
- * excitable ones bounce. Geometry carries `part`: 0 shirt, 0.5 trousers, 1 skin.
- * The instance data are packed into three attributes (cTop: shirt + bounce phase, cLegs:
- * trousers + cheering, cSkin) and the geometry has no uvs: with the instance matrices,
- * and last frame's for the motion vectors of High's anti-aliasing (src/post.js), that's
- * WebGPU's limit of 8 vertex buffers.
+ * Crowd impostors: each spectator a quad (positionGeometry: x across the cell, y up from the
+ * floor) turned about its pivot to face the camera, showing the atlas cell nearest the angle it's
+ * seen from (a dither between the two nearest, which High's anti-aliasing smooths), mirrored when
+ * seen from their right. The atlas's mask tints the shirt and trousers per spectator; its normals
+ * light them. Per-instance data, in three attributes (with the geometry's position and normal,
+ * the instance matrices and last frame's for High's motion vectors, src/post.js: 7 of WebGPU's 8
+ * vertex buffers):
+ *   cA: shirt colour, and person + facing (the integer part the person in the atlas, the
+ *       fraction the yaw they face, 0..1 for -PI..PI)
+ *   cB: trouser colour, bounce phase
+ *   cP: pivot (in the mesh's frame, which is the world's), cheering (1: bounces)
  */
-function crowdMaterial() {
+function crowdMaterial(tex) {
+  const A = CROWD_ATLAS, NV = A.views.length, [CW, CH] = A.cellMetres;
   const m = new THREE.MeshStandardNodeMaterial();
-  const part = attribute('part', 'float');
-  const top = attribute('cTop', 'vec4'), legs4 = attribute('cLegs', 'vec4'), skin = attribute('cSkin', 'vec3');
-  const legs = step(0.25, part).mul(step(part, 0.75));
-  const head = step(0.75, part);
-  m.colorNode = mix(mix(top.xyz, legs4.xyz, legs), skin, head);
+  const cA = attribute('cA', 'vec4'), cB = attribute('cB', 'vec4'), cP = attribute('cP', 'vec4');
+  const person = floor(cA.w), yaw = fract(cA.w).mul(2 * Math.PI).sub(Math.PI);
+  const q = positionGeometry;
+  // vertex: towards the camera, about the vertical through the pivot
+  const toCam = cameraPosition.sub(modelWorldMatrix.mul(vec4(cP.xyz, 1)).xyz);
+  const t = normalize(vec3(toCam.x, 0, toCam.z.add(1e-5)));
+  const right = vec3(t.z, 0, t.x.negate());
+  const facing = vec3(sin(yaw), 0, yaw.cos());
+  // the view: degrees off their front over the step between views (views 0, 30, 60, 90)
+  const view = acos(dot(facing, t).clamp(-1, 1)).mul((NV - 1) / (Math.PI / 2)).min(NV - 1);
+  const side = facing.z.mul(t.x).sub(facing.x.mul(t.z)); // > 0: the camera on their left
+  const phase = cB.w, cheer = cP.w;
+  const bounce = max(sin(time.mul(9).add(phase.mul(40))), 0).mul(0.1).mul(cheer);
+  const sway = sin(time.mul(1.1).add(phase.mul(25))).mul(0.02).mul(q.y.div(CH)); // idle: a slow lean
+  m.positionNode = cP.xyz.add(right.mul(q.x.add(sway))).add(vec3(0, q.y.add(bounce), 0));
+  const vView = varying(view), vSide = varying(side), vRight = varying(right), vT = varying(t);
+  // fragment: the cell
+  const u = q.x.div(CW).add(0.5), v = q.y.div(CH);
+  const k0 = floor(vView);
+  const k = min(k0.add(step(interleavedGradientNoise(screenCoordinate.xy), smoothstep(0.2, 0.8, vView.sub(k0)))), NV - 1);
+  const mirrored = step(vSide, 0);
+  const idx = person.mul(NV).add(k);
+  const row = floor(idx.div(A.cols)), col = idx.sub(row.mul(A.cols));
+  const scale = vec2(1 / A.cols, 1 / A.rows);
+  const cellUv = vec2(mix(u, float(1).sub(u), mirrored), float(1).sub(v));
+  const auv = vec2(col, row).add(cellUv).mul(scale);
+  // mip level from the smooth cell coordinates (the dither and the mirror jump)
+  const gx = dFdx(vec2(u, v)).mul(scale), gy = dFdy(vec2(u, v)).mul(scale);
+  const texA = texture(tex.albedo, auv).grad(gx, gy), texB = texture(tex.mask, auv).grad(gx, gy);
+  // the smaller mip levels average the edges away: keep the coverage up with distance
+  const lod = log2(max(length(gx.mul(vec2(A.cols * 128, A.rows * 256))), length(gy.mul(vec2(A.cols * 128, A.rows * 256)))).max(1e-6));
+  m.opacityNode = texA.a.mul(lod.max(0).mul(0.55).add(1));
+  m.alphaTestNode = float(0.5);
+  const shirt = cA.xyz.mul(1.9), pants = cB.xyz.mul(1.7); // (the clothes are rendered light grey)
+  m.colorNode = texA.rgb.mul(mix(mix(vec3(1), shirt, texB.r), pants, texB.g));
+  const nx = texB.b.mul(2).sub(1).mul(float(1).sub(mirrored.mul(2))), ny = texB.a.mul(2).sub(1);
+  const nz = sqrt(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)).max(0));
+  m.normalNode = transformDirection(vRight.mul(nx).add(vec3(0, ny, 0)).add(vT.mul(nz)), cameraViewMatrix);
   m.roughnessNode = float(0.85);
-  const phase = top.w, cheering = legs4.w; // cheering: 1 = bounces
-  const bounce = max(sin(time.mul(9).add(phase.mul(40))), 0).mul(0.12).mul(cheering);
-  m.positionNode = positionLocal.add(vec3(0, bounce, 0));
+  m.metalnessNode = float(0);
   return m;
+}
+
+/** The crowd's quad: one atlas cell, its bottom edge the floor, centred on the pivot. */
+function impostorGeometry() {
+  const [w, h] = CROWD_ATLAS.cellMetres;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-w / 2, 0, 0, w / 2, 0, 0, w / 2, h, 0, -w / 2, h, 0], 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], 3));
+  g.setIndex([0, 1, 2, 0, 2, 3]);
+  // (turned about the vertical: the sphere round the cell covers every way it turns)
+  g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, h / 2, 0), Math.hypot(w / 2, h / 2));
+  return g;
 }
 
 // ---------------------------------------------------------------- geometry
@@ -299,30 +353,6 @@ function quad(a0, b0, a1, b1, n, uv0 = [0, 0], uv1 = [1, 1]) {
     a: k ? a1 : a0, b: k ? b1 : b0, na: n,
     uva: [k ? uv1[0] : uv0[0], uv0[1]], uvb: [k ? uv1[0] : uv0[0], uv1[1]],
   }));
-}
-
-/** A seated spectator facing -Z, origin on the tread under the seat. */
-function personGeometry() {
-  const parts = [];
-  const box = (w, h, d, x, y, z, part) => parts.push({ w, h, d, x, y, z, part });
-  box(0.4, 0.58, 0.26, 0, 0.77, 0.04, 0); // torso
-  box(0.44, 0.14, 0.2, 0, 0.98, 0.04, 0); // shoulders
-  box(0.2, 0.24, 0.22, 0, 1.22, 0.02, 1); // head
-  box(0.36, 0.14, 0.44, 0, 0.42, -0.18, 0.5); // thighs
-  box(0.32, 0.42, 0.12, 0, 0.21, -0.38, 0.5); // shins
-  box(0.1, 0.36, 0.1, 0.24, 0.62, -0.08, 0); // arms
-  box(0.1, 0.36, 0.1, -0.24, 0.62, -0.08, 0);
-  const geos = [], partArr = [];
-  for (const p of parts) {
-    const g = ribbonBox(p.w, p.h, p.d);
-    g.translate(p.x, p.y, p.z);
-    for (let k = 0; k < g.attributes.position.count; k++) partArr.push(p.part);
-    geos.push(g);
-  }
-  const geo = mergeGeometries(geos);
-  geo.deleteAttribute('uv'); // unused (see crowdMaterial)
-  geo.setAttribute('part', new THREE.Float32BufferAttribute(partArr, 1));
-  return geo;
 }
 
 /** Box without its bottom face (never seen), centred on the origin. */
@@ -400,6 +430,50 @@ function ribbonBoxAt(w, hgt, d, x, y, z) {
   return g;
 }
 
+// ---------------------------------------------------------------- crowd
+
+// the atlas's people by kind (src/crowdAtlas.js)
+const SEATED = [], CHEERING = [], STANDING = [];
+CROWD_ATLAS.people.forEach((p, i) => (p.cheer ? CHEERING : p.seated ? SEATED : STANDING).push(i));
+
+/**
+ * Fills a stand's seats: `people` gets each spectator's pivot and facing (world), atlas person,
+ * colours and animation. Fuller in the main stand (5-15 % of seats empty unless the circuit's
+ * list says otherwise); most sit, a few cheer or stand; fans in team colours sit in clusters.
+ */
+function seatCrowd(site, geo, frame, X, Z, rand, people) {
+  const { L, rows } = site;
+  const fill = site.fill ?? (site.main ? 0.94 : 0.87);
+  const pick = (a) => a[Math.floor(rand() * a.length)];
+  // a few blocks of fans, a team colour each
+  const clusters = [];
+  for (let k = Math.max(1, Math.round(L / 22)); k > 0; k--) {
+    clusters.push({ x: (rand() - 0.5) * L, r: rand() * rows, rad: 3 + rand() * 5, shirt: pick(TEAM_SHIRTS) });
+  }
+  const back = CROWD_ATLAS.pivotForward;
+  const p = new THREE.Vector3();
+  for (let r = 0; r < rows; r++) {
+    for (let x = -L / 2 + 0.4; x <= L / 2 - 0.4; x += SEAT_PITCH) {
+      if ((x + L / 2) % AISLE_EVERY < AISLE_WIDTH) continue;
+      if (rand() > fill) continue;
+      p.set(x + (rand() - 0.5) * 0.08, geo.yRow(r), r * ROW_DEPTH + 0.52 - back).applyMatrix4(frame);
+      // facing the track (local -Z), give or take
+      const j = (rand() - 0.5) * 0.5;
+      const fx = X.x * Math.sin(j) - Z.x * Math.cos(j), fz = X.z * Math.sin(j) - Z.z * Math.cos(j);
+      const kind = rand();
+      const person = kind < 0.06 ? pick(STANDING) : kind < 0.14 ? pick(CHEERING) : pick(SEATED);
+      let shirt = rand() < 0.12 ? pick(TEAM_SHIRTS) : pick(SHIRTS);
+      for (const c of clusters) {
+        if (Math.hypot(x - c.x, (r - c.r) * ROW_DEPTH) < c.rad && rand() < 0.7) shirt = c.shirt;
+      }
+      people.push({
+        x: p.x, y: p.y, z: p.z, yaw: Math.atan2(fx, fz), person, shirt, pants: pick(PANTS),
+        phase: rand(), cheer: CROWD_ATLAS.people[person].cheer ? 1 : 0,
+      });
+    }
+  }
+}
+
 // ---------------------------------------------------------------- builder
 
 /**
@@ -410,16 +484,17 @@ function ribbonBoxAt(w, hgt, d, x, y, z) {
 export function buildGrandstands(P, group, land = null) {
   const sites = chooseSites(P);
   if (!sites.length) return [];
-  const rand = rng(Math.round(P.length * 10));
+  const seed = Math.round(P.length * 10);
+  const rand = rng(seed); // the stands' seat colours
+  const crowdRand = rng(seed ^ 0x5bd1e995); // the crowd (its own, so the stands keep their colours whatever it draws)
   const concrete = concreteMaterial();
   const roofMat = roofMaterial();
   const steel = steelMaterial();
   // shared by every stand, so the stands can be drawn together (src/staticScene.js)
   const ads = adMaterial(), seats = seatMaterial();
   const seatColor = new THREE.Color();
-  const people = []; // { m: Matrix4, shirt, pants, skin, anim }
+  const people = []; // { x, y, z, yaw, person, shirt, pants, phase, cheer }
   const footprints = [];
-  const local = new THREE.Matrix4(), person = new THREE.Matrix4();
   sites.forEach((site, n) => {
     const { f, L, rows } = site;
     const geo = standGeometry(L, rows);
@@ -464,48 +539,32 @@ export function buildGrandstands(P, group, land = null) {
     group.add(stand);
     footprints.push({ ox: f.ox, oz: f.oz, ax: f.ax, az: f.az, dx: f.dx, dz: f.dz, L, depth: geo.depth, top: geo.roofTop }); // (top: the roof's highest point above the stand's floor)
 
-    // crowd: fuller in the main stand; each stand leans towards one colour (team fans)
-    const fill = site.fill ?? (site.main ? 0.92 : 0.8);
-    const favourite = SHIRTS[Math.floor(rand() * 5)];
-    for (let r = 0; r < rows; r++) {
-      for (let x = -L / 2 + 0.4; x <= L / 2 - 0.4; x += SEAT_PITCH) {
-        if ((x + L / 2) % AISLE_EVERY < AISLE_WIDTH) continue;
-        if (rand() > fill) continue;
-        const yaw = (rand() - 0.5) * 0.5;
-        local.makeRotationY(yaw).setPosition(x + (rand() - 0.5) * 0.08, geo.yRow(r), r * ROW_DEPTH + 0.52);
-        person.multiplyMatrices(frame, local);
-        const shirt = rand() < 0.3 ? favourite : SHIRTS[Math.floor(rand() * SHIRTS.length)];
-        people.push({
-          m: person.clone(),
-          shirt,
-          pants: PANTS[Math.floor(rand() * PANTS.length)],
-          skin: SKIN[Math.floor(rand() * SKIN.length)],
-          anim: [rand(), rand() < 0.18 ? 1 : 0],
-        });
-      }
-    }
+    if (!MOBILE) seatCrowd(site, geo, frame, X, Z, crowdRand, people);
   });
 
-  if (MOBILE) return footprints; // no crowd: over half of a circuit's triangles
-
-  const geo = personGeometry();
+  if (MOBILE) return footprints; // no crowd on Low
+  const tex = crowdTextures();
+  if (!tex || !people.length) return footprints; // (no page: the Node scripts)
   const count = people.length;
-  const top = new Float32Array(count * 4), legs = new Float32Array(count * 4), skin = new Float32Array(count * 3);
-  const c = new THREE.Color();
-  const crowd = new THREE.InstancedMesh(geo, crowdMaterial(), count);
+  const geo = impostorGeometry();
+  const cA = new Float32Array(count * 4), cB = new Float32Array(count * 4), cP = new Float32Array(count * 4);
+  const c = new THREE.Color(), m = new THREE.Matrix4();
+  const crowd = new THREE.InstancedMesh(geo, crowdMaterial(tex), count);
   people.forEach((p, k) => {
-    crowd.setMatrixAt(k, p.m);
-    c.setHex(p.shirt).toArray(top, k * 4);
-    top[k * 4 + 3] = p.anim[0];
-    c.setHex(p.pants).toArray(legs, k * 4);
-    legs[k * 4 + 3] = p.anim[1];
-    c.setHex(p.skin).toArray(skin, k * 3);
+    crowd.setMatrixAt(k, m.makeTranslation(p.x, p.y, p.z)); // (for the bounds: the material places them from cP)
+    c.setHex(p.shirt).toArray(cA, k * 4);
+    cA[k * 4 + 3] = p.person + Math.min(0.999, (p.yaw + Math.PI) / (2 * Math.PI));
+    c.setHex(p.pants).toArray(cB, k * 4);
+    cB[k * 4 + 3] = p.phase;
+    cP.set([p.x, p.y, p.z, p.cheer], k * 4);
   });
-  geo.setAttribute('cTop', new THREE.InstancedBufferAttribute(top, 4));
-  geo.setAttribute('cLegs', new THREE.InstancedBufferAttribute(legs, 4));
-  geo.setAttribute('cSkin', new THREE.InstancedBufferAttribute(skin, 3));
+  geo.setAttribute('cA', new THREE.InstancedBufferAttribute(cA, 4));
+  geo.setAttribute('cB', new THREE.InstancedBufferAttribute(cB, 4));
+  geo.setAttribute('cP', new THREE.InstancedBufferAttribute(cP, 4));
   crowd.computeBoundingSphere();
   crowd.receiveShadow = true;
+  crowd.visible = false; // until the atlas is in
+  tex.ready.then((ok) => { crowd.visible = ok; });
   group.add(crowd);
   return footprints;
 }
