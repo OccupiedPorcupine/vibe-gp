@@ -40,7 +40,7 @@
 #  - decimates to the triangle budget and scales the textures down;
 #  - exports a .glb (run gltfpack on it afterwards for Meshopt / KTX2).
 import bpy, bmesh, sys, json, math
-from mathutils import Vector, Matrix, kdtree
+from mathutils import Vector, Matrix, Quaternion, kdtree
 
 argv = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else []
 def arg(name, default=None):
@@ -782,6 +782,86 @@ def add_spokes(ob, s):
         f.material_index = slot
     bmesh.ops.recalc_face_normals(bm, faces=faces[32:])  # (not the barrel's: it faces inwards)
     bm.to_mesh(me); bm.free(); me.update()
+# Each wheel's parts turned and centred on the spin axis (x through the hub), after the decimation
+# (which moves their extremes). In the source the front wheels are tilted 2.2 degrees off x (tyre,
+# rim and nut alike) and their rims sit 6 mm off centre (nut and screws 2 to 5 mm); spun about x,
+# a face then swings sideways and an edge up and down every turn, the wobble seen at any speed.
+# A round part's axis is found by the line fit of a surface of revolution (every facet's normal line
+# meets the axis: (a x n).(p - c) = 0, area weighted, least squares in a = (1, ay, az) and
+# c = (0, cy, cz), three Gauss-Newton steps); the part is turned about the hub until that axis is x
+# (three passes), then moved so its extent across the axle is centred on it. The hub's parts (the
+# nut, its castellations defeat the fit; the screws, a ring of bolts and a pin) turn with the rim
+# they are fixed to. scripts/asset-check.mjs measures the same.
+# (A vertex two materials share moves with the first.)
+ROUND_WHEEL_PARTS = ('_tire', 'wheel_rim', 'wheel_cover')
+def revolution_axis(me, polys):
+    F = [(p.center.copy(), p.normal.copy(), p.area) for p in polys if p.area > 0]
+    q = [0.0, 0.0, 0.0, 0.0]
+    def g(q, f):
+        a = Vector((1, q[0], q[1])); c = Vector((0, q[2], q[3]))
+        return a.cross(f[1]).dot(f[0] - c)
+    for _ in range(3):
+        M = [[0.0] * 5 for _ in range(4)]
+        for f in F:
+            r = g(q, f)
+            J = []
+            for k in range(4):
+                t = q[:]; t[k] += 1e-6
+                J.append((g(t, f) - r) / 1e-6)
+            for i in range(4):
+                for j in range(4):
+                    M[i][j] += f[2] * J[i] * J[j]
+                M[i][4] -= f[2] * J[i] * r
+        for i in range(4):
+            p_ = max(range(i, 4), key=lambda k: abs(M[k][i]))
+            M[i], M[p_] = M[p_], M[i]
+            for k in range(4):
+                if k != i:
+                    f_ = M[k][i] / M[i][i]
+                    for j in range(i, 5):
+                        M[k][j] -= f_ * M[i][j]
+        q = [q[i] + M[i][4] / M[i][i] for i in range(4)]
+    return Vector((1, q[0], q[1])).normalized()
+
+RESHAPE['wheelSquaring'] = {}
+for name, (ob, _) in parts.items():
+    if not name.startswith('wheel'):
+        continue
+    me = ob.data
+    slots = [sl.material.name if sl.material else '' for sl in ob.material_slots]
+    owner = {}
+    for poly in me.polygons:
+        for i in poly.vertices:
+            owner.setdefault(i, poly.material_index)
+    groups = {slot: [me.vertices[i] for i, m in owner.items() if m == k] for k, slot in enumerate(slots)}
+    groups = {slot: vs for slot, vs in groups.items() if vs}
+    turned, done = {}, {}
+    round_ = {slot: any(k in slot for k in ROUND_WHEEL_PARTS) for slot in groups}
+    for slot, vs in sorted(groups.items(), key=lambda kv: not round_[kv[0]]):
+        if round_[slot]:
+            k = slots.index(slot)
+            polys = [p for p in me.polygons if p.material_index == k]
+            q = Quaternion()
+            for _ in range(3):
+                dq = revolution_axis(me, polys).rotation_difference(Vector((1, 0, 0)))
+                for v in vs:
+                    v.co = dq @ v.co
+                me.update()
+                q = dq @ q
+            turned[slot] = q
+        else:
+            q = turned.get('wheel_rim', Quaternion())
+            for v in vs:
+                v.co = q @ v.co
+        cy = (min(v.co.y for v in vs) + max(v.co.y for v in vs)) / 2
+        cz = (min(v.co.z for v in vs) + max(v.co.z for v in vs)) / 2
+        for v in vs:
+            v.co.y -= cy
+            v.co.z -= cz
+        done[slot] = {'turned': round(math.degrees(q.angle), 2), 'moved': [round(cy * 1000, 1), round(cz * 1000, 1)], 'round': round_[slot]}
+    me.update()
+    RESHAPE['wheelSquaring'][name] = done
+
 for name in ('wheelFL', 'wheelFR'):
     add_spokes(parts[name][0], 1 if name.endswith('L') else -1)
 
