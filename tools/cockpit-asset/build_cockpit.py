@@ -444,7 +444,7 @@ WRIST_POSE = (0, 0, 0)
 # where the hand sits on the left grip: how far along it (0 top .. 1 bottom), and the turn of the
 # hand about it (degrees: 0 puts the wrist straight out towards the driver and to the side, by
 # HAND_OUT)
-HAND_AT = 0.42
+HAND_AT = L['GRIP']['hand']
 HAND_TURN = 0.0
 HAND_OUT = 0.45
 # the driver reclined in the wheel frame (rad: the seat's recline and the wheel's own lean)
@@ -630,6 +630,8 @@ def build_arm():
     dl = bm.verts.layers.deform.verify()
     groups = ['upper_L', 'fore_L', 'hand_L']
     for v in bm.verts:
+        # (the mesh comes with MakeHuman's own weights, by its groups' indices: off with them)
+        v[dl].clear()
         w = weights.get(v.index)
         if w:
             for gi, g in enumerate(groups):

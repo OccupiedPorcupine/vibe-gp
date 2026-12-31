@@ -21,12 +21,14 @@ export const OUTLINE = [
 ];
 // the grips: a sculpted rubber handle down each side, along `path` (the right one; mirrored),
 // an oval section `half` m across (out from the wheel, front to back) centred `z` behind the
-// body's middle, with `ridges` finger ridges on the back
+// body's middle, with `ridges` finger ridges on the back; the hands hold it `hand` of the way down
+// the path
 export const GRIP = {
   path: [[0.138, 0.07], [0.149, 0.04], [0.154, 0.0], [0.153, -0.04], [0.146, -0.08], [0.134, -0.098]],
   half: [0.02, 0.023],
   z: 0.007,
   ridges: 4,
+  hand: 0.42,
 };
 // the display: shift lights over the screen, in a raised bezel
 export const PANEL = { w: 0.152, h: 0.088, y: 0.022 };
