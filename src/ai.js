@@ -346,11 +346,15 @@ const LOCK_LIFT = { steer: 0.5, slide: 0.9, off: 2, brake: 0.3 }; // full lock, 
 const COLD_CAUTION = 0.2; // grip the AI gives up on a fresh set still short of its window (see tyreGrip)
 const COLD_FROM = 85, COLD_SPAN = 13; // tread (C) below which the caution starts, and how far under it reaches in full
 /**
- * TYRETEMP=1 (or ?tyretemp=1): the AI's grip allowance for the tread temperature is taken against the temperature the profile was
- * learned at (LEARN_TEMP: the learner car's coldest wheel per 100 m, src/tracks/learnTemp.js), not against a medium that is always at
- * its best. Off by default. `cap`: a tread hotter than the learner's gives no extra speed.
+ * The AI's grip allowance for the tread temperature is taken against the temperature the profile was learned at (LEARN_TEMP: the
+ * learner car's coldest wheel per 100 m, src/tracks/learnTemp.js, written by ai-learn), not against a medium that is always at its best:
+ * race cars run cooler than the lone learner on the first lap, in traffic and after a stop, and the profile's corner speeds assume
+ * its warmer grip. On; `?tyretemp=0` (TYRETEMP=0 in the scripts) is the old allowance, as is a circuit with no table. `cap`
+ * (TYRETEMP_CAP=1): a tread hotter than the learner's gives no extra speed. `caution` (TYRETEMP_CAUTION=1, for the tests): the
+ * pit-set caution is kept as well, though the temperature term measures the cold tyre directly.
  */
-export const TYRE_TEMP = { on: !!(globalThis.process?.env?.TYRETEMP || /[?&]tyretemp\b/.test(globalThis.location?.search ?? '')), cap: !globalThis.process?.env?.TYRETEMP_HOT };
+const tt = (k) => globalThis.process?.env?.[k];
+export const TYRE_TEMP = { on: !(tt('TYRETEMP') === '0' || /[?&]tyretemp=0\b/.test(globalThis.location?.search ?? '')), cap: !!tt('TYRETEMP_CAP'), caution: !!tt('TYRETEMP_CAUTION') };
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 /**
@@ -1614,8 +1618,9 @@ export class AIDriver {
       if (TYRE_TEMP.cap && r > 1) r = 1;
       let g = c.grip * r;
       if (g > 1) g = 1 + (g - 1) * SOFT_USE;
-      const [cl] = TYRE.cliff, tt = Math.min(1, Math.max(0, (wear - TYRE_CARE_FROM) / (cl - TYRE_CARE_FROM)));
-      return g * (1 - (1 - wearGrip(wear)) * (this.style.tyreCare + (1 - this.style.tyreCare) * tt * tt * (3 - 2 * tt)));
+      const [cl] = TYRE.cliff, u = Math.min(1, Math.max(0, (wear - TYRE_CARE_FROM) / (cl - TYRE_CARE_FROM)));
+      const caution = TYRE_TEMP.caution && this.pitSet ? COLD_CAUTION * Math.min(1, Math.max(0, (COLD_FROM - cold) / COLD_SPAN)) : 0;
+      return g * (1 - caution) * (1 - (1 - wearGrip(wear)) * (this.style.tyreCare + (1 - this.style.tyreCare) * u * u * (3 - 2 * u)));
     }
     let warm = tempGrip(cold, c.tOpt) / tempGrip(cold, COMPOUNDS.medium.tOpt);
     if (warm < 1) warm **= 1 + 2 * Math.min(1, Math.max(0, (c.tOpt - 10 - cold) / 25));
