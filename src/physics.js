@@ -286,6 +286,19 @@ export const ENGINE = {
   shiftCut: 0.6, // share of the drive torque during an upshift
 };
 
+// Engine temperature (°C, the coolant): it settles at the air plus a rise set by the load, over the cooling the
+// airflow and the radiators give (damage.cooling: crushed sidepods cool less): about 105 °C flat out at speed on a
+// sound car, hotter slowly, cooler lifting. De-rated and worn from damage.js tDerate / tCritical, only with damage on.
+const ENGINE_TEMP = {
+  start: 85, // °C after a reset
+  ambient: 35,
+  rise: 70, // °C above ambient at full load with full cooling
+  idleLoad: 0.25, // share of the load at no throttle
+  flowIdle: 0.55, // share of the cooling flow standing still; the rest comes with speed ...
+  flowSpeed: 60, // ... up to this many m/s
+  tau: 60, // s the temperature takes to settle
+};
+
 /** Engine power (W) at `rpm`, full throttle (ICE + MGU-K). */
 export function enginePower(rpm) {
   const E = ENGINE;
@@ -467,6 +480,8 @@ export class CarPhysics {
     this.startFuel ??= FUEL.ref; // kg after a reset (a race sets it, and fuelScale, from its distance)
     this.fuelScale ??= 0; // fuel burn rate multiplier: 0 = none (alone)
     this.setFuel(this.startFuel);
+    this.engineTemp = ENGINE_TEMP.start; // °C
+    this.heatDerate = 1; // power share left from overheating (damage on)
     this.brakeTemp = [BRAKES.start, BRAKES.start]; // °C: front, rear axle
     this.brakeMu = this.brakeTemp.map(brakeMu);
     this.brakeHeat = [0, 0]; // J put in since the last step
@@ -578,6 +593,7 @@ export class CarPhysics {
     const h = dt / n;
     this.dmgAero = this.damage.aero;
     if (this.damageOn) this.damage.step(dt); // a punctured tyre leaks, a damaged one may start to
+    this.updateEngineTemp(dt);
     this.tcActive = false;
     this.absActive = false;
     for (let k = 0; k < n; k++) {
@@ -1013,7 +1029,7 @@ export class CarPhysics {
         const ratio = E.ratios[this.gearIdx - 1] * E.finalDrive;
         // revs from the rear wheels; below the clutch's slip revs the clutch slips
         const revs = Math.max((wRear * ratio * 30) / Math.PI, E.idle + (E.launch - E.idle) * this.throttle);
-        const pw = da.power; // engine / gearbox damage, overheating from crushed sidepods
+        const pw = da.power * this.heatDerate; // engine / gearbox damage, overheating from crushed sidepods (radiators)
         const cut = this.shiftCutTimer > 0 ? E.shiftCut : 1;
         axleTorque = this.throttle * pw * cut * Math.min(P.maxAxleTorque, engineTorque(revs) * ratio * P.drivetrainEff);
         if (this.tc) axleTorque = Math.min(axleTorque, (W[2].capX + W[3].capX) * D.rearRadius) * this.tcGain;
@@ -1447,6 +1463,16 @@ export class CarPhysics {
     }
   }
 
+  /** The engine's temperature (see ENGINE_TEMP) and, with damage on, what it costs. */
+  updateEngineTemp(dt) {
+    const T = ENGINE_TEMP;
+    const flow = T.flowIdle + (1 - T.flowIdle) * Math.min(1, Math.max(0, this.speed) / T.flowSpeed);
+    const cooling = this.damageOn ? this.damage.cooling : 1;
+    const target = T.ambient + (T.rise * (T.idleLoad + (1 - T.idleLoad) * this.throttle)) / (flow * cooling);
+    this.engineTemp += (target - this.engineTemp) * (1 - Math.exp(-dt / T.tau));
+    this.heatDerate = this.damageOn ? this.damage.overheat(this.engineTemp, dt) : 1;
+  }
+
   /** The automatic gearbox (see ENGINE), and the engine's revs for the HUD and the sound. */
   updateGearbox(dt) {
     const E = ENGINE;
@@ -1455,14 +1481,17 @@ export class CarPhysics {
     // engine revs per unit of gearbox ratio, from the driven wheels (wheelspin shows on the revs)
     const k = (Math.max(0, (this.wheels[2].omega + this.wheels[3].omega) / 2) * E.finalDrive * 30) / Math.PI;
     let g = this.gearIdx;
+    const top = this.damageOn ? 8 - this.damage.gearsLost : 8; // a hurt gearbox has lost its top gears
+    const shiftTime = this.damageOn ? E.shiftTime * this.damage.shiftSlow : E.shiftTime;
+    if (g > top) g = top;
     if (this.shiftTimer === 0) {
-      if (g < 8 && k * E.ratios[g - 1] >= E.upshift) {
+      if (g < top && k * E.ratios[g - 1] >= E.upshift) {
         g++;
         this.shiftCutTimer = E.cutTime;
       } else if (g > 1 && k * E.ratios[g - 2] < E.downshift) g--;
       if (g !== this.gearIdx) {
         this.gearIdx = g;
-        this.shiftTimer = E.shiftTime;
+        this.shiftTimer = shiftTime;
       }
     }
     this.gear = this.speed < -0.5 ? 'R' : g;
