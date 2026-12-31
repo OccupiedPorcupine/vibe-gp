@@ -108,11 +108,28 @@ export function forgetCarAsset(car) {
 /**
  * Once per file: undo gltfpack's position quantization (it puts a dequantizing transform on a
  * child of each named node) so each mesh's own positions are metres in the car frame again, as
- * the livery paint and the decals need; mark what every car shares.
+ * the livery paint and the decals need; mark what every car shares. A node with more than one
+ * material loads as a group of meshes with the transform on the group, so each mesh takes the
+ * whole transform from its named node down, and the groups between are reset.
  */
 function prepare(scene) {
   scene.updateMatrixWorld(true);
   const m = new THREE.Matrix4();
+  const groups = [];
+  for (const top of scene.children) {
+    const inv = top.matrixWorld.clone().invert();
+    top.traverse((o) => {
+      if (o === top) return;
+      if (o.isMesh) o.userData.fromTop = inv.clone().multiply(o.matrixWorld); // mesh -> named node
+      else groups.push(o);
+    });
+  }
+  for (const g of groups) {
+    g.position.set(0, 0, 0);
+    g.quaternion.identity();
+    g.scale.set(1, 1, 1);
+    g.updateMatrix();
+  }
   scene.traverse((o) => {
     if (!o.isMesh) return;
     // the file's vertex data is quantized (KHR_mesh_quantization: integer positions, normals
@@ -125,7 +142,8 @@ function prepare(scene) {
       for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f.array[i * a.itemSize + c] = get[c].call(a, i);
       g.setAttribute(name, f);
     }
-    o.updateMatrix();
+    o.matrix.copy(o.userData.fromTop ?? o.matrix);
+    delete o.userData.fromTop;
     if (!o.matrix.equals(m.identity())) {
       const pos = o.geometry.attributes.position;
       const f = new THREE.Float32BufferAttribute(pos.count * 3, 3);
