@@ -7,7 +7,8 @@
 //   build's Content Security Policy doesn't allow WebAssembly
 // - every node is a car.parts id (src/carParts.js) or one of the few that ride on one, and the
 //   painted ones say which livery part paints them
-// - the wheel nodes sit on the wheel centres of src/car.js WHEELS (within 1 mm)
+// - the wheel nodes sit on the wheel centres of src/car.js WHEELS (within 1 mm), each with its
+//   tyre and rim; the front ones with no wheel cover (2026) but spokes (stage 4)
 // - the 2026 shape (stage 2): the body without its wheels at most 1.9 m wide (the wheels sit
 //   on the game's track, src/car.js WHEELS), the front wing FRONT_WING_SPAN across its
 //   endplates, and no beam wing (no node of that name, nothing of the rear wing between the
@@ -97,6 +98,16 @@ for (const id of PAINTED) {
   const w = WHEELS[i];
   const d = Math.hypot(t[0] - w.y, t[1] - w.r, t[2] - w.x);
   check(`wheel${c} on its hub`, d < 0.001, `off by ${(d * 1000).toFixed(1)} mm`);
+  // stage 4: the file's tyre and rim on every wheel; no wheel cover on the front ones (2026: the
+  // front wheel covers are gone), whose open rim has spokes and a barrel instead
+  const mats = new Set();
+  const walk = (k) => {
+    for (const p of k.mesh !== undefined ? json.meshes[k.mesh].primitives : []) mats.add(json.materials[p.material]?.name);
+    for (const ch of k.children ?? []) walk(json.nodes[ch]);
+  };
+  if (n) walk(n);
+  check(`wheel${c} has its tyre and rim`, [...mats].some((m) => /_tire$/.test(m)) && mats.has('wheel_rim'), [...mats].join(', '));
+  if (w.front) check(`wheel${c} has no cover, and spokes`, ![...mats].some((m) => /wheel_cover/.test(m)) && mats.has('rim_spokes'), [...mats].join(', '));
 });
 
 // the 2026 shape: vertex positions of a top-level node in the car frame (the file's geometry is
