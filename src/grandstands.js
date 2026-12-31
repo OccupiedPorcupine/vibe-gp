@@ -4,7 +4,7 @@
 import { MOBILE } from './quality.js';
 import * as THREE from 'three/webgpu';
 import {
-  color, float, vec2, vec3, uv, mix, step, fract, floor, abs, sin, time, attribute, positionLocal, positionWorld, cameraPosition, length, smoothstep, hash, bumpMap, max,
+  color, float, vec2, vec3, uv, mix, step, fract, floor, abs, sin, time, attribute, positionLocal, positionWorld, cameraPosition, length, smoothstep, hash, bumpMap, max, normalLocal, transformDirection, modelWorldMatrix,
 } from 'three/tsl';
 import { ribbonGeometry } from './geometry.js';
 import { mergeGeometries } from './barriers.js';
@@ -185,10 +185,10 @@ function concreteMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld, near = standNear();
   const blotch = tnoise(p.xz, 0.12).r.mul(0.6).add(tnoise(p.xz, 0.7).g.mul(0.4)); // ~1-8 m stains
-  const streak = smoothstep(0.5, 0.72, tnoise(vec2(standAcross().mul(1.3), p.y.mul(0.12)), 1.0).g); // rain runs
+  const streak = smoothstep(0.6, 0.78, tnoise(vec2(standAcross().mul(1.3), p.y.mul(0.12)), 1.0).g); // rain runs, sparse
   const fine = tnoise(vec2(standAcross().mul(3.0), p.y.mul(3.0)), 0.3).a; // pits, ~10 cm
   let c = color(0xbdb9b0).mul(blotch.sub(0.5).mul(0.35).add(1.0));
-  c = mix(c, color(0x6f6c64), streak.mul(0.35).mul(near.mul(0.6).add(0.4)));
+  c = mix(c, color(0x6f6c64), streak.mul(0.28).mul(near.mul(0.6).add(0.4)));
   m.colorNode = c;
   m.roughnessNode = float(0.85).add(fine.sub(0.5).mul(0.1));
   m.metalnessNode = float(0.0);
@@ -196,15 +196,26 @@ function concreteMaterial() {
   return m;
 }
 
-/** Roof sheeting: painted metal, dusty where it hasn't been rained on, streaked, a little glossier in the clean parts. */
+/**
+ * Roof sheeting: painted metal. The top gets only a light dusting; the underside, the only side
+ * seen from the track, gets grime and damp at the sides, the front lip and, lighter, the back (the beams' own steel is the steel material; uv runs 0..1 across
+ * the whole roof: u along it, v from the back to the front edge), darker and more matte there, patchy.
+ */
 function roofMaterial() {
   if (MOBILE) return simpleMaterial(0xe4e6e8, 0.45, 0.3);
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld, near = standNear();
-  const dust = smoothstep(0.45, 0.65, tnoise(p.xz, 0.2).r.mul(0.6).add(tnoise(p.xz, 0.9).b.mul(0.4)));
-  const streak = smoothstep(0.55, 0.75, tnoise(vec2(standAcross().mul(0.9), p.y.mul(0.2)), 1.0).g);
-  m.colorNode = mix(mix(color(0xe9ebed), color(0xb9b6ac), dust.mul(0.5)), color(0x8c8a84), streak.mul(0.25).mul(near));
-  m.roughnessNode = mix(float(0.38), float(0.65), dust);
+  const n = transformDirection(normalLocal, modelWorldMatrix);
+  const under = step(n.y, float(-0.3)); // facing down
+  const u = uv().x, v = uv().y;
+  const dust = smoothstep(0.5, 0.7, tnoise(p.xz, 0.2).r.mul(0.6).add(tnoise(p.xz, 0.9).b.mul(0.4))).mul(0.3);
+  // damp where the roof ends: its two sides and the front lip (v = 0 is the leading edge with the fascia, v = 1 the back against the stand), a lighter band at the back
+  const edge = max(smoothstep(0.75, 1.0, abs(u.mul(2.0).sub(1.0))), max(smoothstep(0.25, 0.0, v), smoothstep(0.88, 1.0, v).mul(0.5)))
+  const blot = tnoise(p.xz, 0.4).g;
+  const damp = edge.mul(smoothstep(0.3, 0.6, blot).mul(0.7).add(0.3)).add(smoothstep(0.5, 0.75, blot).mul(0.25)).clamp(0, 1).mul(under).mul(near.mul(0.6).add(0.4));
+  const base = mix(color(0xe9ebed), color(0xb9b6ac), dust.mul(float(1).sub(under)));
+  m.colorNode = mix(base, color(0x6c6a62), damp.mul(0.65));
+  m.roughnessNode = mix(float(0.4), float(0.75), damp.add(dust));
   m.metalnessNode = float(0.3);
   return m;
 }
