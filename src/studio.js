@@ -9,6 +9,7 @@
 //   &aero=1: active aero in straight-line mode (flaps open); &explode=0.4: the parts spread apart;
 //   &compound=soft|medium|hard: the tyres fitted (their sidewall markings);
 //   &damage=1: a damaged car with its broken parts beside it (see damageTest);
+//   &damagepanel=1: sliders for every damage level (CarDamage, with cascades: switch them off in the panel) and tick boxes for lost wheels (see damagePanel);
 //   &boxes=1: the collision boxes and damage points over it
 //   &debrischeck=1 (not with &car=code): skinning leaves every debris box where it was, torn-off parts are whole at each level (see debrisCheck)
 //   &decalcheck=1 (not with &car=code): the wings' sponsor decals land on the file's parts (see decalCheck)
@@ -27,7 +28,7 @@ import { skyNode } from './materials.js';
 import { setDecalResolution } from './decals.js';
 import { GTCar } from './gtCar.js';
 import { BOXES } from './carShape.js';
-import { PARTS } from './damage.js';
+import { PARTS, CarDamage } from './damage.js';
 import { COMPOUNDS } from './tyres.js';
 import { SHOT_VIEWS, SHOT_ORDER } from './carShots.js';
 import { carAssetWanted, carAssetSettled, HINGED, decalCover } from './carAsset.js';
@@ -130,6 +131,7 @@ async function main() {
   if (q.has('aero') && car.setActiveAero) car.setActiveAero(+q.get('aero') || 1); // active aero opened
   if (q.has('explode') && car.parts) explode(car, +q.get('explode') || 0.4);
   if (q.has('damage') && car.setDamage) damageTest(car, scene);
+  if (q.has('damagepanel') && car.setDamage) damagePanel(car, scene, () => window.__studio?.draw?.());
   if (q.has('boxes') && !gt) scene.add(collisionBoxes());
 
   const names = view === 'grid' ? GRID : view === 'detail' ? DETAIL : view === 'shots' ? SHOTS : [view];
@@ -238,6 +240,62 @@ function damageTest(car, scene) {
     p.obj.position.set(i % 2 ? -1.6 : 1.6, 0.15, 1.8 - i * 1.1);
     p.obj.rotation.set(0, 0, 0);
   });
+}
+
+/**
+ * &damagepanel=1: a slider for each damage level (a wing half, the rear wing, floor edges, sidepods, mirrors, suspension
+ * corners, tyres, the engine) and a box for each wheel torn off, applied to a real CarDamage (so the cascades of
+ * damage.js run: untick "cascades" to see each level alone) and shown on the car as in the game (car.setWing /
+ * setDamage). The torn-off parts lie beside the car. window.__damagePanel(levels) sets them from a script:
+ * { wing0: 0.8, sidepod1: 1, engine: 0.6, wheel2: true, cascades: false }.
+ */
+const PANEL_FIELDS = [
+  ['wing', 2, 'front wing'], ['rearWing', 1, 'rear wing'], ['floor', 2, 'floor edge'], ['sidepod', 2, 'sidepod'], ['mirror', 2, 'mirror'],
+  ['suspension', 4, 'suspension'], ['tyre', 4, 'tyre'], ['engine', 1, 'engine'],
+];
+function damagePanel(car, scene, redraw) {
+  scene.add(car.debris);
+  const state = { vel: { x: 0, z: 0 }, yaw: 0, position: { x: 0, z: 0 } };
+  const levels = {};
+  const apply = () => {
+    const d = new CarDamage();
+    if (levels.cascades === false) d.cascade = () => {};
+    for (const [field, n] of PANEL_FIELDS) {
+      for (let i = 0; i < n; i++) {
+        const v = levels[n === 1 ? field : field + i] ?? 0;
+        if (v > 0) d.add(field, n === 1 ? null : i, v);
+      }
+    }
+    for (let c = 0; c < 4; c++) if (levels['wheel' + c]) d.loseWheel(c);
+    // start from a clean car each time: pieces from the last setting go, the parts are put back
+    for (const p of car.pieces.splice(0)) { car.debris.remove(p.obj); p.dispose?.(); }
+    car.setDamage(new CarDamage(), state, 0);
+    car.setWing(new CarDamage(), 'car', state);
+    car.setWing(d, 'car', state);
+    car.setDamage(d, state, 0);
+    car.pieces.forEach((p, i) => { p.obj.position.set(i % 2 ? -1.6 : 1.6, 0.15, 1.8 - i * 1.1); p.obj.rotation.set(0, 0, 0); });
+    window.__damagePanelState = { levels: { ...levels }, gone: d.components().filter((c) => c.gone).map((c) => c.id), pieces: car.pieces.length };
+    redraw?.();
+  };
+  window.__damagePanel = (set) => { Object.assign(levels, set); apply(); return window.__damagePanelState; };
+  const box = document.createElement('div');
+  box.style.cssText = 'position:fixed;left:8px;top:8px;background:#000b;color:#fff;font:11px sans-serif;padding:8px;border-radius:6px;max-height:96vh;overflow:auto;z-index:10';
+  const row = (label, input) => { const r = document.createElement('label'); r.style.cssText = 'display:flex;gap:6px;align-items:center;margin:1px 0'; const t = document.createElement('span'); t.style.width = '110px'; t.textContent = label; r.append(t, input); box.append(r); };
+  const check = (key, label, on = false) => { const c = document.createElement('input'); c.type = 'checkbox'; c.checked = on; c.oninput = () => { levels[key] = c.checked; apply(); }; row(label, c); };
+  check('cascades', 'cascades', true);
+  levels.cascades = true;
+  for (const [field, n, name] of PANEL_FIELDS) {
+    for (let i = 0; i < n; i++) {
+      const key = n === 1 ? field : field + i;
+      const r = document.createElement('input');
+      r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.01; r.value = 0;
+      r.oninput = () => { levels[key] = +r.value; apply(); };
+      row(n === 1 ? name : `${name} ${['FL', 'FR', 'RL', 'RR'].slice(0, n === 4 ? 4 : 0)[i] ?? ['L', 'R'][i]}`, r);
+    }
+  }
+  for (let c = 0; c < 4; c++) check('wheel' + c, `wheel ${['FL', 'FR', 'RL', 'RR'][c]} off`);
+  document.body.append(box);
+  apply();
 }
 
 /**
