@@ -6,9 +6,9 @@
 // at -z, towards the driver). In the car, the wheel's centre sits at AT (body frame), the frame
 // turned about x by LEAN (top forward, the face tipped up towards the eyes).
 
-// centre of the wheel, and how far it leans back towards the driver's eyes: low and close, for
-// the driver view's seated eye (camera.js DRIVER_CAM)
-export const AT = [0, 0.615, 0.33];
+// centre of the wheel, and how far it leans back towards the driver's eyes: low, a little over
+// 0.3 m in front of the driver view's eye (driverCam.js)
+export const AT = [0, 0.615, 0.44];
 export const LEAN = 0.32; // rad
 export const THICK = 0.026; // the carbon body
 export const FACE = -THICK / 2; // the face towards the driver
@@ -60,5 +60,5 @@ export const DISP = { w: 512, h: 296 };
 // The driver's arms (wheel frame): the shoulders (fixed; the left one, mirrored), and where the
 // elbows bend towards (the left one, mirrored): the model's arms are posed with them, and
 // wheel.js steer keeps the elbows bent the way the model's are
-export const SHOULDER = [0.2, -0.24, -0.45];
+export const SHOULDER = [0.2, -0.2, -0.4];
 export const ELBOW_POLE = [0.5, -1, 0];
