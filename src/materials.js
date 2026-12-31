@@ -5,6 +5,7 @@ import {
   positionWorld, positionWorldDirection, mx_noise_float, mx_fractal_noise_float, length, max,
   positionLocal, normalLocal, texture, attribute, cameraPosition, fwidth, bumpMap,
   positionGeometry, normalGeometry, normalWorld, uniform, mx_worley_noise_float, time, select, fog, atan, exp,
+  transformDirection, modelWorldMatrix,
 } from 'three/tsl';
 import { horizonTexture, horizonBase, horizonDist } from './horizon.js';
 import { landSample, landShade } from './land.js';
@@ -62,7 +63,7 @@ const NOISE_TEX = (() => {
   return t;
 })();
 /** Sample the noise texture at world xz `p` scaled by `s` (texture tiles per metre). */
-const tnoise = (p, s) => texture(NOISE_TEX, p.mul(s));
+export const tnoise = (p, s) => texture(NOISE_TEX, p.mul(s));
 
 /**
  * ~10 cm grain for tarmac and paving, in 0..1. Taken from the mipmapped noise texture
@@ -189,18 +190,64 @@ export function sausageMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const p = positionWorld.xz;
   const scuff = mx_fractal_noise_float(p.mul(2.5), 3).mul(0.5).add(0.5);
-  m.colorNode = mix(color(0xf2c400), color(0x6a5a2a), smoothstep(0.62, 0.9, scuff).mul(0.6));
-  m.roughnessNode = float(0.6);
+  let col = mix(color(0xf2c400), color(0x6a5a2a), smoothstep(0.62, 0.9, scuff).mul(0.6));
+  let rough = float(0.6);
+  if (!MOBILE) {
+    // (#355) chipped paint over grey concrete, rubber streaked along the hump, matte where chipped
+    const dist = length(cameraPosition.sub(positionWorld));
+    const near = smoothstep(60.0, 15.0, dist);
+    const chip = smoothstep(0.56, 0.62, tnoise(p, 1 / 5).r.mul(0.65).add(tnoise(p, 1.4).b.mul(0.35))).mul(near);
+    const rubber = smoothstep(0.45, 0.65, tnoise(vec2(uv().x, uv().y.mul(5.0)), 1 / 9).g).mul(near.mul(0.7).add(0.3));
+    col = mix(col, color(0x8d8b85), chip.mul(0.8));
+    col = mix(col, color(0x1a1918), rubber.mul(0.6));
+    rough = mix(mix(float(0.45), float(0.9), chip), float(0.65), rubber);
+  }
+  m.colorNode = col;
+  m.roughnessNode = rough;
   m.metalnessNode = float(0.0);
   return wetten(m, 0.78, 0.45, 0.18);
 }
 
-/** Kerbs: alternating stripes of two colours (red/white by default) along uv.x. */
+/**
+ * Kerbs: alternating stripes of two colours (red/white by default) along uv.x (metres along),
+ * uv.y = metres out from the track edge. Worn paint (#355): chips that show grey concrete
+ * underneath, black rubber streaked along the inside where tyres ride it (glossier where
+ * polished), dust on the outer edge, and a faint rib / chip bump near the camera. All of it
+ * fades with distance to the plain stripes (no shimmer), and Low keeps the flat paint.
+ */
 export function kerbMaterial(stripes, [a, b] = [0xd81e1e, 0xf2f2f2]) {
   const m = new THREE.MeshStandardNodeMaterial();
   const s = squareWave(uv().x.mul(stripes));
-  m.colorNode = mix(color(a), color(b), s);
-  m.roughnessNode = float(0.55);
+  const paint = mix(color(a), color(b), s);
+  if (MOBILE) {
+    m.colorNode = paint;
+    m.roughnessNode = float(0.55);
+    return wetten(m, 0.8, 0.45, 0.18);
+  }
+  const p = positionWorld.xz;
+  const dist = length(cameraPosition.sub(positionWorld));
+  const near = smoothstep(70.0, 18.0, dist);
+  const across = uv().y;
+  // paint chips: small flecks (~10-25 cm) from fine noise, concentrated on the tyres' line (a band
+  // ~0.1-0.9 m out from the track edge) with only the odd fleck elsewhere
+  const tyreLine = smoothstep(0.0, 0.25, across).mul(smoothstep(1.15, 0.7, across));
+  const patch = tnoise(p, 1 / 8).r.mul(0.2).add(tnoise(p, 2.2).b.mul(0.4)).add(tnoise(p, 0.35).a.mul(0.4));
+  const chip = smoothstep(0.7, 0.75, patch.add(tyreLine.mul(0.1))).mul(near);
+  // rubber: streaks along the kerb (stretched noise), heaviest on the inside half
+  const streak = tnoise(vec2(uv().x, across.mul(7.0)), 1 / 11).g;
+  const rubber = smoothstep(0.44, 0.64, streak.mul(0.7).add(smoothstep(1.4, 0.0, across).mul(0.5))).mul(near.mul(0.7).add(0.3));
+  // dust and sun-bleach on the outer edge, patchy
+  const dust = smoothstep(0.55, 1.6, across).mul(tnoise(p, 1 / 9).r.mul(0.5).add(0.5)).mul(0.3);
+  let col = mix(paint, color(0x8d8b85).mul(tnoise(p, 3.0).b.mul(0.4).add(0.8)), chip.mul(0.7));
+  col = mix(col, color(0x6a6660), dust);
+  col = mix(col, color(0x161515), rubber.mul(0.75));
+  m.colorNode = col;
+  // fresh paint is satin, bare concrete and dust are matte, rubbed rubber polishes up
+  m.roughnessNode = mix(mix(float(0.5), float(0.9), chip), float(0.62), rubber).add(dust.mul(0.2));
+  m.metalnessNode = float(0.0);
+  // bump: low transverse ribs every 0.3 m and chipped paint standing proud of the concrete
+  const rib = smoothstep(0.5, 0.2, abs(fract(uv().x.div(0.3)).sub(0.5))).mul(0.35);
+  m.normalNode = bumpMap(rib.add(float(1).sub(chip).mul(0.5)).mul(smoothstep(30.0, 6.0, dist)), 0.12);
   return wetten(m, 0.8, 0.45, 0.18);
 }
 
@@ -244,12 +291,15 @@ export function grassMaterial(ground = 'grass') {
       const peb = pebbles(p, 0.28, smoothstep(60.0, 10.0, dist)).mul(smoothstep(0.35, 0.65, macro));
       meadow = mix(meadow, color(0x6f5a43), peb.mul(0.7));
     }
-  } else if (ground === 'dry') {
-    // dry Mediterranean ground: straw and khaki grass, bare tan soil, a few green patches
+  } else if (ground === 'dry' || ground === 'dryfresh') {
+    // dry Mediterranean ground: straw and khaki grass, bare tan soil, a few green patches.
+    // 'dryfresh' (Hungary, Esri World Imagery): the mown verges stay green-khaki and the straw is the land beyond
     meadow = mix(color(0x9b8c4f), color(0xb8a566), macro);
+    if (ground === 'dryfresh') meadow = mix(color(0x8a8a46), color(0xa6a45e), macro);
     meadow = mix(meadow, color(0xa9835a), smoothstep(0.58, 0.8, mid).mul(0.55)); // bare soil
     meadow = mix(meadow, color(0x6c7a3c), smoothstep(0.36, 0.14, mid).mul(0.5)); // a green hollow
     lawn = mix(color(0x978f48), color(0xaa9e58), macro.mul(0.6).add(mid.mul(0.4)));
+    if (ground === 'dryfresh') lawn = mix(color(0x6f8438), color(0x80914a), macro.mul(0.6).add(mid.mul(0.4)));
   } else if (ground === 'alpine') {
     // Styrian alpine meadow: lush, fresh green with warmer hay-yellow patches and deep hollows
     meadow = mix(color(0x3f7a2a), color(0x5f9a34), macro);
@@ -309,7 +359,7 @@ export function grassMaterial(ground = 'grass') {
   let bumpH = blades.mul(near);
   if (MOBILE) { /* Low: blade bump only */ }
   else if (ground === 'desert') bumpH = sandRipples(p, mid, smoothstep(70.0, 12.0, dist)).mul(1.6).add(blades.mul(near).mul(0.2));
-  else if (ground === 'dry') bumpH = bumpH.add(cracks(p, mid, smoothstep(40.0, 8.0, dist)).mul(-0.5).mul(smoothstep(0.55, 0.8, mid)));
+  else if (ground === 'dry' || ground === 'dryfresh') bumpH = bumpH.add(cracks(p, mid, smoothstep(40.0, 8.0, dist)).mul(-0.5).mul(smoothstep(0.55, 0.8, mid)));
   m.normalNode = bumpMap(bumpH, ground === 'desert' ? 0.5 : 0.35);
   return wetten(m, 0.75, 0.88, 0.5); // wet grass is darker, not a mirror
 }
@@ -603,6 +653,61 @@ export function layered(m, level) {
   m.polygonOffset = true;
   m.polygonOffsetFactor = -level;
   m.polygonOffsetUnits = -level * 2;
+  return m;
+}
+
+/**
+ * A horizontal coordinate along a wall, for streaks and pits (#355): on a vertical face the
+ * distance along its own face (p . tangent, from the world normal), so a wall at any bearing gets
+ * the same pattern; p.x + p.z was constant along the (1, -1) diagonal and smeared streaks into
+ * horizontal bands there. Horizontal faces (no tangent) use a mixed x/z coordinate instead.
+ * Built from the geometry normal (not normalWorld, which depends on the material's own bump).
+ */
+export const wallAlong = () => {
+  const n = transformDirection(normalLocal, modelWorldMatrix), p = positionWorld;
+  return mix(p.x.add(p.z.mul(1.618)), p.x.mul(n.z).sub(p.z.mul(n.x)), step(0.5, float(1).sub(abs(n.y))));
+};
+
+/**
+ * Painted or bare concrete wall (#355), for buildings: ~1-8 m stains, rain runs down from the roof
+ * line, fine pits with bump near the camera. A function of world position (merged meshes); Low
+ * keeps the flat colour.
+ */
+export function wallMaterial(hex, roughness = 0.85) {
+  if (MOBILE) return simpleMaterial(hex, roughness);
+  const m = new THREE.MeshStandardNodeMaterial();
+  const p = positionWorld, near = smoothstep(90.0, 20.0, length(cameraPosition.sub(positionWorld)));
+  const across = wallAlong();
+  const blotch = tnoise(p.xz, 0.12).r.mul(0.6).add(tnoise(p.xz, 0.7).g.mul(0.4));
+  const streak = smoothstep(0.6, 0.78, tnoise(vec2(across.mul(1.3), p.y.mul(0.12)), 1.0).g); // sparse runs: a curtain on a big flat face otherwise
+  const fine = tnoise(vec2(across.mul(3.0), p.y.mul(3.0)), 0.3).a;
+  m.colorNode = mix(color(hex).mul(blotch.sub(0.5).mul(0.3).add(1.0)), color(hex).mul(0.62), streak.mul(0.28).mul(near.mul(0.6).add(0.4)));
+  m.roughnessNode = float(roughness).add(fine.sub(0.5).mul(0.1));
+  m.metalnessNode = float(0.0);
+  m.normalNode = bumpMap(fine.mul(near), 0.04);
+  return m;
+}
+
+/**
+ * Roller shutter / sheet-metal door (#355): horizontal ribs ~8 cm apart (a bump, so they catch the
+ * light), scuffed along the bottom and grimed in patches. Roughness stays above ~0.45 so floodlights
+ * don't bloom off it at night. Low keeps the flat material.
+ */
+export function shutterMaterial(hex, roughness = 0.55, metalness = 0.4) {
+  if (MOBILE) return simpleMaterial(hex, roughness, metalness);
+  const m = new THREE.MeshStandardNodeMaterial();
+  const p = positionWorld, near = smoothstep(60.0, 12.0, length(cameraPosition.sub(positionWorld)));
+  const across = wallAlong();
+  const rib = smoothstep(0.0, 0.5, abs(fract(p.y.div(0.08)).sub(0.5)).mul(2.0)); // 0 on the groove, 1 on the crest
+  const grime = smoothstep(0.45, 0.68, tnoise(vec2(across.mul(0.5), p.y.mul(0.4)), 0.5).r);
+  const scuff = smoothstep(0.55, 0.75, tnoise(vec2(across.mul(1.5), p.y.mul(2.0)), 0.7).g).mul(0.6);
+  let c = color(hex).mul(mix(float(0.88), float(1.0), rib.mul(near)));
+  c = mix(c, c.mul(0.62), grime.mul(0.5).mul(near.mul(0.6).add(0.4)));
+  c = mix(c, c.mul(0.7), scuff.mul(near));
+  m.colorNode = c;
+  m.roughnessNode = float(roughness).add(grime.mul(0.12)).add(scuff.mul(0.1));
+  m.metalnessNode = float(metalness).mul(float(1).sub(grime.mul(0.4)));
+  m.normalNode = bumpMap(rib.mul(near), 0.05);
   return m;
 }
 
