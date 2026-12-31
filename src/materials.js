@@ -441,9 +441,11 @@ export function wheelCoverMaterial(baseHex, ringHex) {
   return m;
 }
 
-/** Bare carbon's colour: a tiny procedural weave (as a node, to layer decals over). */
-export function carbonColor() {
-  const w = uv().mul(140.0);
+/**
+ * Bare carbon's colour: a tiny procedural weave (as a node, to layer decals over). `w` is the
+ * weave's coordinate, one unit a tow (the code-built car's uvs by default).
+ */
+export function carbonColor(w = uv().mul(140.0)) {
   const weave = step(0.5, fract(w.x.add(floor(w.y).mul(0.5))));
   return mix(color(0x0d0d0f), color(0x1c1c20), weave);
 }

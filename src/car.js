@@ -12,6 +12,7 @@ import { MOBILE } from './quality.js';
 import { applyDecals } from './decals.js';
 import { withRaceNumber } from './teams/livery.js';
 import { racerOf } from './drivers.js';
+import { useCarAsset, forgetCarAsset } from './carAsset.js';
 import {
   liveryMaterial, paintMaterial, carbonMaterial, carbonColor, CARBON_FINISH, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
 } from './materials.js';
@@ -278,6 +279,8 @@ export class Car {
       }
       return plain.get(hex);
     };
+    // for the model-file body (src/carAsset.js, ?car=glb): the same paint, decals and number
+    this.liveryKit = { raceNumber, livery, paint };
     const W = team.wings;
     const wings = {
       frontMain: paint(W.frontMain, 'frontMain'), frontFlaps: paint(W.frontFlaps), frontTop: paint(W.frontTopFlap),
@@ -327,6 +330,32 @@ export class Car {
       this.buildLod();
       this.buildShadowProxy(); // after the LOD, which would put it on layer 0
     }
+    useCarAsset(this); // ?car=glb: the model-file body, now or once it has loaded
+  }
+
+  /**
+   * The model file's meshes have gone in (src/carAsset.js): cast shadows as the car's own do
+   * (an AI car's go through its shadow stand-in), join the level of detail, and give the pit
+   * crew's spare wing the new look.
+   */
+  adoptAssetMeshes(meshes) {
+    const s = new THREE.Vector3();
+    this.group.updateMatrixWorld(true);
+    for (const o of meshes) {
+      o.receiveShadow = true;
+      o.userData.casts = true;
+      o.castShadow = this.shadowProxy ? this.fullShadow : true;
+      this.shadowCasters?.push(o);
+      if (this.lodMeshes) {
+        o.geometry.computeBoundingSphere();
+        o.getWorldScale(s);
+        const r = o.geometry.boundingSphere.radius * Math.max(s.x, s.y, s.z);
+        this.lodMeshes.push({ o, upTo: r >= 0.4 ? 2 : r >= 0.2 ? 1 : 0, from: 0 });
+      }
+    }
+    if (this.lodMeshes) this.setLodLevel(this.lodLevel, true);
+    this.debris.remove(this.spareWing);
+    this.spareWing = this.wingProp();
   }
 
   /**
@@ -1138,15 +1167,16 @@ export class Car {
 
   /** Free GPU resources (call after removing the car from the scene). */
   dispose() {
+    forgetCarAsset(this);
     this.clearDebris();
     const mats = new Set();
     this.group.traverse((o) => {
       if (o.isMesh) {
-        o.geometry.dispose();
+        if (!o.userData.asset) o.geometry.dispose(); // (the model file's: every car's)
         mats.add(o.material);
       }
     });
-    for (const m of mats) if (!SHARED.has(m)) m.dispose(); // shared ones outlive any one car
+    for (const m of mats) if (!SHARED.has(m) && !m.userData.assetShared) m.dispose(); // shared ones outlive any one car
     for (const m of this.mirrors) m.target?.dispose();
     this.smokeGeo?.dispose();
     for (const t of this.textures) t.dispose();
