@@ -14,15 +14,13 @@
 //   sideways every turn); see wheelAxis
 // - the 2026 shape (stage 2): the body without its wheels at most 1.9 m wide (the wheels sit
 //   on the game's track, src/car.js WHEELS), the front wing FRONT_WING_SPAN across its
-//   endplates, and no beam wing (no node of that name, nothing of the rear wing between the
-//   swan neck and the endplates below the main plane)
-// - the rear wing (stage 2): three elements (main plane and two flaps, each clear of the one
-//   before, the main plane about half the total chord), the code car's span (±0.51 m), and an
-//   endplate each side whose foot ends a little under the main plane and which encloses every
-//   element (each ends at the plate's inner face, inside the plate's outline)
+//   endplates
+// - the rear wing: the model's own, its span (±0.574 m) the same both sides, an endplate
+//   each side outboard of the main plane and taller than it, the DRS flap above the main plane
+//   and out to the plates, and the beam wing on the mount (rearWingMount)
 // - the parts (stage 3): every split part (the wings' and the floor's) sits within its bounds,
 //   from its collision box (src/carShape.js BOXES), damage points (src/damage.js PARTS) and the
-//   code car's wing layout (src/carBody.js FRONT_WING / REAR_WING); see BOUNDS
+//   code car's front wing layout (src/carBody.js FRONT_WING); see BOUNDS
 // - triangles and file size within budget
 // - the far levels of detail beside it (car-2026-lod1.glb, -lod2.glb, stage 6): the credit, no
 //   WebAssembly extension, the same nodes (the wheels on the same hubs) and materials, and at
@@ -40,7 +38,7 @@ const { PART_IDS } = await import('../src/carParts.js');
 const { WHEELS } = await import('../src/car.js');
 const { BOXES } = await import('../src/carShape.js');
 const { PARTS } = await import('../src/damage.js');
-const { FRONT_WING, REAR_WING } = await import('../src/carBody.js');
+const { FRONT_WING } = await import('../src/carBody.js');
 
 const root = resolve(import.meta.dirname, '..');
 const file = resolve(root, process.argv[2] ?? 'public/models/car-2026.glb');
@@ -48,13 +46,9 @@ const BUDGET = { bytes: 1.5e6, triangles: 72000 };
 // the far levels (src/carAsset.js lodUrls): the most of the near file's triangles each may have, and its size
 const LOD_SHARE = [0.3, 0.1], LOD_BYTES = 0.6e6;
 // the 2026 shape: overall width (m, without the wheels), front wing span over the endplates
-// (src/damage.js PARTS: endplates at ±0.897), and the height under which the rear wing has
-// nothing between its swan neck and endplates (the beam wing's place, under the main plane)
-// and the rear wing: elements across the section rwSection out (main plane and two flaps), its
-// half-span (src/carBody.js REAR_WING span 0.5 + the plate, damage.js PARTS ±0.51), how far
-// under the main plane's underside its endplates' feet end (m), how far into a plate an element
-// may reach past its inner face (m), and the main plane's share of the elements' total chord
-const LIMITS = { width: 1.9, frontWingSpan: 1.794, beamTop: 0.52, rwSection: 0.2, rearElements: 3, rearWingHalf: 0.51, plateFoot: [0.01, 0.05], plateInset: 0.005, mainShare: [0.45, 0.55] };
+// (src/damage.js PARTS: endplates at ±0.897), the height under which the beam wing sits (on the
+// mount, under the main plane), and the rear wing's half-span over its endplates (the model's own)
+const LIMITS = { width: 1.9, frontWingSpan: 1.794, beamTop: 0.52, rearWingHalf: 0.574 };
 const WHEEL_CENTRE = 0.001; // m: how far off the axle a wheel part's extent across it may be centred
 const WHEEL_TILT = 0.2; // degrees: how far a round wheel part's axis may lean off the spin axis (x)
 const EXTRA_NODES = ['cockpit', 'headrest']; // not parts: they ride on the survival cell
@@ -162,29 +156,6 @@ function positions(node, parent = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 
   return out;
 }
 /**
- * The loose parts of a node's mesh (triangles joined by shared corners, welded by position: a
- * uv seam splits vertices without splitting the surface), as lists of vertex positions.
- */
-function looseParts(node) {
-  const tris = [], pts = positions(node, undefined, [], tris);
-  const key = (p) => p.map((c) => Math.round(c * 1e5)).join(',');
-  const weld = new Map(), id = pts.map((p) => {
-    const k = key(p);
-    if (!weld.has(k)) weld.set(k, weld.size);
-    return weld.get(k);
-  });
-  const up = [...weld.keys()].map((_, i) => i);
-  const find = (i) => (up[i] === i ? i : (up[i] = find(up[i])));
-  for (const t of tris) for (let k = 1; k < 3; k++) up[find(id[t[k]])] = find(id[t[0]]);
-  const parts = new Map();
-  pts.forEach((p, i) => {
-    const r = find(id[i]);
-    if (!parts.has(r)) parts.set(r, []);
-    parts.get(r).push(p);
-  });
-  return [...parts.values()];
-}
-/**
  * How far (degrees) a wheel part's axis leans off x, the axle it spins on, or null for the parts
  * that aren't round. A tyre, rim, spokes or wheel cover (surfaces of revolution): every facet's
  * normal line meets the axis, (a x n).(p - c) = 0; area weighted least squares in a = (1, ay, az),
@@ -273,69 +244,32 @@ const fwPts = positions(group(FRONT));
 const fw = [halfWidth(fwPts.filter((p) => p[0] > 0)), halfWidth(fwPts.filter((p) => p[0] < 0))];
 const fwSpan = fw[0] + fw[1];
 check('front wing span', Math.abs(fwSpan - LIMITS.frontWingSpan) <= 0.01 && Math.abs(fw[0] - fw[1]) < 0.002, `${fwSpan.toFixed(3)} m`);
-check('no beam wing node', !names.some((n) => /beam/i.test(n)));
-const rwNode = group(REAR);
-const rw = positions(rwNode);
-const beam = rw.filter(([x, y]) => Math.abs(x) > 0.1 && Math.abs(x) < 0.38 && y < LIMITS.beamTop);
-check('no beam wing geometry', rw.length > 0 && beam.length === 0, `${beam.length} rear wing vertices in the beam wing's place`);
-// three elements: the loose parts of the rear wing that span the section RW_SECTION out from
-// the centre line, on the left
-const elements = looseParts(rwNode).filter((pts) => {
-  const xs = pts.map((p) => p[0]);
-  return Math.min(...xs) < LIMITS.rwSection && Math.max(...xs) > LIMITS.rwSection;
-});
-check('rear wing has three elements', elements.length === LIMITS.rearElements, `${elements.length}`);
-// stacked up and back, each clear of the one before (the slot)
-const rise = elements.map((pts) => Math.max(...pts.map((p) => p[1]))).sort((a, b) => a - b);
-check('rear wing elements stacked', rise.every((y, i) => i === 0 || y > rise[i - 1] + 0.01), rise.map((y) => y.toFixed(3)).join(' < '));
-const rwHalf = [halfWidth(rw.filter((p) => p[0] > 0)), halfWidth(rw.filter((p) => p[0] < 0))];
-check('rear wing span', rwHalf.every((h) => Math.abs(h - LIMITS.rearWingHalf) <= 0.006), rwHalf.map((h) => h.toFixed(3)).join(' / '));
-// the endplates: the rear wing's loose parts out past 0.4 m that are thin across (one a side)
-const plates = looseParts(rwNode).filter((pts) => {
-  const xs = pts.map((p) => Math.abs(p[0]));
-  return Math.min(...xs) > 0.4 && Math.max(...xs) - Math.min(...xs) < 0.03;
-});
+// the rear wing: the model's own, so the checks are of its parts, not of a layout. Its
+// span the source's (RW_HALF), the same both sides; an endplate each side, outboard of the main
+// plane, standing taller than it; the DRS flap above the main plane and out to the plates; the
+// beam wing low on the mount
+const node = (id) => positions(top.find((n) => n.name === id) ?? {});
 const bounds = (pts, c) => [Math.min(...pts.map((p) => p[c])), Math.max(...pts.map((p) => p[c]))];
-const sides = [1, -1].map((s) => plates.filter((pts) => pts[0][0] * s > 0));
-check('rear wing has an endplate each side', sides.every((p) => p.length === 1), sides.map((p) => p.length).join(' / '));
-// the main plane: the lowest element; its underside where it meets the plates
-const byHeight = [...elements].sort((a, b) => bounds(a, 1)[0] - bounds(b, 1)[0]);
-const main = byHeight[0] ?? [];
-const mainUnder = main.length ? bounds(main.filter((p) => Math.abs(p[0]) > 0.4), 1)[0] : NaN;
-const feet = sides.map((p) => (p[0] ? bounds(p[0], 1)[0] : NaN));
-check('rear endplates end just under the main plane', feet.every((f) => mainUnder - f >= LIMITS.plateFoot[0] && mainUnder - f <= LIMITS.plateFoot[1]),
-  `feet ${feet.map((f) => f.toFixed(3)).join(' / ')} m up, main plane underside ${mainUnder.toFixed(3)} m`);
-// every element inside the plates: on each side it ends at the plate's inner face (reaching at
-// most plateInset into it, never short of it), and it lies within the plate's outline
-for (const [k, s] of [1, -1].entries()) {
-  const plate = sides[k][0];
-  if (!plate) continue;
-  const inner = bounds(plate, 0)[s > 0 ? 0 : 1] * s;
-  const py = bounds(plate, 1), pz = bounds(plate, 2);
-  elements.forEach((el, e) => {
-    const half = el.filter((p) => p[0] * s > 0);
-    const tip = Math.max(...half.map((p) => p[0] * s));
-    const [y0, y1] = bounds(half, 1), [z0, z1] = bounds(half, 2);
-    const side = s > 0 ? 'left' : 'right';
-    check(`rear wing element ${e + 1} ends at the ${side} plate`, tip >= inner - 1e-3 && tip <= inner + LIMITS.plateInset,
-      `tip ${tip.toFixed(4)} m, plate inner face ${inner.toFixed(4)} m`);
-    check(`rear wing element ${e + 1} inside the ${side} plate's outline`, y0 >= py[0] && y1 <= py[1] && z0 >= pz[0] && z1 <= pz[1],
-      `y ${y0.toFixed(3)}..${y1.toFixed(3)} in ${py[0].toFixed(3)}..${py[1].toFixed(3)}, z ${z0.toFixed(3)}..${z1.toFixed(3)} in ${pz[0].toFixed(3)}..${pz[1].toFixed(3)}`);
-  });
-}
-// the chords (the longest stretch across the element in the side view, away from the centre
-// line and the plates): the main plane about half of the three's total
-const chord = (pts) => {
-  const sec = pts.filter((p) => Math.abs(p[0]) > 0.1 && Math.abs(p[0]) < 0.45);
-  let best = 0;
-  for (const a of sec) for (const b of sec) best = Math.max(best, Math.hypot(a[1] - b[1], a[2] - b[2]));
-  return best;
-};
-const chords = byHeight.map(chord);
-const share = chords[0] / chords.reduce((a, b) => a + b, 0);
-check('rear wing main plane about half the chord', share >= LIMITS.mainShare[0] && share <= LIMITS.mainShare[1],
-  `chords ${chords.map((c) => c.toFixed(3)).join(' / ')} m, main plane ${(share * 100).toFixed(0)}%`);
-const foot = Math.min(...feet);
+const rw = positions(group(REAR));
+const rwHalf = [halfWidth(rw.filter((p) => p[0] > 0)), halfWidth(rw.filter((p) => p[0] < 0))];
+check('rear wing span (the model\'s)', rwHalf.every((h) => Math.abs(h - LIMITS.rearWingHalf) <= 0.006) && Math.abs(rwHalf[0] - rwHalf[1]) < 0.002, rwHalf.map((h) => h.toFixed(3)).join(' / '));
+const mainPts = node('rearWing'), flapPts = node('rearFlap'), mountPts = node('rearWingMount');
+const mainX = bounds(mainPts, 0), mainY = bounds(mainPts.filter((p) => Math.abs(p[0]) > 0.15), 1);
+const plates = [node('rearEndplateL'), node('rearEndplateR')];
+const plateX = plates.map((p) => (p.length ? bounds(p, 0) : [NaN, NaN]));
+check('rear endplates outboard of the main plane', plateX[0][0] >= mainX[1] - 0.002 && plateX[1][1] <= mainX[0] + 0.002,
+  `plates from ${plateX[0][0].toFixed(3)} / ${plateX[1][1].toFixed(3)} m, main plane to ${mainX[1].toFixed(3)} / ${mainX[0].toFixed(3)} m`);
+const plateY = plates.map((p) => (p.length ? bounds(p, 1) : [NaN, NaN]));
+check('rear endplates span the main plane\'s height', plateY.every(([y0, y1]) => y0 < mainY[0] && y1 >= mainY[1] - 0.01),
+  `plates ${plateY.map(([a, b]) => `${a.toFixed(3)}..${b.toFixed(3)}`).join(' / ')} m up, main plane ${mainY[0].toFixed(3)}..${mainY[1].toFixed(3)} m`);
+const flapY = bounds(flapPts.filter((p) => Math.abs(p[0]) > 0.15 && Math.abs(p[0]) < 0.38), 1);
+check('rear flap above the main plane', flapY[0] > mainY[0] + 0.02 && flapY[1] > mainY[1], `flap ${flapY.map((v) => v.toFixed(3)).join('..')} m, main plane ${mainY.map((v) => v.toFixed(3)).join('..')} m`);
+const flapHalf = halfWidth(flapPts);
+check('rear flap reaches the plates', flapHalf >= Math.min(plateX[0][0], -plateX[1][1]), `${flapHalf.toFixed(3)} m`);
+const beam = mountPts.filter(([x, y]) => Math.abs(x) > 0.1 && y < LIMITS.beamTop);
+check('beam wing on the mount', beam.length > 0, `${beam.length} vertices`);
+check('nothing of the wing itself in the beam wing\'s place', mainPts.filter(([x, y]) => Math.abs(x) > 0.1 && Math.abs(x) < 0.38 && y < LIMITS.beamTop).length === 0);
+const foot = Math.min(...plateY.map(([y0]) => y0));
 
 // every split part within its bounds. In the glTF frame (x left, y up, z forward); BOXES and
 // PARTS are x forward, y left, h up. TOL: how far past its box a part may reach forward or back
@@ -345,6 +279,7 @@ const foot = Math.min(...feet);
 // back instead, with the box's span and heights.
 const box = (name) => BOXES.find((b) => b.name === name);
 const TOL = { along: 0.1, up: 0.15, side: 0.002 };
+const RW_PLATE_X = 0.42; // the beam wing on the mount reaches out to the endplates
 const floorPts = PARTS.filter((p) => p.part === 'floor').flatMap((p) => p.pts);
 const rearAxle = Math.max(...WHEELS.filter((w) => w.x < 0).map((w) => w.x));
 const BOUNDS = {
@@ -360,11 +295,12 @@ const BOUNDS = {
     ];
   })),
   ...Object.fromEntries(['rearWing', 'rearFlap', 'rearEndplateL', 'rearEndplateR'].map((id) => {
-    const b = box('rearWing'), half = REAR_WING.span + REAR_WING.plate;
-    const x = id === 'rearEndplateL' ? [REAR_WING.span - 0.01, half] : id === 'rearEndplateR' ? [-half, -REAR_WING.span + 0.01] : [-half, half];
-    return [id, { x, z: [b.x0, rearAxle], y: [b.h0, b.h1] }];
+    // (fitted to these parts: src/carZones.js; the box starts at the main plane, carShape.js, and the
+    // endplates' lower halves run on down by the beam wing, over the gearbox)
+    const b = box('rearWing');
+    return [id, { x: [b.y0, b.y1], z: [b.x0, b.x1], y: [id.startsWith('rearEndplate') ? box('gearbox').h0 : b.h0, b.h1] }];
   })),
-  rearWingMount: { x: [-0.1, 0.1], z: [box('gearbox').x0, box('gearbox').x1], y: [box('gearbox').h0, box('rearWing').h1] },
+  rearWingMount: { x: [-RW_PLATE_X, RW_PLATE_X], z: [box('gearbox').x0, box('gearbox').x1], y: [box('gearbox').h0, box('rearWing').h1 + 0.05] }, // (the swan neck's top over the main plane)
   floor: { x: [box('body').y0, box('body').y1], z: [box('body').x0 - TOL.along, box('nose').x1], y: [0, 0.15] },
   ...Object.fromEntries(['L', 'R'].map((k) => {
     const s = k === 'L' ? 1 : -1, ys = floorPts.map(([, y]) => y * s).filter((y) => y > 0), xs = floorPts.map(([x]) => x);
@@ -435,8 +371,7 @@ try {
 check('source model not committed', tracked === '', tracked);
 
 console.log(`body ${width.toFixed(3)} m wide without the wheels, front wing span ${fwSpan.toFixed(3)} m, rear wing span `
-  + `${(rwHalf[0] + rwHalf[1]).toFixed(3)} m with ${elements.length} elements (chords ${chords.map((c) => c.toFixed(3)).join(' / ')} m), `
-  + `its endplates ending ${foot.toFixed(3)} m up, ${(mainUnder - foot).toFixed(3)} m under the main plane`);
+  + `${(rwHalf[0] + rwHalf[1]).toFixed(3)} m (the model's own), its endplates from ${foot.toFixed(3)} m up`);
 console.log(`${file.replace(root + '/', '')}: ${size} bytes, ${tris} triangles, ${json.meshes.length} meshes, `
   + `${json.meshes.reduce((s, m) => s + m.primitives.length, 0)} primitives, ${json.materials.length} materials, ${json.images?.length ?? 0} images`);
 for (const l of lodLines) console.log(l);
