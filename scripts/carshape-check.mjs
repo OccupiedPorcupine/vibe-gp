@@ -154,10 +154,10 @@ overlap('one inside the other', box(0, 0, 0, 3, 2), box(0.5, 0, 0, 0.5, 0.5), { 
     return r;
   };
   const pair = (name, A, B, test) => { const h = hits(A, B); check(name, test(h), h.join(' ') || 'no contact'); };
-  // cars nose to tail, 5.6 m apart (CoG to CoG): just short of touching
+  // cars nose to tail, 6.0 m apart (CoG to CoG; the car is 5.15 m long: nose 2.78 m ahead of the CoG, rear wing 2.37 m behind): clear
   pair('in line, a car length apart: no contact', make(0, 0, 0), make(0, 6.0, 0), (h) => h.length === 0);
-  // nose 0.27 m into the gearbox: it passes under the rear wing and hits the gearbox
-  pair('nose into a gearbox: under the rear wing', make(0, 0, 0), make(0, 5.2, 0), (h) => h.includes('nose>gearbox') && !h.some((s) => s.endsWith('>rearWing')));
+  // nose 0.27 m into the gearbox (its tail is 2.32 m behind the CoG): it passes under the rear wing (from 0.78 m up) and hits the gearbox
+  pair('nose into a gearbox: under the rear wing', make(0, 0, 0), make(0, 4.83, 0), (h) => h.includes('nose>gearbox') && !h.some((s) => s.endsWith('>rearWing')));
   // offset by a car width: the left endplate clips the other car's right rear tyre
   pair('endplate clips a rear tyre', make(0, 0, 0), make(1.75, 4.5, 0), (h) => h.length === 1 && h[0] === 'wingL>wheelRR');
   // side by side, 1.89 m apart: the rear wheels (the widest point, 1.9 m over the 2026 car) just touch, nothing else

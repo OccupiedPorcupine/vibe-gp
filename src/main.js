@@ -510,6 +510,7 @@ async function start() {
     if (e === watching) return;
     takeWheel(false);
     watching?.car.setDriverView(false);
+    watching?.car.setTcamView(false);
     rig.initialised = false;
     if (!e || e.isPlayer) {
       watching = hud.watching = null;
@@ -1280,9 +1281,16 @@ async function start() {
     (watching?.car ?? car).setDriverView(driverView, driverView && {
       car: viewed,
       dt: paused ? 0 : dt,
-      info: view ? { position: view.position, cars: race.entries.length, lap: view.lap, laps: race.laps } : { lap: timer.lap },
+      // (the lap delta is your own: the timer runs for the player's car)
+      info: view ? { position: view.position, cars: race.entries.length, lap: view.lap, laps: race.laps, delta: watching ? null : timer.delta }
+        : { lap: timer.lap, delta: timer.delta },
     });
-    if (watching) car.setDriverView(false);
+    // T-cam: hide the camera pod it sits on
+    (watching?.car ?? car).setTcamView(!menu.visible && camMode === 'cockpit');
+    if (watching) {
+      car.setDriverView(false);
+      car.setTcamView(false);
+    }
     input.endFrame();
 
     // keep the shadow frustum on the car, centred SHADOW_AHEAD m ahead along its heading: the cars to catch are in front, and the chase camera

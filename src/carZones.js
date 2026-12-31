@@ -1,0 +1,44 @@
+// The car model's component zones: the bounding box of each part of public/models/car-2026.glb
+// (a top-level node, named after a car.parts id), in the car frame: x forward from the CoG,
+// y left, h up (m). Fixed data: written by `node scripts/fit-zones.mjs --write` and checked
+// against the file by `--check` (within 4 mm), so the collision boxes (carShape.js), the damage
+// points (damage.js) and the debris boxes (car.js) don't depend on the model being loaded or on
+// ?car=code, and don't change with the art until the zones are re-fitted. #353 stage 2.
+
+export const ZONES = Object.freeze({
+  cockpit: { x: [-0.317, 2.001], y: [-0.629, 0.629], h: [0.436, 1.123] },
+  diffuser: { x: [-2.322, -1.32], y: [-0.451, 0.451], h: [0.094, 0.3] },
+  engineCover: { x: [-2.322, -0.15], y: [-0.482, 0.482], h: [0.115, 1.039] },
+  floor: { x: [-1.32, 1.38], y: [-0.6, 0.6], h: [0.076, 0.115] },
+  floorEdgeL: { x: [-1.285, 0.744], y: [0.6, 0.737], h: [0.086, 0.115] },
+  floorEdgeR: { x: [-1.285, 0.744], y: [-0.737, -0.6], h: [0.086, 0.115] },
+  frontEndplateL: { x: [2.218, 2.606], y: [0.866, 0.897], h: [0.131, 0.491] },
+  frontEndplateR: { x: [2.218, 2.606], y: [-0.897, -0.866], h: [0.131, 0.491] },
+  frontFlapL: { x: [2.218, 2.613], y: [0.3, 0.866], h: [0.155, 0.327] },
+  frontFlapR: { x: [2.218, 2.613], y: [-0.866, -0.3], h: [0.155, 0.327] },
+  frontWing: { x: [2.484, 2.865], y: [-0.3, 0.3], h: [0.126, 0.338] },
+  frontWingL: { x: [2.314, 2.807], y: [0.3, 0.866], h: [0.13, 0.199] },
+  frontWingR: { x: [2.314, 2.807], y: [-0.866, -0.3], h: [0.13, 0.2] },
+  gearbox: { x: [-2.2, -1.509], y: [-0.079, 0.079], h: [0.399, 0.569] },
+  halo: { x: [-0.091, 0.971], y: [-0.379, 0.379], h: [0.692, 0.916] },
+  headrest: { x: [0.026, 0.684], y: [-0.28, 0.28], h: [0.592, 0.808] },
+  mirrorL: { x: [0.599, 0.738], y: [0.225, 0.657], h: [0.614, 0.703] },
+  mirrorR: { x: [0.599, 0.738], y: [-0.657, -0.225], h: [0.614, 0.703] },
+  nose: { x: [2, 2.782], y: [-0.162, 0.162], h: [0.167, 0.539] },
+  rearEndplateL: { x: [-2.372, -1.747], y: [0.495, 0.51], h: [0.778, 1.028] },
+  rearEndplateR: { x: [-2.372, -1.747], y: [-0.51, -0.495], h: [0.778, 1.028] },
+  rearFlap: { x: [-2.343, -2.07], y: [-0.497, 0.497], h: [0.839, 0.997] },
+  rearWing: { x: [-2.099, -1.777], y: [-0.497, 0.497], h: [0.805, 0.954] },
+  rearWingMount: { x: [-1.982, -1.601], y: [-0.084, 0.084], h: [0.388, 0.997] },
+  sidepodL: { x: [-1.2, 0.55], y: [0.269, 0.779], h: [0.115, 0.62] },
+  sidepodR: { x: [-1.2, 0.55], y: [-0.78, -0.269], h: [0.115, 0.62] },
+  survivalCell: { x: [-0.15, 2], y: [-0.749, 0.749], h: [0.115, 1.039] },
+  suspensionFL: { x: [1.399, 1.952], y: [0.156, 0.64], h: [0.143, 0.593] },
+  suspensionFR: { x: [1.399, 1.951], y: [-0.64, -0.156], h: [0.143, 0.593] },
+  suspensionRL: { x: [-1.93, -1.211], y: [0.071, 0.596], h: [0.149, 0.571] },
+  suspensionRR: { x: [-1.93, -1.211], y: [-0.596, -0.071], h: [0.149, 0.57] },
+  wheelFL: { x: [1.41, 2.09], y: [0.638, 0.886], h: [0, 0.68] },
+  wheelFR: { x: [1.41, 2.09], y: [-0.886, -0.638], h: [0, 0.68] },
+  wheelRL: { x: [-2.01, -1.29], y: [0.575, 0.951], h: [0, 0.72] },
+  wheelRR: { x: [-2.01, -1.29], y: [-0.951, -0.575], h: [0, 0.72] },
+});

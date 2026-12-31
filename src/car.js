@@ -14,10 +14,12 @@ import { withRaceNumber } from './teams/livery.js';
 import { racerOf } from './drivers.js';
 import { useCarAsset, forgetCarAsset, BLUR_REVS } from './carAsset.js';
 import {
-  liveryMaterial, paintMaterial, carbonMaterial, carbonColor, CARBON_FINISH, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
+  liveryMaterial, paintMaterial, carbonMaterial, carbonColor, CARBON_FINISH, HALO_FINISH, tyreMaterial, rimMaterial, simpleMaterial, wheelCoverMaterial, tint, bloomBoost,
 } from './materials.js';
 import { color, texture, uv, vec2, vec3, smoothstep, uniform, positionGeometry, positionLocal, fract, mix, float } from 'three/tsl';
 import { DAMAGE } from './damage.js';
+import { ZONES } from './carZones.js';
+import { ENDPLATE_OFF, FLOOR_EDGE_OFF } from './carComponents.js';
 import { VOL, airGlow } from './beams.js';
 import { SteeringWheel } from './wheel.js';
 import { buildContactShadow } from './contactShadow.js';
@@ -59,9 +61,7 @@ export const WHEELS = [
   { x: CAR_DIMS.rearAxle, y: -CAR_DIMS.track, r: CAR_DIMS.rearRadius, w: CAR_DIMS.rearWidth, front: false },
 ];
 
-const ENDPLATE_OFF = 0.4; // wing damage at which that side's endplate is knocked off
 const MAX_DEBRIS = 24; // pieces of debris per car at most (the oldest go first)
-const FLOOR_EDGE_OFF = 0.6; // floor damage at which the floor-edge wing tears off
 const SMOKE = { count: 36, life: 1.6, at: [0, 0.5, -2.35] }; // engine smoke puffs (car frame emitter)
 
 /**
@@ -301,7 +301,7 @@ export class Car {
     this.mats = {
       tub, carbon, black, wings, sidepod: livery('sidepod'), engine: livery('engine'),
       fin: this.shape.fin ? livery('fin') : null,
-      halo: paint(team.colors.halo), tcam: paint(team.colors.tcam), helmet: paintMaterial(helmetColor(team, seat)),
+      halo: team.colors.halo == null ? paint(null) : liveryMaterial(tint(team.colors.halo), HALO_FINISH), tcam: paint(team.colors.tcam), helmet: paintMaterial(helmetColor(team, seat)),
     };
     this.parts = {}; // component id -> its group (see buildParts)
     this.buildParts();
@@ -801,6 +801,9 @@ export class Car {
       this.mesh(cell, at(roundedBox(0.2, 0.06, 0.04, 0.012, 8), [0, 0.78, 0.12]), this.common.visor),
       this.mesh(cell, at(sphereGeometry(0.16, Math.round(16 * n), Math.round(10 * n), [1.15, 0.75, 0.8]), [0, 0.58, -0.1]), this.common.suit),
     ];
+    // the helmet's shell stays at every level of detail (an AI car's from afar: buildLod would drop
+    // it at 60 m for its size), so a car seen down a straight has its driver's colour in the cockpit
+    this.helmet[0].userData.lod = 2;
     // the player's steering wheel, with shift lights and a dash display (AI cars get one
     // when someone watches from their driver view: see ensureWheel)
     this.carbon = this.mats.carbon;
@@ -1245,16 +1248,43 @@ export class Car {
   /** Fit the steering wheel (built on first use for an AI car being watched from the cockpit). */
   ensureWheel() {
     if (this.wheel) return;
-    this.wheel = new SteeringWheel(this.carbon);
+    // the gloves' cuffs and the race suit's sleeves in the team's colours
+    const ui = this.team.ui ?? {};
+    this.wheel = new SteeringWheel(this.carbon, { accent: ui.secondary ?? 0x1c1d22, sleeve: ui.primary ?? 0x1c1d22 });
     this.body.add(this.wheel.group);
   }
 
   setDriverView(on, dash) {
-    if (this.driverView !== on) {
+    // (again once the model file's meshes are in: they come after the view may be on)
+    if (this.driverView !== on || this.driverViewSwaps !== this.lodSwaps) {
       this.driverView = on;
+      this.driverViewSwaps = this.lodSwaps;
       for (const m of this.helmet) m.visible = !on;
+      // the model file's headrest: the padding round the helmet the eye sits in, from beside the
+      // head forward past the shoulders, so close to the eye it walls off the sides of the view
+      for (const m of this.assetMeshes('headrest')) m.visible = !on;
     }
     if (on && dash && this.wheel) this.wheel.update(dash.car, dash.info, dash.dt);
+  }
+
+  /** T-cam: hide the model file's camera pod (its cockpit node), which the camera sits on top of. */
+  setTcamView(on) {
+    if (this.tcamView !== on || this.tcamViewSwaps !== this.lodSwaps) {
+      this.tcamView = on;
+      this.tcamViewSwaps = this.lodSwaps;
+      for (const m of this.assetMeshes('cockpit')) m.visible = !on;
+    }
+  }
+
+  /** A node of the model file's meshes, at every level and merged or not (setAssetLods). */
+  assetMeshes(node) {
+    const out = [];
+    for (const s of this.lodSwaps ?? []) {
+      for (const list of [...s.levels, ...(s.whenMerged ?? [])]) {
+        for (const m of list) if (m.name === node || (m.userData.merged?.length && m.userData.merged.every((n) => n === node))) out.push(m);
+      }
+    }
+    return out;
   }
 
   /** Free GPU resources (call after removing the car from the scene). */
@@ -1527,25 +1557,24 @@ function mergeGeometries(geos) {
 /**
  * The collision box of each part that can break off and be thrown as debris (makePiece,
  * debris.js), in the car frame (x left, y up, z forward) with the car at rest: c its centre,
- * h its half sizes along the car, across and up. Fixed data, so debris (and the races) don't
- * change when the art does: these are the boxes the car model before the 2026 rebuild gave
- * (Box3 of its meshes; the Red Bull and Racing Bulls rear wings were 1 cm shorter). The
- * smallest sizes makePiece allows still apply (a floor edge is 6 cm across, not 1).
+ * h its half sizes along the car, across and up. Fixed data from the component zones
+ * (carZones.js, fitted to the model file by scripts/fit-zones.mjs; #353 stage 2), so debris (and
+ * the races) don't change when the art does, or with ?car=code. A wing half's box takes its
+ * flap and endplate with it (they come off with it), the rear wing's its flap and endplates.
+ * The smallest sizes makePiece allows still apply (a floor edge is 3 cm tall, not 1).
  */
 const DEBRIS_BOXES = (() => {
-  const left = {
-    frontWingL: { c: [0.62, 0.2, 2.63], h: [0.35, 0.32, 0.16] },
-    frontEndplateL: { c: [0.933, 0.2, 2.63], h: [0.35, 0.007, 0.16] },
-    floorEdgeL: { c: [0.845, 0.09, 0.14], h: [0.76, 0.005, 0.025] },
-    mirrorL: { c: [0.4304, 0.6953, 0.67], h: [0.058, 0.134, 0.0643] },
-    wheelFL: { c: [0.8, 0.3558, 1.7514], h: [0.3435, 0.15, 0.3579] },
-    wheelRL: { c: [0.8, 0.36, -1.65], h: [0.3622, 0.2, 0.3622] },
+  const boxOf = (...ids) => {
+    const r = (ax, k) => ids.map((i) => ZONES[i][ax][k]);
+    const [x0, x1] = [Math.min(...r('x', 0)), Math.max(...r('x', 1))], [y0, y1] = [Math.min(...r('y', 0)), Math.max(...r('y', 1))], [h0, h1] = [Math.min(...r('h', 0)), Math.max(...r('h', 1))];
+    return { c: [(y0 + y1) / 2, (h0 + h1) / 2, (x0 + x1) / 2], h: [(x1 - x0) / 2, (y1 - y0) / 2, (h1 - h0) / 2] };
   };
-  const out = { rearWing: { c: [0, 0.86, -2.47], h: [0.27, 0.5155, 0.26] } };
-  for (const [id, b] of Object.entries(left)) {
-    out[id] = b;
-    out[id.slice(0, -1) + 'R'] = { c: [-b.c[0], b.c[1], b.c[2]], h: b.h };
+  const out = { rearWing: boxOf('rearWing', 'rearFlap', 'rearEndplateL', 'rearEndplateR') };
+  for (const k of ['L', 'R']) {
+    out[`frontWing${k}`] = boxOf(`frontWing${k}`, `frontFlap${k}`, `frontEndplate${k}`);
+    for (const id of ['frontEndplate', 'floorEdge', 'mirror']) out[id + k] = boxOf(id + k);
   }
+  for (const c of ['FL', 'FR', 'RL', 'RR']) out[`wheel${c}`] = boxOf(`wheel${c}`);
   return out;
 })();
 
