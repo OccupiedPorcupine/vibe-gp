@@ -1,7 +1,7 @@
 // Car studio (studio.html): one team's car on a turntable-style grid of fixed views, for
 // comparing the model against photos of the real car. Dev tool, not part of the game.
 //
-//   studio.html?team=<id>[&view=grid|detail|side|front|rear|top|three|threeRear|nose|pod|tail|corner|cornerTop|cornerFront|rearCorner|podSide|cockpit|cannon|ducts|rearDucts][&w=1600&h=1000][&webgl=1]
+//   studio.html?team=<id>[&view=grid|detail|side|front|rear|top|three|threeRear|nose|pod|tail|corner|cornerTop|cornerFront|wheel|wheelTop|rearCorner|podSide|cockpit|cannon|ducts|rearDucts][&w=1600&h=1000][&webgl=1]
 //   (webgl=1: the WebGL2 backend, as in the game; headless Chrome has no WebGPU adapter)
 //   (team=safetycar: the safety car, src/gtCar.js)
 //   &ai=1: the car as an AI car is built (merged meshes, LOD, shadow stand-in); &lod=0..2 its level
@@ -50,6 +50,8 @@ const VIEWS = {
   corner: { pos: [2.4, 0.6, 2.9], at: [0.75, 0.35, 1.75], fov: 30, label: 'front corner' },
   cornerTop: { pos: [1.5, 2.6, 2.6], at: [0.55, 0.3, 1.65], fov: 30, label: 'front corner from above' },
   cornerFront: { pos: [0.9, 0.42, 4.6], at: [0.55, 0.32, 1.7], fov: 22, label: 'front corner from ahead' },
+  wheel: { pos: [3.4, 0.36, 1.75], at: [0.76, 0.34, 1.75], fov: 12, label: 'front-left wheel from the side' },
+  wheelTop: { pos: [0.95, 3.4, 1.751], at: [0.76, 0.3, 1.75], fov: 13, label: 'front-left wheel from above' },
   rearCorner: { pos: [2.6, 0.75, -3.4], at: [0.6, 0.4, -1.7], fov: 30, label: 'rear corner' },
   podSide: { pos: [3.4, 0.5, 0.2], at: [0.4, 0.42, -0.05], fov: 34, label: 'sidepod and floor edge' },
   cockpit: { pos: [1.4, 1.6, 1.2], at: [0, 0.78, -0.2], fov: 34, label: 'halo and engine cover' },

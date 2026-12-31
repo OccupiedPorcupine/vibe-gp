@@ -8,7 +8,10 @@
 // - every node is a car.parts id (src/carParts.js) or one of the few that ride on one, and the
 //   painted ones say which livery part paints them
 // - the wheel nodes sit on the wheel centres of src/car.js WHEELS (within 1 mm), each with its
-//   tyre and rim; the front ones with no wheel cover (2026) but spokes (stage 4)
+//   tyre and rim; the front ones with no wheel cover (2026) but spokes (stage 4); every part of a
+//   wheel centred on its axle (within WHEEL_CENTRE: off-centre, a spinning wheel wobbles), and
+//   each round part's axis along the spin axis x (within WHEEL_TILT: tilted, its face swings
+//   sideways every turn); see wheelAxis
 // - the 2026 shape (stage 2): the body without its wheels at most 1.9 m wide (the wheels sit
 //   on the game's track, src/car.js WHEELS), the front wing FRONT_WING_SPAN across its
 //   endplates, and no beam wing (no node of that name, nothing of the rear wing between the
@@ -47,6 +50,8 @@ const BUDGET = { bytes: 1.5e6, triangles: 72000 };
 // under the main plane's underside its endplates' feet end (m), how far into a plate an element
 // may reach past its inner face (m), and the main plane's share of the elements' total chord
 const LIMITS = { width: 1.9, frontWingSpan: 1.794, beamTop: 0.52, rwSection: 0.2, rearElements: 3, rearWingHalf: 0.51, plateFoot: [0.01, 0.05], plateInset: 0.005, mainShare: [0.45, 0.55] };
+const WHEEL_CENTRE = 0.001; // m: how far off the axle a wheel part's extent across it may be centred
+const WHEEL_TILT = 0.2; // degrees: how far a round wheel part's axis may lean off the spin axis (x)
 const EXTRA_NODES = ['cockpit', 'headrest']; // not parts: they ride on the survival cell
 const ALLOWED_EXT = ['KHR_mesh_quantization', 'KHR_texture_transform', 'KHR_materials_clearcoat', 'EXT_texture_webp'];
 // the wings and the floor in their parts (stage 3), each on that part's pivot
@@ -128,9 +133,10 @@ function localMatrix(n) {
     tx, ty, tz, 1,
   ];
 }
-function positions(node, parent = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], out = [], tris = null) {
+function positions(node, parent = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], out = [], tris = null, only = null) {
   const m = mul(parent, localMatrix(node));
   for (const p of node.mesh !== undefined ? json.meshes[node.mesh].primitives : []) {
+    if (only && p !== only) continue;
     const first = out.length;
     if (tris && p.indices !== undefined) {
       const ia = json.accessors[p.indices], ib = json.bufferViews[ia.bufferView];
@@ -147,7 +153,7 @@ function positions(node, parent = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 
       out.push([0, 1, 2].map((r) => m[r] * v[0] + m[r + 4] * v[1] + m[r + 8] * v[2] + m[r + 12]));
     }
   }
-  for (const c of node.children ?? []) positions(json.nodes[c], m, out, tris);
+  for (const c of node.children ?? []) positions(json.nodes[c], m, out, tris, only);
   return out;
 }
 /**
@@ -172,6 +178,83 @@ function looseParts(node) {
     parts.get(r).push(p);
   });
   return [...parts.values()];
+}
+/**
+ * How far (degrees) a wheel part's axis leans off x, the axle it spins on, or null for the parts
+ * that aren't round. A tyre, rim, spokes or wheel cover (surfaces of revolution): every facet's
+ * normal line meets the axis, (a x n).(p - c) = 0; area weighted least squares in a = (1, ay, az),
+ * c = (0, cy, cz), a few Gauss-Newton steps (the build, tools/car-asset/build_car_glb.py, squares
+ * them the same way). The nut (its castellations defeat that fit, but its face is flat): the plane
+ * through its outer band (beyond 0.85 of its radius), x = x0 + a y + b z, whose normal is
+ * (1, -a, -b). The screws (a ring of bolts, a pin) have no axis of their own: only centred.
+ */
+function wheelAxis(mat, pts, tris) {
+  const solve = (M) => {
+    const n = M.length;
+    for (let i = 0; i < n; i++) {
+      let p = i;
+      for (let k = i + 1; k < n; k++) if (Math.abs(M[k][i]) > Math.abs(M[p][i])) p = k;
+      [M[i], M[p]] = [M[p], M[i]];
+      for (let k = 0; k < n; k++) if (k !== i) { const f = M[k][i] / M[i][i]; for (let j = i; j <= n; j++) M[k][j] -= f * M[i][j]; }
+    }
+    return M.map((row, i) => row[n] / row[i]);
+  };
+  const lean = (ay, az) => (Math.atan(Math.hypot(ay, az)) * 180) / Math.PI;
+  if (/screw/.test(mat)) return null;
+  if (/nut/.test(mat)) {
+    const r = pts.map((p) => Math.hypot(p[1], p[2])), rmax = Math.max(...r);
+    const M = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+    pts.forEach((p, i) => {
+      if (r[i] <= 0.85 * rmax) return;
+      const f = [1, p[1], p[2]];
+      for (let a = 0; a < 3; a++) { for (let b = 0; b < 3; b++) M[a][b] += f[a] * f[b]; M[a][3] += f[a] * p[0]; }
+    });
+    const [, a, b] = solve(M);
+    return lean(a, b);
+  }
+  const sub = (a, b) => a.map((v, i) => v - b[i]);
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const facets = tris.map(([a, b, c]) => {
+    const n = cross(sub(b, a), sub(c, a)), l = Math.hypot(...n);
+    return { p: [0, 1, 2].map((i) => (a[i] + b[i] + c[i]) / 3), n: n.map((v) => v / (l || 1)), w: l / 2 };
+  }).filter((f) => f.w > 0);
+  const g = ([ay, az, cy, cz], { p, n }) => {
+    const ax = cross([1, ay, az], n);
+    return ax[0] * p[0] + ax[1] * (p[1] - cy) + ax[2] * (p[2] - cz);
+  };
+  let q = [0, 0, 0, 0];
+  for (let it = 0; it < 4; it++) {
+    const M = [...Array(4)].map(() => Array(5).fill(0));
+    for (const f of facets) {
+      const r = g(q, f), J = q.map((_, k) => { const t = q.slice(); t[k] += 1e-6; return (g(t, f) - r) / 1e-6; });
+      for (let i = 0; i < 4; i++) { for (let j = 0; j < 4; j++) M[i][j] += f.w * J[i] * J[j]; M[i][4] -= f.w * J[i] * r; }
+    }
+    q = solve(M).map((d, i) => q[i] + d);
+  }
+  return lean(q[0], q[1]);
+}
+// every part (material) of each wheel centred on the axle: the middle of its extent across it (y, z
+// about the node's origin, the hub), as every part is a ring or an evenly spaced pattern
+for (const c of ['FL', 'FR', 'RL', 'RR']) {
+  const n = top.find((x) => x.name === `wheel${c}`);
+  if (!n) continue;
+  const byMat = new Map(), byTris = new Map();
+  const walk = (k, m) => {
+    for (const p of k.mesh !== undefined ? json.meshes[k.mesh].primitives : []) {
+      const mat = json.materials[p.material]?.name ?? '';
+      const tris = [], pts = positions({ mesh: k.mesh }, m, [], tris, p);
+      byMat.set(mat, [...(byMat.get(mat) ?? []), ...pts]);
+      byTris.set(mat, [...(byTris.get(mat) ?? []), ...tris.map((t) => t.map((i) => pts[i]))]);
+    }
+    for (const ch of k.children ?? []) walk(json.nodes[ch], mul(m, localMatrix(json.nodes[ch])));
+  };
+  walk({ ...n, translation: undefined }, localMatrix({ ...n, translation: undefined }));
+  for (const [mat, pts] of byMat) {
+    const off = [1, 2].map((ax) => (Math.min(...pts.map((p) => p[ax])) + Math.max(...pts.map((p) => p[ax]))) / 2);
+    check(`wheel${c} ${mat} centred on the axle`, Math.hypot(...off) <= WHEEL_CENTRE, `off by ${off.map((v) => (v * 1000).toFixed(1)).join(', ')} mm`);
+    const tilt = wheelAxis(mat, pts, byTris.get(mat));
+    if (tilt !== null) check(`wheel${c} ${mat} square to the axle`, tilt <= WHEEL_TILT, `axis ${tilt.toFixed(2)}° off x`);
+  }
 }
 const halfWidth = (pts) => Math.max(...pts.map((p) => Math.abs(p[0])));
 const body = top.filter((n) => !n.name.startsWith('wheel')).flatMap((n) => positions(n));
