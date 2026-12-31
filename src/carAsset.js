@@ -32,10 +32,11 @@
 // level's meshes are swapped into the scene rather than hidden, as every object in it costs each
 // frame, and the code meshes the file replaces are taken out of the car.
 import * as THREE from 'three/webgpu';
-import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2, texture, uniform, length, attribute } from 'three/tsl';
+import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2, texture, uniform, length, attribute, uv } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyDecals } from './decals.js';
-import { withAroundFromNormal, withRaceNumber } from './teams/livery.js';
+import { withAroundFromNormal, withRaceNumber, withNumberLayers } from './teams/livery.js';
+import { MOBILE } from './quality.js';
 import { liveryMaterial, tint, CARBON_FINISH, HALO_FINISH, carbonColor } from './materials.js';
 
 const query = () => new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
@@ -105,8 +106,6 @@ export function loadCarAsset() {
       console.warn(`car model ${url} didn't load: the cars keep their code-built bodies`, e);
       asset = null;
     }
-    for (const car of waiting) if (asset) skin(car, asset);
-    waiting.clear();
     return asset;
   })();
   return loading;
@@ -118,17 +117,73 @@ export function loadCarAsset() {
  */
 export function carAssetSettled(ms = 3000) {
   if (!carAssetWanted()) return Promise.resolve(null);
-  return Promise.race([loadCarAsset(), new Promise((r) => setTimeout(() => r(null), ms))]);
+  const skinned = loadCarAsset().then(async (a) => {
+    await Promise.all([...pending]);
+    return a;
+  });
+  return Promise.race([skinned, new Promise((r) => setTimeout(() => r(null), ms))]);
 }
 
-/** Car calls this when it's built: skins it now if the file is in, else once it is. */
+const pending = new Set(); // the skins waiting for the file or a livery texture
+
+/** Car calls this when it's built: skins it once the file and its team's livery texture are in. */
 export function useCarAsset(car) {
   if (!carAssetWanted()) return;
-  if (asset) skin(car, asset);
-  else {
-    waiting.add(car);
-    loadCarAsset();
+  waiting.add(car);
+  const p = Promise.all([loadCarAsset(), liveryOf(car).ready]).then(([a]) => {
+    if (waiting.delete(car) && a) skin(car, a);
+  });
+  pending.add(p);
+  p.finally(() => pending.delete(p));
+}
+
+// The painted shell's livery: a texture per team in the source model's uv layout (the file's
+// main body paint keeps its uvs for it), painted from the team's livery by
+// tools/car-asset/bake-liveries.mjs: crisp edges and the sponsor logos baked in, without the
+// race number (the team's two cars share it; each draws its own over it, painter's bodywork).
+// 1024 px, the player's car 2048; on Low 512, the player's 1024 (the 1024 one, scaled down as it
+// loads for the 512). The far levels share it. Shared by the team's cars, kept for the session.
+const LIVERY_LOW = 512;
+const liveryUrl = (id, big) => `${BASE}models/liveries/${id}${big ? '-2k' : ''}.webp`;
+const liveries = new Map(); // 'file size' -> { tex, ready (resolves to tex, or null if it failed), ok }
+
+/** The livery texture for `car`'s team (loading it once). */
+export function liveryOf(car) {
+  const big = !car.ai && !MOBILE, size = MOBILE && car.ai ? LIVERY_LOW : Infinity;
+  const url = query().get('liveryurl') ?? liveryUrl(car.team.id, big);
+  let l = liveries.get(`${url} ${size}`);
+  if (!l) {
+    const tex = new THREE.Texture();
+    tex.flipY = false; // glTF uvs: v down from the image's top
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = MOBILE ? 4 : 8;
+    tex.userData.shared = true;
+    l = { tex, ok: null };
+    l.ready = new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        if (img.width > size) {
+          const c = document.createElement('canvas');
+          c.width = c.height = size;
+          const g = c.getContext('2d');
+          g.imageSmoothingQuality = 'high';
+          g.drawImage(img, 0, 0, size, size);
+          tex.image = c;
+        } else tex.image = img;
+        tex.needsUpdate = true;
+        l.ok = true;
+        resolve(tex);
+      };
+      img.onerror = () => {
+        console.warn(`car model livery ${url} didn't load: the car paints its livery in the shader`);
+        l.ok = false;
+        resolve(null);
+      };
+      img.src = url;
+    });
+    liveries.set(`${url} ${size}`, l);
   }
+  return l;
 }
 
 /** A disposed car stops waiting for the file. */
@@ -145,6 +200,7 @@ export function forgetCarAsset(car) {
  */
 function prepare(scene) {
   scene.updateMatrixWorld(true);
+  const unquantized = new Set(), maps = new Set();
   const m = new THREE.Matrix4();
   const groups = [];
   for (const top of scene.children) {
@@ -173,6 +229,16 @@ function prepare(scene) {
       for (let i = 0; i < a.count; i++) for (let c = 0; c < a.itemSize; c++) f.array[i * a.itemSize + c] = get[c].call(a, i);
       g.setAttribute(name, f);
     }
+    // its uvs' dequantizing offset and scale is on the material's texture (KHR_texture_transform),
+    // and differs from file to file: into the uvs, so a far level's take the near file's materials
+    // and the livery texture (liveryOf) reads them as they are
+    const map = o.material.map;
+    if (map && g.attributes.uv && !unquantized.has(g)) {
+      unquantized.add(g);
+      map.updateMatrix();
+      g.attributes.uv.applyMatrix3(map.matrix);
+    }
+    if (map) maps.add(map);
     o.matrix.copy(o.userData.fromTop ?? o.matrix);
     delete o.userData.fromTop;
     if (!o.matrix.equals(m.identity())) {
@@ -194,6 +260,12 @@ function prepare(scene) {
     o.userData.asset = true; // its geometry is shared by every car (car.dispose leaves it)
     for (const mat of Array.isArray(o.material) ? o.material : [o.material]) mat.userData.assetShared = true;
   });
+  for (const map of maps) {
+    map.offset.set(0, 0);
+    map.repeat.set(1, 1);
+    map.rotation = 0;
+    map.updateMatrix();
+  }
   // each named node's meshes straight under it (their transforms are all identity now): the groups
   // between go, as every object on a car costs each frame, drawn or not; and the meshes never
   // move within their node, so their matrices needn't be recomposed each frame
@@ -206,7 +278,6 @@ function prepare(scene) {
       top.add(o);
     }
   }
-  smoothAround(scene);
   markTopFlap(scene);
   return { scene, rainTip: rainTip(scene) };
 }
@@ -260,21 +331,18 @@ function markTopFlap(scene) {
   }
 }
 
-// the livery parts the painted shell (painter's bodywork) covers
-const BODYWORK = ['monocoque', 'sidepod', 'engine', 'floor'];
 const AROUND_R = 0.05; // m: how far the shell's normals are smoothed for its paint (smoothAround)
 
 /**
  * The painted shell's `around` attribute (src/teams/livery.js around(): which way the surface
  * faces, up +1 to down -1, that the liveries' bands and edges follow): each vertex's normal y
  * averaged with those of the shell's vertices within AROUND_R (Gaussian weights, and only those
- * facing the same way, so the two faces of a thin panel don't cancel). The decimated mesh's own
- * normals wander from one vertex to the next, and the livery's edges, thresholds on it, came out
- * ragged.
+ * facing the same way, so the two faces of a thin panel don't cancel), so the livery's edges,
+ * thresholds on it, run smooth over the panels' small steps and vents; and `aroundPod` on the
+ * sidepods (podAround). For tools/car-asset/bake-liveries.mjs, on the shell as it is before the
+ * decimation (the livery texture's source).
  */
-function smoothAround(scene) {
-  const meshes = [];
-  for (const top of scene.children) if (BODYWORK.includes(top.userData.livery)) top.traverse((o) => o.isMesh && meshes.push(o));
+export function aroundAttributes(meshes) {
   let n = 0;
   for (const o of meshes) n += o.geometry.attributes.position.count;
   const P = new Float32Array(n * 3), N = new Float32Array(n * 3);
@@ -1026,6 +1094,53 @@ export function decalCover(d) {
   return cover;
 }
 
+/**
+ * The painted shell's regions, soft masks in the car frame (it is one material: which livery part
+ * paints a point goes by where it is, not by which node it's in, so there's no stair-stepped seam
+ * where the mesh was cut into parts along its triangles): the sidepods and the engine cover (the
+ * rest is the monocoque's); the bare carbon (the floor, and the cockpit's inner walls: carbon deep
+ * down, as on the real car, and the tub floor below the rim); and the lip (the top of those walls
+ * beside the driver's head and shoulders, which the driver view looks along: the team's paint, but
+ * no decals, as the monocoque's would show through from the outside).
+ */
+export function shellRegions({ sharp = 1 } = {}) {
+  const p = positionLocal;
+  // (sharp: each edge that many times as wide, about its middle)
+  const edge = (a, b, x) => { const m = (a + b) / 2, h = ((b - a) / 2) * sharp; return smoothstep(m - h, m + h, x); };
+  const band = (x, a, b, s) => edge(a - s, a + s, x).mul(edge(b + s, b - s, x));
+  const sidepod = edge(0.25, 0.29, abs(p.x)).mul(band(p.z, -1.2, 0.55, 0.03)).mul(band(p.y, 0.115, 0.62, 0.02));
+  const engine = edge(-0.13, -0.17, p.z).mul(sidepod.oneMinus());
+  const floor = edge(0.125, 0.105, p.y).max(edge(-1.58, -1.62, p.z).mul(edge(0.31, 0.29, p.y)));
+  const opening = band(p.z, 0.0, 0.85, 0.03).mul(edge(0.46, 0.5, p.y)).mul(edge(0.34, 0.3, abs(p.x)));
+  const inward = edge(0.05, -0.15, normalLocal.x.mul(sign(p.x)));
+  const lip = opening.mul(inward);
+  const inside = opening.mul(inward.mul(edge(0.67, 0.63, p.y)).max(edge(0.64, 0.6, p.y)));
+  return { sidepod, engine, lip, carbon: floor.max(inside) };
+}
+
+/**
+ * The painted shell's paint (without the bare carbon): the team's monocoque, sidepod and engine
+ * liveries in their regions (shellRegions), with their sponsor decals (none on the lip). `number`:
+ * the race number ('' none: the livery texture's, tools/car-asset/bake-liveries.mjs); `around`:
+ * the vertex attribute prefix around() reads (aroundAttributes: 'around' and, on the sidepods,
+ * 'aroundPod'), or null for the surface normal; `sharp`: the regions' edges that many times as
+ * wide (shellRegions). { node, textures }.
+ */
+export function shellPaint(team, { number = '', around = 'around', sharp = 1 } = {}) {
+  const r = shellRegions({ sharp });
+  const nodes = withRaceNumber(number, () => ({
+    mono: withAroundFromNormal(() => team.body('monocoque'), around),
+    side: withAroundFromNormal(() => team.body('sidepod'), around && `${around}Pod`),
+    engine: withAroundFromNormal(() => team.body('engine'), around),
+  }));
+  let c = mix(nodes.mono, nodes.side, r.sidepod);
+  c = mix(c, nodes.engine, r.engine);
+  const decals = (team.sponsors ?? []).filter((s) => ['monocoque', 'sidepod', 'engine'].includes(s.part));
+  if (!decals.length) return { node: c, textures: [] };
+  const { node, textures } = applyDecals(c, decals);
+  return { node: mix(node, c, r.lip), textures };
+}
+
 function painter(car, scene) {
   const team = car.team, W = team.wings, kit = car.liveryKit;
   const cache = new Map();
@@ -1047,41 +1162,25 @@ function painter(car, scene) {
   // the car's solid paint; its bare carbon (null) with the projected weave
   const plain = (hex) => (hex == null ? once('carbon', () => liveryMaterial(carbon(), CARBON_FINISH)) : kit.paint(hex));
 
-  // The painted shell is one material: which livery part paints a point goes by where it is
-  // (soft masks in the car frame), not by which node it's in, so there's no stair-stepped seam
-  // where the mesh was cut into parts along its triangles.
+  // The painted shell is one material, painted from the team's livery texture (liveryOf), with
+  // the car's own race number drawn over it (the team's paint layers that draw it, in their livery
+  // part's region) and the bare carbon of the floor and the cockpit's inner walls. If the texture
+  // didn't load, the livery is painted in the shader instead (shellPaint, by the surface normal).
   const bodywork = () => {
-    const p = positionLocal;
-    // (around(): the shell's smoothed normal, and on the sidepods where a point is on its section)
-    const nodes = withRaceNumber(kit.raceNumber, () => ({
-      mono: withAroundFromNormal(() => team.body('monocoque'), 'around'),
-      side: withAroundFromNormal(() => team.body('sidepod'), 'aroundPod'),
-      engine: withAroundFromNormal(() => team.body('engine'), 'around'),
-    }));
-    const band = (x, a, b, s) => smoothstep(a - s, a + s, x).mul(smoothstep(b + s, b - s, x));
-    const sidepod = smoothstep(0.25, 0.29, abs(p.x)).mul(band(p.z, -1.2, 0.55, 0.03)).mul(band(p.y, 0.115, 0.62, 0.02));
-    const engine = smoothstep(-0.13, -0.17, p.z).mul(sidepod.oneMinus());
-    const floor = smoothstep(0.125, 0.105, p.y).max(smoothstep(-1.58, -1.62, p.z).mul(smoothstep(0.31, 0.29, p.y)));
-    let c = mix(nodes.mono, nodes.side, sidepod);
-    c = mix(c, nodes.engine, engine);
-    c = mix(c, carbon(), floor);
-    // the cockpit's inner walls (facing the centre line, inside the opening): bare carbon deep
-    // down, as on the real car, and the tub floor below the rim; the top of the walls, the lip
-    // beside the driver's head and shoulders that the driver view looks along, in the team's
-    // paint. No decals on the inside: the monocoque's would show through from the outside
-    const opening = band(p.z, 0.0, 0.85, 0.03).mul(smoothstep(0.46, 0.5, p.y)).mul(smoothstep(0.34, 0.3, abs(p.x)));
-    const inward = smoothstep(0.05, -0.15, normalLocal.x.mul(sign(p.x)));
-    const lip = opening.mul(inward);
-    const inside = opening.mul(inward.mul(smoothstep(0.67, 0.63, p.y)).max(smoothstep(0.64, 0.6, p.y)));
-    const painted = c;
-    c = mix(c, carbon(), inside);
-    const decals = (team.sponsors ?? []).filter((s) => ['monocoque', 'sidepod', 'engine'].includes(s.part));
-    if (decals.length) {
-      const { node, textures } = applyDecals(painted, decals);
+    const r = shellRegions();
+    const l = liveryOf(car);
+    if (!l.ok) {
+      const { node, textures } = shellPaint(team, { number: kit.raceNumber, around: null });
       car.textures.push(...textures);
-      c = mix(mix(node, painted, lip), carbon(), inside);
+      return liveryMaterial(mix(node, carbon(), r.carbon), team.finish);
     }
-    return liveryMaterial(c, team.finish);
+    let c = texture(l.tex, uv()).rgb;
+    const weight = { monocoque: r.sidepod.oneMinus().mul(r.engine.oneMinus()), sidepod: r.sidepod.mul(r.engine.oneMinus()), engine: r.engine };
+    for (const [part, w] of Object.entries(weight)) {
+      const { layers } = withRaceNumber(kit.raceNumber, () => withNumberLayers(() => withAroundFromNormal(() => team.body(part))));
+      for (const [hex, mask] of layers) c = mix(c, tint(hex), mask.clamp(0, 1).mul(w));
+    }
+    return liveryMaterial(mix(c, carbon(), r.carbon), team.finish);
   };
 
   // a wheel's paint (a solid colour, or the file's texture `src` for null) with the team's ring
