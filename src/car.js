@@ -44,11 +44,11 @@ export const CAR_DIMS = {
   wheelbase: 3.4,
   frontAxle: 1.75,
   rearAxle: -1.65,
-  track: 0.8, // half-track: wheel centre x offset
+  track: 0.7625, // half-track: wheel centre x offset (0.8 until #366: the rear tyres' outer faces sit at 0.95, the 2026 rules' 1.9 m overall width)
   frontRadius: 0.34,
   rearRadius: 0.36,
-  frontWidth: 0.3,
-  rearWidth: 0.4,
+  frontWidth: 0.28, // the 2026 tyres (carBody.js TYRE_WIDTH): 25 mm narrower at the front (0.3 until #366)
+  rearWidth: 0.375, // and 30 mm narrower at the rear (0.4 until #366)
 };
 
 /** Wheel layout in the car frame (x forward from the CoG, y to the left), in the order FL, FR, RL, RR. */

@@ -43,6 +43,11 @@ const LEARN_PACE = +(process.env.LEARN_PACE ?? 1.02);
 // (the Nordschleife's 7-9 m) wants less, since racing cars wander further than the lone one
 const WIDE_EDGE = +(process.env.WIDE_EDGE ?? 0.8);
 const dt = 1 / 120;
+// a trouble counts against the brake share only if the pedal was down within this many seconds before it: one on a stretch the car
+// had not braked for (an off-surface at 215 km/h on an easy lap) is the corner scale's or the line's, and bisecting the brake on it
+// ran the share to the floor with nothing to do with the brakes (#323)
+const BRAKE_BLAME = 1;
+const BRAKE_FLOOR = 0.35;
 
 /**
  * Standing start from pole and two laps (cold tyres, then a flying lap); per-segment
@@ -61,7 +66,7 @@ function lap(P, line, scale, brake) {
   e.driver = new AIDriver(e, line, { pace: LEARN_PACE, reaction: 0, look: LONG_LOOK }); // the look the profiles were learned with (#135)
   e.driver.rand = () => 0.5; // no pace wobble
   const trouble = new Uint8Array(K), headroom = new Uint8Array(K).fill(1), reached = new Uint8Array(K);
-  let t = 0, tStart = null, wall = false;
+  let t = 0, tStart = null, wall = false, lastBrake = -Infinity, brakeTrouble = false; // brakeTrouble: trouble within BRAKE_BLAME s of the pedal being down
   while (t < Math.max(800, (2 * L) / 20)) { // two laps at 20 m/s on average (the Nordschleife's 25 km)
     const ctl = e.driver.drive([e], 10, dt);
     car.step(ctl, dt);
@@ -79,14 +84,15 @@ function lap(P, line, scale, brake) {
     const wide = car.lateral > Math.min(P.hwI[i] + WIDE_EDGE, P.wallL[i] - 1.4) || car.lateral < -Math.min(P.hwI[i] + WIDE_EDGE, P.wallR[i] - 1.4);
     // WHY=1: say what first made each segment trouble (surface, wall hit, wide of the edge or a wall, stuck)
     if (process.env.WHY && !trouble[k] && (OFF.has(car.surface) || car.wallHit > 0.05 || wide || e.driver.stuck > 1)) console.log('trouble seg', k, 's', car.trackS.toFixed(0), 'v', (v * 3.6).toFixed(0), 'surface', OFF.has(car.surface), 'wall', car.wallHit > 0.05, 'wide', wide, 'lat', car.lateral.toFixed(2), 'hw', P.hwI[i].toFixed(2), 'wallL', P.wallL[i].toFixed(2), 'wallR', P.wallR[i].toFixed(2), 'stuck', e.driver.stuck > 1);
-    if (OFF.has(car.surface) || car.wallHit > 0.05 || wide || e.driver.stuck > 1) trouble[k] = 1;
+    if (ctl.brake > 0.1) lastBrake = t;
+    if (OFF.has(car.surface) || car.wallHit > 0.05 || wide || e.driver.stuck > 1) { trouble[k] = 1; if (t - lastBrake < BRAKE_BLAME) brakeTrouble = true; }
     if (car.wallHit > 0.05) wall = true;
     if (slide > 1.6) headroom[k] = 0; // a real slide (the steering assist runs the fronts a little past peak anyway)
     if (v > vt * 0.985) reached[k] = 1;
   }
   const done = e.progress >= 2 * L;
   const clean = done && !trouble.some((x) => x);
-  return { trouble, headroom, reached, time: clean ? t - tStart : null, done, wall };
+  return { trouble, headroom, reached, time: clean ? t - tStart : null, done, wall, brakeClean: done && !brakeTrouble };
 }
 
 /** An aipace.js entry in the old units as the new ones for P: brake as a share of the physics' braking, seg per 20 true metres. */
@@ -121,12 +127,13 @@ function learn(def, brakeCap = Infinity) {
   // 1. braking: bisect the most it can use and stay clean, with the corners eased off a
   // little so that any trouble is down to the braking
   const easy = new Float64Array(K).fill(0.92);
-  let lo = 0.35, hi = seeded ? Math.min(1.2, seeded.brake / 0.97) : 1.2; // above this the targets assume braking the car can't do, and it overshoots in traffic
+  let lo = BRAKE_FLOOR, hi = seeded ? Math.min(1.2, seeded.brake / 0.97) : 1.2; // above this the targets assume braking the car can't do, and it overshoots in traffic
   for (let it = 0; it < 8; it++) {
     const mid = (lo + hi) / 2;
-    if (lap(P, line, easy, mid).time !== null) lo = mid; else hi = mid;
+    if (lap(P, line, easy, mid).brakeClean) lo = mid; else hi = mid;
   }
   const brake = +(Math.min(lo * 0.97, brakeCap)).toFixed(3);
+  const floored = lo <= BRAKE_FLOOR; // no brake share, down to the floor, braked cleanly: a failure to report, not a share to keep
   // 2. corner speed per segment: from a clean start, each segment climbs until it causes
   // trouble; it then drops back and never again goes past just under where that happened
   const scale = seeded ? Float64Array.from(seeded.seg, (x) => x * 0.97) : new Float64Array(K).fill(0.94);
@@ -155,7 +162,7 @@ function learn(def, brakeCap = Infinity) {
       if (!r.trouble[k] && scale[k] === was[k] && r.reached[k] && r.headroom[k]) scale[k] = Math.min(ceiling[k], scale[k] * 1.03);
     }
   }
-  if (best.time === null) return { id: def.id, brake, seg: null, base, time: null };
+  if (best.time === null) return { id: def.id, brake, seg: null, base, time: null, floored };
   // a little margin, then check it still laps cleanly (shrinking the margin's base if not)
   let seg = Array.from(best.scale, (x) => +(x * 0.985).toFixed(3));
   let check = lap(P, line, seg, brake);
@@ -163,7 +170,7 @@ function learn(def, brakeCap = Infinity) {
     seg = seg.map((x, k) => +(check.trouble[k] || check.trouble[(k + 1) % K] ? x * 0.95 : x).toFixed(3));
     check = lap(P, line, seg, brake);
   }
-  return { id: def.id, brake, seg: check.time !== null ? seg : null, base, time: check.time };
+  return { id: def.id, brake, seg: check.time !== null ? seg : null, base, time: check.time, floored };
 }
 
 /**
@@ -177,6 +184,22 @@ function learnRetry(def) {
     cap *= 0.88;
     r = learn(def, cap);
   }
+  // A corner the profile started at a healthy speed that ends at the climb's floor (0.7) is one the braking let through with the
+  // corners eased but cannot be held once they climb (Istanbul's T8 on the realistic brakes: 220 m at the floor, the car still running
+  // wide at 130-150 km/h): the braking is eased by an eighth and the corners learned again, while that happens (#323)
+  const start = process.env.SEEDED ? AI_PACE[def.id]?.seg : null;
+  const floorHits = (x) => (x.seg && start && start.length === x.seg.length ? x.seg.filter((v, k) => v <= 0.7 && start[k] > 0.8).length : 0);
+  // (at most three tries, and the one with the fewest floor segments wins, the highest braking among equals: a segment at the floor for
+  // some other reason, Hungaroring's, would otherwise take the share down to 0.44 for nothing)
+  let best = r;
+  for (let cap = r.brake, n = 0; best.seg && floorHits(best) > 0 && n < 3; n++) {
+    cap *= 0.88;
+    const t = learn(def, cap);
+    if (!t.seg) break;
+    console.log(`  ${def.id}: ${floorHits(best)} segments at the floor at brake ${best.brake}; brake ${t.brake} leaves ${floorHits(t)}`);
+    if (floorHits(t) < floorHits(best)) best = t;
+  }
+  r = best;
   return r;
 }
 
@@ -199,8 +222,9 @@ for (const def of defs) {
     continue;
   }
   const r = learnRetry(def);
+  if (r.floored) process.exitCode = 1;
   if (r.seg) { out[def.id] = { brake: r.brake, seg: r.seg }; learned.push(def); } // (uniform 20 m segments: no `edges`)
-  console.log(`${def.id.padEnd(12)} brake ${r.brake}  plain ${r.base ? formatTime(r.base) : 'not clean'} -> learned ${r.time ? formatTime(r.time) : 'FAILED (kept old)'}  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
+  console.log(`${def.id.padEnd(12)} brake ${r.brake}  plain ${r.base ? formatTime(r.base) : 'not clean'} -> learned ${r.time ? formatTime(r.time) : 'FAILED (kept old)'}${r.floored ? '  FAILED: braking is not clean at any share (the floor): the trouble is in a braking zone' : ''}  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
 }
 if (process.env.OUT) { writeFileSync(process.env.OUT, JSON.stringify(out)); process.exit(0); }
 // (a converted brake is printed as the JS number it is: old x 0.7 unrounded)

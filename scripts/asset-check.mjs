@@ -40,13 +40,13 @@ const root = resolve(import.meta.dirname, '..');
 const file = resolve(root, process.argv[2] ?? 'public/models/car-2026.glb');
 const BUDGET = { bytes: 1.5e6, triangles: 72000 };
 // the 2026 shape: overall width (m, without the wheels), front wing span over the endplates
-// (src/damage.js PARTS: endplates at ±0.94), and the height under which the rear wing has
+// (src/damage.js PARTS: endplates at ±0.897), and the height under which the rear wing has
 // nothing between its swan neck and endplates (the beam wing's place, under the main plane)
 // and the rear wing: elements across the section rwSection out (main plane and two flaps), its
 // half-span (src/carBody.js REAR_WING span 0.5 + the plate, damage.js PARTS ±0.51), how far
 // under the main plane's underside its endplates' feet end (m), how far into a plate an element
 // may reach past its inner face (m), and the main plane's share of the elements' total chord
-const LIMITS = { width: 1.9, frontWingSpan: 1.88, beamTop: 0.52, rwSection: 0.2, rearElements: 3, rearWingHalf: 0.51, plateFoot: [0.01, 0.05], plateInset: 0.005, mainShare: [0.45, 0.55] };
+const LIMITS = { width: 1.9, frontWingSpan: 1.794, beamTop: 0.52, rwSection: 0.2, rearElements: 3, rearWingHalf: 0.51, plateFoot: [0.01, 0.05], plateInset: 0.005, mainShare: [0.45, 0.55] };
 const EXTRA_NODES = ['cockpit', 'headrest']; // not parts: they ride on the survival cell
 const ALLOWED_EXT = ['KHR_mesh_quantization', 'KHR_texture_transform', 'KHR_materials_clearcoat', 'EXT_texture_webp'];
 // the wings and the floor in their parts (stage 3), each on that part's pivot
