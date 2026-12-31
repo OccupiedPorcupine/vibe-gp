@@ -28,6 +28,7 @@ import { placeTrees, terrainData } from './terrainCore.js';
 import { TerrainJobs } from './terrainJobs.js';
 import { racingLine } from './ai.js';
 import { planFurniture, POST_EVERY } from './furniturePlan.js';
+import { wearData } from './trackWear.js';
 import { buildFurniture } from './furniture.js';
 import { BoardField } from './boards.js';
 import { MOBILE } from './quality.js';
@@ -174,7 +175,12 @@ export class Track {
     const edgeL = (i) => Math.min(P.hwI[i], P.wallL[i]), edgeR = (i) => -Math.min(P.hwI[i], P.wallR[i]);
     this.roadEdges = [edgeR, edgeL]; // for roadHeight()
     const road = this.strip(edgeR, edgeL, ROAD_TOP, (lat, i) => (lat + P.hwI[i]) / (P.hwI[i] * 2));
-    g.add(this.mesh(road, layered(asphaltMaterial({ street: !!sc.city }), 1)));
+    // (the racing line and the braking zones the AI plans: where the rubber lies and the lock-up marks go; src/trackWear.js)
+    const wear = new THREE.DataTexture(wearData(P, racingLine(P)), P.N, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+    wear.wrapS = THREE.RepeatWrapping;
+    wear.magFilter = wear.minFilter = THREE.LinearFilter;
+    wear.needsUpdate = true;
+    g.add(this.mesh(road, layered(asphaltMaterial({ street: !!sc.city, wear, wearLength: P.N * P.ds }), 1)));
 
     // kerbs on each side of every corner run (none where the pit wall or pit lane takes their place)
     const kerbMat = layered(kerbMaterial(1 / 4, this.def.kerb?.colors), 2); // one stripe pair every 4 m
