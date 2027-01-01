@@ -18,6 +18,10 @@ export default {
       // Nouvelle Chicane: the old straight road (Quai des Etats-Unis) continues as the escape road
       // on the right while the chicane jinks left towards the harbour
       [2035, 'R', 0, 80, 16],
+      [2115, 'R', 0, 12, 12],
+      [2127, 'R', 0, 12, 8],
+      [2139, 'R', 0, 12, 5],
+      [2151, 'R', 0, 12, 3.5],
       // Piscine entry (fast left-right): wide paved area between the track and the rock breakwater
       [2480, 'L', 0, 75, 12],
       // Piscine exit (slow right-left by the pool): run-off on the harbour side
@@ -29,7 +33,7 @@ export default {
       [0, 'both', 0, 3292, 'asphalt'],
       [185, 'L', 0, 60, 'asphalt'],
       [1105, 'L', 0, 40, 'asphalt'],
-      [2035, 'R', 0, 80, 'asphalt'],
+      [2035, 'R', 0, 116, 'paint'],
       [2480, 'L', 0, 75, 'paint'],
       [2600, 'L', 0, 50, 'paint'],
       [2840, 'L', 0, 40, 'asphalt'],
