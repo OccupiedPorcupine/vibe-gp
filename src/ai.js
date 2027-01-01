@@ -350,11 +350,12 @@ const COLD_FROM = 85, COLD_SPAN = 13; // tread (C) below which the caution start
  * learner car's coldest wheel per 100 m, src/tracks/learnTemp.js, written by ai-learn), not against a medium that is always at its best:
  * race cars run cooler than the lone learner on the first lap, in traffic and after a stop, and the profile's corner speeds assume
  * its warmer grip. On; `?tyretemp=0` (TYRETEMP=0 in the scripts) is the old allowance, as is a circuit with no table. `cap`
- * (TYRETEMP_CAP=1): a tread hotter than the learner's gives no extra speed. `caution` (TYRETEMP_CAUTION=1, for the tests): the
- * pit-set caution is kept as well, though the temperature term measures the cold tyre directly.
+ * (TYRETEMP_CAP=1): a tread hotter than the learner's gives no extra speed. `caution`: the pit-set cold caution (a set fitted at a stop,
+ * still short of its window) is kept on top of the temperature term, as its crashes at Miami and COTA were fewer with it;
+ * `?tyretempcaution=0` (TYRETEMP_CAUTION=0) drops it.
  */
 const tt = (k) => globalThis.process?.env?.[k];
-export const TYRE_TEMP = { on: !(tt('TYRETEMP') === '0' || /[?&]tyretemp=0\b/.test(globalThis.location?.search ?? '')), cap: !!tt('TYRETEMP_CAP'), caution: !!tt('TYRETEMP_CAUTION') };
+export const TYRE_TEMP = { on: !(tt('TYRETEMP') === '0' || /[?&]tyretemp=0\b/.test(globalThis.location?.search ?? '')), cap: !!tt('TYRETEMP_CAP'), caution: !(tt('TYRETEMP_CAUTION') === '0' || /[?&]tyretempcaution=0\b/.test(globalThis.location?.search ?? '')) };
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 /**
