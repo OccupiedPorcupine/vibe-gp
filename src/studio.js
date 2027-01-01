@@ -5,6 +5,7 @@
 //   (webgl=1: the WebGL2 backend, as in the game; headless Chrome has no WebGPU adapter)
 //   (team=safetycar: the safety car, src/gtCar.js)
 //   &ai=1: the car as an AI car is built (merged meshes, LOD, shadow stand-in); &lod=0..2 its level
+//   &seat=1: the team's second car (its driver's race number)
 //   &quality=mobile: the Low profile (src/quality.js)
 //   &aero=1: active aero in straight-line mode (flaps open); &explode=0.4: the parts spread apart;
 //   &compound=soft|medium|hard: the tyres fitted (their sidewall markings);
@@ -118,7 +119,7 @@ async function main() {
   ground.receiveShadow = true;
   scene.add(ground);
 
-  const car = gt ? new GTCar() : new Car(team, { ai: q.has('ai') });
+  const car = gt ? new GTCar() : new Car(team, { ai: q.has('ai'), seat: +(q.get('seat') ?? 0) });
   scene.add(car.group);
   car.update(PARKED, 0, gt ? 'orange' : undefined);
   // the model-file body (src/carAsset.js), once loaded (or the code-built car if it fails or ?car=code)
