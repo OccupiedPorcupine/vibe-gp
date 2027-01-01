@@ -17,7 +17,8 @@ import { buildGrandstands } from './grandstands.js';
 import { color, float, uv, mix, step, abs, fract, positionWorld, mx_noise_float, mx_fractal_noise_float } from 'three/tsl';
 import { TrackPath, KERB_WIDTH, PIT, SAUSAGE, GRID_SLOTS, angleDiff } from './trackPath.js';
 import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips } from './night.js';
-import { buildCityscape, buildCityWalls, buildTunnels, buildIslands, Builder, cityFacadeMaterial, hex } from './cityscape.js';
+import { planRetainingWalls } from './retainingPlan.js';
+import { buildCityscape, buildCityWalls, buildRetainingWalls, buildTunnels, buildIslands, Builder, cityFacadeMaterial, hex } from './cityscape.js';
 import { pitBuildingSpec } from './pitBuilding.js';
 import { garageOpenings, buildGarageInteriors, buildPitStands, buildExitLight, finishPitLamps, finishPitSolids, DOOR_H } from './pitInterior.js';
 import { buildLandmarks } from './landmarks.js';
@@ -239,6 +240,7 @@ export class Track {
         : null;
     this.city = city;
     if (this.def.city) buildCityWalls(P, this.field, g, this.def);
+    buildRetainingWalls(P, g, this.def);
     // its landmarks (src/landmarks.js): before the trees, which keep off them
     if (this.def.landmarks) this.landmarks = buildLandmarks(P, this.field, this.land, g, this.def, city);
     yield [0.78, 'Planting trees'];
@@ -705,6 +707,7 @@ export class Track {
       geos.push(parts.length > 1 ? mergeGeometries(parts) : parts[0]);
       for (const geo of parts.length > 1 ? parts : []) geo.dispose();
     };
+    const retain = planRetainingWalls(P);
     const insideCap = (k, sgn) => (sgn * k > 0 ? 0.9 / Math.abs(k) : Infinity);
 
     const mainAt = (k) => {
@@ -718,7 +721,8 @@ export class Track {
       const minEdge = (k) => P.hwI[P.wrap(k)] + KERB_WIDTH + 0.5;
       const cap = (k) => insideCap(P.curvature[P.wrap(k)], sgn);
       const edge = (k) => sgn * Math.max(minEdge(k), Math.min(wall[P.wrap(k)] + VERGE, cap(k)));
-      const outer = (k) => sgn * Math.max(Math.abs(edge(k)) + 0.5, Math.min(wall[P.wrap(k)] + VERGE + SKIRT, cap(k)));
+      // (beside a retaining wall the grass skirt is cut to a lip: it would stick out of the wall's face)
+      const outer = (k) => sgn * Math.max(Math.abs(edge(k)) + 0.5, retain.has(P.wrap(k), sgn) ? 0 : Math.min(wall[P.wrap(k)] + VERGE + SKIRT, cap(k)));
       side(P.N + 1, mainAt, edge, outer, 1, (k) => sgn * P.bankEdgeI[P.wrap(k)]);
     }
 

@@ -22,6 +22,7 @@ import { nightU } from './night.js';
 import { VERGE } from './terrain.js';
 import { OCC, makeOccupied } from './terrainCore.js';
 import { PIT } from './trackPath.js';
+import { planRetainingWalls } from './retainingPlan.js';
 import { simpleMaterial } from './materials.js';
 
 const TILE = 350; // building meshes are merged per tile so views and shadows cull whole tiles
@@ -444,6 +445,13 @@ export class Builder {
   /** Quad a-b-c-d (in order around it) facing n. Each corner: [pos, uv]. */
   quad(corners, n, c, f) {
     const [a, b, cc, d] = corners.map(([p, u]) => this.v(p, n, u, c, f));
+    this.tri(a, b, cc, n);
+    this.tri(a, cc, d, n);
+  }
+
+  /** Quad a-b-c-d facing n. Each corner: [pos, uv, facade]. */
+  quad4(corners, n) {
+    const [a, b, cc, d] = corners.map(([p, u, f]) => this.v(p, n, u, null, f));
     this.tri(a, b, cc, n);
     this.tri(a, cc, d, n);
   }
@@ -1358,4 +1366,76 @@ function tower(B, x, z, ground, r, h) {
     B.v([x + Math.cos(a) * r, y1, z + Math.sin(a) * r], [0, 1, 0], [Math.cos(a) * r, Math.sin(a) * r]);
   }
   for (let k = 0; k < S; k++) B.tri(base, base + 1 + k, base + 2 + k, [0, 1, 0]);
+}
+
+// ---------------------------------------------------------------- retaining walls
+
+/** Formwork concrete (uv = metres along, metres up): panels 2.4 m by 1.2 m, a little weathering. */
+function concreteWallMaterial() {
+  const m = new THREE.MeshStandardNodeMaterial();
+  const u = uv().x, v = uv().y;
+  const joint = max(step(fract(v.div(1.2)), 0.035), step(fract(u.div(2.4)), 0.018));
+  const panel = mx_noise_float(vec3(floor(u.div(2.4)), floor(v.div(1.2)), 0).mul(0.91)).mul(0.05);
+  const weather = mx_noise_float(positionWorld.mul(0.15)).mul(0.08).add(mx_noise_float(positionWorld.mul(1.7)).mul(0.04));
+  const top = step(0.5, normalWorld.y);
+  const grey = mix(color(0x9a9b96), color(0xb4b4ae), top).mul(float(1).add(panel).add(weather));
+  m.colorNode = mix(grey, grey.mul(0.74), joint.mul(float(1).sub(top)));
+  m.roughnessNode = float(0.95);
+  m.metalnessNode = float(0);
+  return m;
+}
+
+/**
+ * What breaks up a big plain face: an expansion joint every ~8 m, rows of weep holes, and rain streaks of stain
+ * under the coping (attribute facade.x = metres under it).
+ */
+function wallDetail(m) {
+  const u = uv().x, v = uv().y, depth = attribute('facade', 'vec3').x;
+  const joint = step(fract(u.div(8)), 0.012).mul(step(0.0, depth));
+  const cell = vec2(fract(u.div(2.6)).sub(0.5), fract(v.div(3.2)).sub(0.3));
+  const weep = float(1).sub(step(0.05, cell.length())).mul(step(0.0, depth)).mul(step(0.5, mx_noise_float(vec3(floor(u.div(2.6)), floor(v.div(3.2)), 1).mul(1.7)).mul(0.5).add(0.5).add(0.25)));
+  const streak = mx_noise_float(vec3(u.mul(2.3), 0, 0)).mul(0.5).add(0.5);
+  const stain = float(1).sub(pow(streak, float(1.5)).mul(0.32).mul(float(1).sub(smoothstep(0.0, 3.5, depth))));
+  m.colorNode = m.colorNode.mul(stain).mul(float(1).sub(joint.mul(0.28))).mul(float(1).sub(weep.mul(0.55)));
+  return m;
+}
+
+/**
+ * Retaining walls (src/retainingPlan.js): a vertical face down from the edge of the verge beside a road that runs
+ * well above another, to the lower road's ground, with a coping on top. Dressed sandstone on a street circuit (the
+ * old city walls' stone), formwork concrete elsewhere. Visual only (the terrain drops to meet it: TerrainSampler.wallLow).
+ */
+export function buildRetainingWalls(P, group, def) {
+  const plan = planRetainingWalls(P);
+  if (!plan.runs.length) return;
+  const B = new Builder();
+  const COPING = 0.35, OVER = 0.12, WIDTH = 0.6;
+  for (const r of plan.runs) {
+    const first = r.ext, end = r.idx.length - r.ext; // (the run-on either side is the terrain's only)
+    const at = (k) => {
+      const i = r.idx[k], lx = P.leftX(i), lz = P.leftZ(i), l = r.lat[k];
+      return { x: P.px[i] + lx * l, z: P.pz[i] + lz * l, nx: r.side * lx, nz: r.side * lz, top: r.top[k], bot: r.low[k] - 1.5 };
+    };
+    let along = 0, prev = at(first);
+    for (let k = first + 1; k < end; k++) {
+      const c = at(k), l = Math.hypot(c.x - prev.x, c.z - prev.z);
+      const n = [(prev.nx + c.nx) / 2, 0, (prev.nz + c.nz) / 2];
+      const nl = Math.hypot(n[0], n[2]) || 1; n[0] /= nl; n[2] /= nl;
+      const p = (q, out, y) => [q.x + q.nx * out, y, q.z + q.nz * out];
+      // the face (uv.y = the height above the lowest foot, so the courses run level across the wall; fac.x = how far under the coping)
+      const v0 = Math.min(prev.bot, c.bot), u0 = along, u1 = along + l;
+      const d = (q, y) => [q.top - COPING - y, 0, 0];
+      const f = (q, u, y) => [p(q, 0, y), [u, y - v0], d(q, y)];
+      B.quad4([f(prev, u0, prev.top - COPING), f(c, u1, c.top - COPING), f(c, u1, c.bot), f(prev, u0, prev.bot)], n);
+      // the coping: its lip, then its top
+      const g = (q, out, u, y, v) => [p(q, out, y), [u, v], [0, 0, 0]];
+      B.quad4([g(prev, OVER, u0, prev.top - COPING, 0), g(c, OVER, u1, c.top - COPING, 0), g(c, OVER, u1, c.top, COPING), g(prev, OVER, u0, prev.top, COPING)], n);
+      B.quad4([g(prev, OVER, u0, prev.top, 0), g(c, OVER, u1, c.top, 0), g(c, OVER - WIDTH, u1, c.top, WIDTH), g(prev, OVER - WIDTH, u0, prev.top, WIDTH)], [0, 1, 0]);
+      along += l; prev = c;
+    }
+  }
+  if (!B.count) return;
+  const mesh = new THREE.Mesh(B.geometry(), wallDetail(def.city ? sandstoneMaterial() : concreteWallMaterial()));
+  mesh.castShadow = mesh.receiveShadow = true;
+  group.add(mesh);
 }
