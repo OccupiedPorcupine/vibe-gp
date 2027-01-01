@@ -1010,6 +1010,8 @@ function tunnelFill(P, group, ranges) {
       if (ud.tunnelBase === undefined || sun.intensity !== ud.tunnelScaled) ud.tunnelBase = sun.intensity;
       ud.tunnelScaled = ud.tunnelBase * (1 - 0.7 * u);
       sun.intensity = ud.tunnelScaled;
+      // and the cars' own shadow fades with it (the sun doesn't reach them either)
+      sun.shadow.intensity = 1 - u;
     }
   };
 }
