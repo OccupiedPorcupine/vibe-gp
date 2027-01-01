@@ -467,9 +467,16 @@ export class TrackPath {
     const inTunnel = (i) => this.tunnels.some(([a, b]) => i * this.ds >= a - 10 && i * this.ds <= b + 10);
     const reach = this.hwMax + KERB_WIDTH + this.runoff + 2;
     const limL = new Float64Array(N).fill(Infinity), limR = new Float64Array(N).fill(Infinity);
+    // stretches where the mapped facades are ignored on a side (surfaces.cityOpen: [at, side, from, to]): an
+    // open escape road that the map draws buildings or islands over
+    const skipL = new Uint8Array(N), skipR = new Uint8Array(N);
+    this.resolveEntries(this.surfaceSpec().cityOpen, (i0, sgn, a, b) => {
+      for (let d = a; d <= b; d++) (sgn > 0 ? skipL : skipR)[this.wrap(i0 + d)] = 1;
+    });
     for (let i = 0; i < N; i++) {
       if (inTunnel(i)) continue;
       for (const side of [1, -1]) {
+        if ((side > 0 ? skipL : skipR)[i]) continue;
         // march along the normal and take the first facade it crosses
         const ox = this.px[i], oz = this.pz[i];
         const dx = this.leftX(i) * side, dz = this.leftZ(i) * side;
