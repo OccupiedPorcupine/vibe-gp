@@ -16,7 +16,7 @@
 import * as THREE from 'three/webgpu';
 import {
   attribute, color, float, vec2, vec3, vec4, uv, mix, step, fract, floor, abs, max, min,
-  smoothstep, positionWorld, normalWorld, mx_noise_float, texture, materialColor,
+  smoothstep, positionWorld, normalWorld, mx_noise_float, texture, materialColor, mod, pow,
 } from 'three/tsl';
 import { nightU } from './night.js';
 import { VERGE } from './terrain.js';
@@ -27,6 +27,7 @@ import { simpleMaterial } from './materials.js';
 const TILE = 350; // building meshes are merged per tile so views and shadows cull whole tiles
 const CEIL = 6.5; // tunnel ceiling above the road (m)
 const ROOF = 7.7; // top of the tunnel's roof slab above the road (m)
+const FILL = 7; // strength of the fill light under a ceiling
 const TUNNEL_OUT = 2.2; // tunnel structure reaches this far beyond the barrier face (m)
 const CLEAR = 1.0; // buildings keep this far back from the walls (m)
 
@@ -790,11 +791,21 @@ function tunnelWallMaterial() {
   const m = new THREE.MeshStandardNodeMaterial();
   const u = uv().x, v = uv().y;
   const joint = step(fract(u.div(0.6)), 0.04).add(step(fract(v.div(0.3)), 0.06)).clamp(0, 1);
-  const grime = mx_noise_float(positionWorld.mul(0.6)).mul(0.08);
-  const tiles = mix(color(0xc9c2ae), color(0x8f8a7c), joint).mul(float(1).add(grime));
-  const band = color(0x3c4046).mul(float(1).add(grime));
-  m.colorNode = mix(band, tiles, step(1.4, v));
-  m.roughnessNode = mix(float(0.9), float(0.6), step(1.4, v));
+  const grime = mx_noise_float(positionWorld.mul(0.6)).mul(0.05);
+  const tiles = mix(color(0xe6e1d2), color(0xa8a393), joint).mul(float(1).add(grime));
+  // advertising banners hung on the tiles (red and navy in turn, 16 m long every 40 m)
+  const cell = floor(u.div(40)), at = fract(u.div(40)).mul(40);
+  const onBanner = step(4, at).mul(step(at, 20)).mul(step(1.7, v)).mul(step(v, 4.1));
+  const navy = mod(cell, 2);
+  const banner = mix(color(0xc4262e), color(0x2a4a9e), navy);
+  const stripe = step(abs(v.sub(2.9)), 0.07).mul(step(0.5, fract(at.div(2.4))));
+  const bannerCol = mix(banner, color(0xf3efe4), stripe.mul(0.9));
+  const wallCol = mix(tiles, bannerCol, onBanner);
+  const band = color(0x4a4e55).mul(float(1).add(grime));
+  m.colorNode = mix(band, wallCol, step(1.4, v));
+  // the fittings along the wall top wash the tiles: lit whatever the sun does
+  m.emissiveNode = wallCol.mul(smoothstep(1.4, CEIL, v).mul(0.55).add(0.18)).mul(step(1.4, v));
+  m.roughnessNode = mix(float(0.9), float(0.55), step(1.4, v));
   m.metalnessNode = float(0);
   return m;
 }
@@ -881,23 +892,17 @@ export function buildTunnels(P, group, def) {
       ], nn, cream, fac);
     }
 
-    // ceiling lights: two rows of warm strips, one every 6 m
-    const every = Math.max(1, Math.round(6 / P.ds));
-    for (let k = 1; k < n - 1; k += every) {
-      const i = P.wrap(i0 + k);
-      for (const lat of [P.hwI[i] * 0.42, -P.hwI[i] * 0.42]) {
-        const a = (dl, ds) => {
-          const p = pt(i, lat + dl, CEIL - 0.06);
-          return [p[0] + P.tx[i] * ds, p[1], p[2] + P.tz[i] * ds];
-        };
-        lightB.quad([[a(-0.14, -0.8), [0, 0]], [a(0.14, -0.8), [1, 0]], [a(0.14, 0.8), [1, 1]], [a(-0.14, 0.8), [0, 1]]], [0, -1, 0]);
-      }
+    // light fittings: a continuous strip along the top of each wall, where it meets the ceiling
+    for (const side of [1, -1]) {
+      strip(lightB, i0, n, (i) => pt(i, inner(i, side) - side * 0.45, CEIL - 0.08), (i) => pt(i, inner(i, side) - side * 0.05, CEIL - 0.08), () => [0, -1, 0], [0, 1]);
     }
   }
   const concrete = simpleMaterial(0xa39d92, 0.9);
-  const ceiling = simpleMaterial(0x34363a, 0.95);
+  const ceiling = simpleMaterial(0xbcbab4, 0.95);
+  // the light thrown up onto the ceiling: brightest towards the walls
+  ceiling.emissiveNode = color(0xbcbab4).mul(pow(abs(uv().y.mul(2).sub(1)), 3).mul(0.55).add(0.28));
   const lamp = new THREE.MeshBasicNodeMaterial();
-  lamp.colorNode = vec3(2.6, 2.35, 1.9);
+  lamp.colorNode = vec3(2.3, 2.45, 2.6);
   lamp.userData.noFlood = lamp.userData.noTunnelShade = true;
   lamp.fog = true;
   const meshes = [[wallB, tunnelWallMaterial()], [ceilB, ceiling], [outB, concrete], [lightB, lamp], [hotelB, cityFacadeMaterial()]];
@@ -909,6 +914,38 @@ export function buildTunnels(P, group, def) {
     group.add(mesh);
   }
   applyTunnelShade(P, group, ranges);
+  group.userData.tunnelFill = tunnelFill(P, group, ranges);
+}
+
+/**
+ * A soft neutral light from above that fades in under the ceilings (the fittings along the
+ * wall tops light the road and the cars): one un-shadowed directional light, its strength
+ * set each frame from the camera's cover. Returns update(position).
+ */
+function tunnelFill(P, group, ranges) {
+  const light = new THREE.DirectionalLight(0xe8f0ff, 0);
+  light.position.set(0, 30, 0);
+  light.target.position.set(0, 0, 0);
+  light.castShadow = false;
+  group.add(light, light.target);
+  const samples = [];
+  for (const [s0, s1] of ranges) {
+    const i0 = Math.ceil(s0 / P.ds), n = Math.floor(s1 / P.ds) - i0 + 1;
+    for (let k = 0; k < n; k++) samples.push({ i: P.wrap(i0 + k), into: Math.min(k, n - 1 - k) * P.ds });
+  }
+  return (pos) => {
+    let best = null, bd = Infinity;
+    for (const s of samples) {
+      const d = (P.px[s.i] - pos.x) ** 2 + (P.pz[s.i] - pos.z) ** 2;
+      if (d < bd) { bd = d; best = s; }
+    }
+    let u = 0;
+    if (best && bd < 400) {
+      const c = Math.min(1, Math.max(0, (best.into + 2) / 27));
+      u = c * c * (3 - 2 * c);
+    }
+    light.intensity = FILL * u;
+  };
 }
 
 /**
@@ -958,8 +995,8 @@ function applyTunnelShade(P, group, ranges) {
   const under = m.r.mul(smoothstep(0.15, -0.15, positionWorld.y.sub(m.g)));
   // albedo down (direct light: the shadow map only covers the car's surroundings) and the
   // sky's diffuse and reflected light occluded
-  const shadeCol = mix(vec3(1), vec3(0.5, 0.46, 0.38), under);
-  const occl = mix(float(1), float(0.3), under);
+  const shadeCol = mix(vec3(1), vec3(0.8, 0.82, 0.85), under);
+  const occl = mix(float(1), float(0.55), under);
   const done = new Set();
   group.traverse((o) => {
     if (!o.isMesh) return;

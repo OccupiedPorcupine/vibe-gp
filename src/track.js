@@ -260,7 +260,10 @@ export class Track {
       bakeShade(trees);
     })];
     // tunnels (after everything else: their shade mask darkens every material beneath them)
-    if (this.def.tunnels) buildTunnels(P, g, this.def);
+    if (this.def.tunnels) {
+      buildTunnels(P, g, this.def);
+      this.tunnelFill = g.userData.tunnelFill ?? null;
+    }
     // night races: floodlight towers, and the land beyond their reach falls into darkness
     this.floodHeads = [];
     // (scenery.illuminated: lit like Jeddah, denser towers, far more light spilling beyond
