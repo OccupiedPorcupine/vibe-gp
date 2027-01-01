@@ -14,6 +14,7 @@ import { color, float, vec3, mix, step, fract, floor, abs, smoothstep as sstep, 
 import { PIT } from './trackPath.js';
 import { nightU } from './night.js';
 import { LAND_KINDS, KIND } from './land.js';
+import { planRetainingWalls } from './retainingPlan.js';
 import { TERRAIN_DROP, VERGE, SKIRT, TerrainSampler, terrainData, placeTrees, farDist, nearTrack, cityBlock, SCENERY, DEFAULT_SCENERY, smoothstep, hash2, noise2, fbm, rng } from './terrainCore.js';
 
 export { TERRAIN_DROP, VERGE, SKIRT } from './terrainCore.js';
@@ -71,6 +72,15 @@ export class TerrainField extends TerrainSampler {
       }
       if (T.length) this.setTunnel(Float64Array.from(T));
     }
+    // retaining walls: the ground drops straight to the lower road beyond each face (see TerrainSampler.wallLow)
+    const walls = [];
+    for (const r of planRetainingWalls(P).runs) {
+      for (let k = 0; k < r.idx.length; k++) {
+        const i = r.idx[k], nx = r.side * P.leftX(i), nz = r.side * P.leftZ(i);
+        walls.push(P.px[i] + P.leftX(i) * r.lat[k], P.pz[i] + P.leftZ(i) * r.lat[k], nx, nz, r.low[k], r.reach[k], r.fade[k], P.ds + 0.6);
+      }
+    }
+    if (walls.length) this.setWalls(Float64Array.from(walls));
     // hills: a few metres on a flat circuit, ~10 m around Spa, more towards the horizon
     this.hillAmp = Math.min(10, Math.max(2, P.elevationRange * 0.1));
   }

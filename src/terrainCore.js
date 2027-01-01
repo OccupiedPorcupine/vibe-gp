@@ -7,6 +7,7 @@ export const VERGE = 1.5; // flat grass beyond the wall (m)
 export const SKIRT = 6; // then a grass skirt slopes down under the terrain over this width (m)
 const CELL = 50, BLEND = 150;
 const SKIRT_DEPTH = 1.0; // where the verge skirt ends: TERRAIN_DROP + 0.4 below the road (track.js vergeGeometries)
+const WALL_BEHIND = 10.5; // m behind a retaining wall's face the ground is lowered too (CLEAR_BEHIND, retainingPlan.js)
 const TUNNEL_SLOPE = 1.3; // metres the hill over a tunnel falls per metre beyond the roof's edge
 const GROUND_RISE = 0.3, GROUND_FALL = 0.5; // steepest the ground may climb / fall away beside the track (m per m)
 
@@ -139,7 +140,7 @@ export class TerrainSampler {
 
   /** What a worker needs to rebuild this sampler (plain typed arrays). */
   toWire() {
-    return { refs: this.refs, far: this.far, hillAmp: this.hillAmp, tunnel: this.tunnel ?? null, land: this.land?.toWire() ?? null };
+    return { refs: this.refs, far: this.far, hillAmp: this.hillAmp, tunnel: this.tunnel ?? null, walls: this.walls ?? null, land: this.land?.toWire() ?? null };
   }
 
   static fromWire(w) {
@@ -148,6 +149,7 @@ export class TerrainSampler {
     f.far = w.far;
     f.hillAmp = w.hillAmp;
     if (w.tunnel) f.setTunnel(w.tunnel);
+    if (w.walls) f.setWalls(w.walls);
     f.land = w.land ? LandLookup.fromWire(w.land) : null;
     return f;
   }
@@ -179,7 +181,39 @@ export class TerrainSampler {
     const r = this.sampleGround(x, z);
     const t = this.tunnelHill(x, z);
     if (t > r.y) { r.y = t; r.mown = 1; }
+    if (this.walls) this.wallLow(r, x, z);
     return r;
+  }
+
+  /**
+   * Retaining walls (src/retainingPlan.js): beyond a wall's face the ground drops straight to the lower road's level
+   * (and the same a cell's width behind it, so the mesh's cells don't slope across the face). this.walls = flat
+   * [x, z, nx, nz, low, reach, fade, half length] per sample along the face (x, z on the face, n pointing out).
+   */
+  wallLow(r, x, z) {
+    const W = this.walls, cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let gx = cx - 2; gx <= cx + 2; gx++) {
+      for (let gz = cz - 2; gz <= cz + 2; gz++) {
+        const list = this.wGrid.get(this.key(gx, gz));
+        if (!list) continue;
+        for (const k of list) {
+          const dx = x - W[k], dz = z - W[k + 1];
+          const out = dx * W[k + 2] + dz * W[k + 3], along = dz * W[k + 2] - dx * W[k + 3];
+          if (out < -WALL_BEHIND || out > W[k + 5] || along < -W[k + 7] || along > W[k + 7]) continue;
+          if (r.y > W[k + 4]) r.y += (W[k + 4] - r.y) * W[k + 6];
+        }
+      }
+    }
+  }
+
+  setWalls(W) {
+    this.walls = W;
+    this.wGrid = new Map();
+    for (let k = 0; k < W.length; k += 8) {
+      const key = this.key(Math.floor(W[k] / CELL), Math.floor(W[k + 1] / CELL));
+      if (!this.wGrid.has(key)) this.wGrid.set(key, []);
+      this.wGrid.get(key).push(k);
+    }
   }
 
   /**
