@@ -798,8 +798,23 @@ function tunnelWallMaterial() {
   const onBanner = step(4, at).mul(step(at, 20)).mul(step(1.7, v)).mul(step(v, 4.1));
   const navy = mod(cell, 2);
   const banner = mix(color(0xc4262e), color(0x2a4a9e), navy);
-  const stripe = step(abs(v.sub(2.9)), 0.07).mul(step(0.5, fract(at.div(2.4))));
-  const bannerCol = mix(banner, color(0xf3efe4), stripe.mul(0.9));
+  let bannerCol = banner;
+  if (typeof document !== 'undefined') {
+    // the banner's lettering (invented brands): one canvas, red banner on top, navy below
+    const cv = document.createElement('canvas');
+    cv.width = 1024; cv.height = 256;
+    const g = cv.getContext('2d');
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillStyle = '#fff'; g.font = '700 84px Arial, Helvetica, sans-serif';
+    g.fillText('GRIDLINE  GRIDLINE', 512, 64);
+    g.fillStyle = '#f2c230'; g.fillText('KOMETA  VIBE GP', 512, 192);
+    const ct = new THREE.CanvasTexture(cv);
+    ct.colorSpace = THREE.SRGBColorSpace;
+    ct.anisotropy = 8;
+    const tuv = vec2(float(1).sub(at.sub(4).div(16)), v.sub(1.7).div(2.4).mul(0.5).add(mix(float(0.5), float(0), navy)).clamp(0, 1));
+    const ink = texture(ct, tuv);
+    bannerCol = mix(banner, ink.rgb, ink.a.mul(onBanner));
+  }
   const wallCol = mix(tiles, bannerCol, onBanner);
   const band = color(0x4a4e55).mul(float(1).add(grime));
   m.colorNode = mix(band, wallCol, step(1.4, v));
@@ -824,10 +839,11 @@ export function buildTunnels(P, group, def) {
   const pt = (i, lat, y) => [P.px[i] + P.leftX(i) * lat, P.py[i] + y, P.pz[i] + P.leftZ(i) * lat];
   const inner = (i, side) => side * (wallAt(P, i, side) + 0.3);
   const outer = (i, side) => side * (wallAt(P, i, side) + 0.3 + TUNNEL_OUT);
+  let flip = 1; // -1: the lettering on this wall runs the other way along the road
   const strip = (B, i0, n, fa, fb, nrm, uvb) => {
     for (let k = 0; k < n - 1; k++) {
       const a = P.wrap(i0 + k), b = P.wrap(i0 + k + 1);
-      const sA = k * P.ds, sB = (k + 1) * P.ds;
+      const sA = k * P.ds * flip, sB = (k + 1) * P.ds * flip;
       const nn = nrm(a);
       B.quad([[fa(a), [sA, uvb[0]]], [fa(b), [sB, uvb[0]]], [fb(b), [sB, uvb[1]]], [fb(a), [sA, uvb[1]]]], nn);
     }
@@ -837,9 +853,11 @@ export function buildTunnels(P, group, def) {
     for (const side of [1, -1]) {
       const inward = (i) => [-P.leftX(i) * side, 0, -P.leftZ(i) * side];
       const outward = (i) => [P.leftX(i) * side, 0, P.leftZ(i) * side];
+      flip = 1;
       // lining from just below the road to the ceiling
       strip(wallB, i0, n, (i) => pt(i, inner(i, side), -0.4), (i) => pt(i, inner(i, side), CEIL), inward, [-0.4, CEIL]);
       // outer wall from below the ground to the roof
+      flip = 1;
       strip(outB, i0, n, (i) => pt(i, outer(i, side), -4), (i) => pt(i, outer(i, side), ROOF), outward, [0, ROOF + 4]);
     }
     // ceiling (facing down) and roof (facing up), wall to wall
