@@ -277,11 +277,20 @@ function damagePanel(car, scene, redraw) {
     window.__damagePanelState = { levels: { ...levels }, gone: d.components().filter((c) => c.gone).map((c) => c.id), pieces: car.pieces.length };
     redraw?.();
   };
-  window.__damagePanel = (set) => { Object.assign(levels, set); apply(); return window.__damagePanelState; };
+  const inputs = {}; // the panel's slider or box for each key, so a script's levels show on it
+  window.__damagePanel = (set) => {
+    Object.assign(levels, set);
+    for (const [k, el] of Object.entries(inputs)) {
+      if (el.type === 'checkbox') el.checked = levels[k] !== false && !!levels[k];
+      else el.value = levels[k] ?? 0;
+    }
+    apply();
+    return window.__damagePanelState;
+  };
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;left:8px;top:8px;background:#000b;color:#fff;font:11px sans-serif;padding:8px;border-radius:6px;max-height:96vh;overflow:auto;z-index:10';
   const row = (label, input) => { const r = document.createElement('label'); r.style.cssText = 'display:flex;gap:6px;align-items:center;margin:1px 0'; const t = document.createElement('span'); t.style.width = '110px'; t.textContent = label; r.append(t, input); box.append(r); };
-  const check = (key, label, on = false) => { const c = document.createElement('input'); c.type = 'checkbox'; c.checked = on; c.oninput = () => { levels[key] = c.checked; apply(); }; row(label, c); };
+  const check = (key, label, on = false) => { const c = document.createElement('input'); c.type = 'checkbox'; c.checked = on; c.oninput = () => { levels[key] = c.checked; apply(); }; inputs[key] = c; row(label, c); };
   check('cascades', 'cascades', true);
   levels.cascades = true;
   for (const [field, n, name] of PANEL_FIELDS) {
@@ -290,6 +299,7 @@ function damagePanel(car, scene, redraw) {
       const r = document.createElement('input');
       r.type = 'range'; r.min = 0; r.max = 1; r.step = 0.01; r.value = 0;
       r.oninput = () => { levels[key] = +r.value; apply(); };
+      inputs[key] = r;
       row(n === 1 ? name : `${name} ${['FL', 'FR', 'RL', 'RR'].slice(0, n === 4 ? 4 : 0)[i] ?? ['L', 'R'][i]}`, r);
     }
   }
