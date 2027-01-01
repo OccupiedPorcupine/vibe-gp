@@ -333,7 +333,10 @@ for name, (ob, _) in parts.items():
 # ---- materials: strip the livery from painted parts ----
 PAINTED = {'main_body', 'halo', 'mirror', 'front_wing', 'front_wing_c', 'rear_wing', 'front_wheel_cover',
            'rear_wheel_cover', 'headrest'}
-UV_PAINTED = {'main_body'}  # painted from a livery texture in the source's uv layout (the rest: solid paint)
+# all keep their uvs: the shell is painted from a livery texture in the source's uv layout, and a
+# team with the source's own livery (src/sourceLivery.js SOURCE_LIVERY) paints every part from the
+# source's textures (the rest paint them solid)
+UV_PAINTED = PAINTED
 
 def image_flat(img):
     """True if a normal map holds no real detail (all close to the flat 0.5, 0.5, 1)."""

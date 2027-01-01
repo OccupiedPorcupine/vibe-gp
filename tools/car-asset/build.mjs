@@ -28,9 +28,10 @@ const root = resolve(import.meta.dirname, '../..');
 const out = resolve(root, opt.out ?? 'public/models/car-2026.glb');
 const BLENDER = process.env.BLENDER ?? '/Applications/Blender.app/Contents/MacOS/Blender';
 // the far levels (src/car.js LOD_NEAR / LOD_MID: 60 m and 150 m away): gltfpack's simplifier
-// to a share of the triangles within an error limit (share of the car's size; gltfpack's default
-// 1% for the first, 5% for the second). -sa (to the share whatever the error) folds the wings.
-const LODS = [['-si', '0.25'], ['-si', '0.08', '-se', '0.05']];
+// to a share of the triangles within an error limit (share of the car's size): gltfpack's default
+// 1% for the first, 6% for the second (at 5% the painted parts' uv seams hold it over 10% of the
+// triangles). -sa (to the share whatever the error) folds the wings.
+const LODS = [['-si', '0.25'], ['-si', '0.07', '-se', '0.06']];
 
 const tmp = mkdtempSync(join(tmpdir(), 'car-asset-'));
 try {
