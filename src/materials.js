@@ -187,7 +187,12 @@ export function asphaltMaterial({ street = false, wear = null, wearLength = 1 } 
   const seam = contour(nMid, 0.6, 0.0012).mul(0.6); // the tar-filled joint round a repair
   const crack = contour(tnoise(p, 0.5).g, 0.5, 0.004).mul(smoothstep(0.5, 0.7, nLow)).mul(smoothstep(16.0, 4.0, dist)).mul(0.55);
   const base0 = mix(color(0x2a2b2e), color(0x3b3c40), grain.mul(0.5).add(patches.mul(0.5)));
-  const base = mix(base0.mul(agg.r.sub(0.5).mul(2.4).mul(nearA).add(1.0)), base0.mul(0.82), repair.mul(0.8));
+  // the middle distance (15-60 m), where the stone scale has gone to its average: a slow mottle (3-12 m) of tone and sheen, and the wear of lanes
+  // along the road (the polished wheel paths and the dustier, rougher strip between them); all low frequency, so it survives the mips
+  const mot1 = tnoise(p, 0.09).b.sub(0.5), mot2 = tnoise(p, 0.21).a.sub(0.5), mot3 = tnoise(p, 0.031).g.sub(0.5);
+  const mottle = mot1.mul(0.5).add(mot2.mul(0.35)).add(mot3.mul(0.8));
+  const lanes = sin(uv().y.mul(26.0).add(mot3.mul(6.0))).mul(0.5).add(0.5); // ~3 m wide bands across the road, wandering
+  const base = mix(base0.mul(agg.r.sub(0.5).mul(2.4).mul(nearA).add(1.0)), base0.mul(0.82), repair.mul(0.8)).mul(mottle.mul(MOBILE ? 0.35 : 0.6).add(1.0)).mul(lanes.sub(0.5).mul(0.06).add(1.0));
   // uv.y spans inner (0) -> outer (1) edge of the track; racing line sits near the middle
   const across = uv().y;
   // wear (src/trackWear.js): the racing line's place across the road, rubber in the braking zones, lock-up marks;
@@ -237,7 +242,7 @@ export function asphaltMaterial({ street = false, wear = null, wearLength = 1 } 
   const edge = across.sub(0.965).div(aa).add(0.5).clamp(0, 1).add(float(0.035).sub(across).div(aa).add(0.5).clamp(0, 1)).clamp(0, 1);
   let col = mix(lined, wetColour(color(0xe8e8e8), 0.85), edge); // (wet paint is still bright)
   // rougher where the stone shows, smoother on the rubbered line and the tar (seams and repairs are a little glossier)
-  const roughDry = mix(float(0.92), float(0.72), line).sub(grain.mul(0.06)).add(agg.b.sub(0.5).mul(0.14)).add(wearRough).sub(repair.mul(0.08)).sub(seam.mul(0.1));
+  const roughDry = mix(float(0.92), float(0.66), line).sub(grain.mul(0.06)).add(agg.b.sub(0.5).mul(0.14)).add(mottle.mul(-0.28)).add(lanes.sub(0.5).mul(-0.1)).add(wearRough).sub(repair.mul(0.08)).sub(seam.mul(0.1));
   const roughness = RAIN ? mix(mix(roughDry, max(roughDry.mul(0.3), float(0.2)), wet), float(0.03), puddle) : roughDry;
   // aggregate: a fine stony bump, near the camera only
   const aggDry = smoothstep(40.0, 6.0, dist).mul(MOBILE ? 0 : 1);
@@ -284,7 +289,17 @@ export function gravelMaterial(hex = 0xab9f88) {
   const patches = mx_fractal_noise_float(p.mul(0.15), 3).mul(0.5).add(0.5);
   const furrows = sin(uv().y.mul(9.0).add(mx_noise_float(p.mul(0.4)).mul(2.0))).mul(0.5).add(0.5);
   const base = color(hex);
-  let c = base.mul(mix(float(0.82), float(1.12), shade.mul(near).add(float(0.5).mul(near.oneMinus()))));
+  // pale and a little grey (real gravel traps are crushed granite, not sand): the circuit's colour, washed out and lightened
+  const lum = base.dot(vec3(0.3, 0.59, 0.11));
+  const pale = mix(base, vec3(lum), 0.3).mul(1.1);
+  let c = pale.mul(mix(float(0.78), float(1.16), shade.mul(near).add(float(0.5).mul(near.oneMinus()))));
+  if (!MOBILE) {
+    // larger pebbles (~15 cm) in strong light and dark, so the surface reads out to ~30 m where the fine stones are sub-pixel
+    const big = mx_worley_noise_float(p.mul(5.5)), bshade = mx_noise_float(floor(p.mul(5.5)).mul(0.53).add(3.0)).mul(0.5).add(0.5);
+    const nearB = smoothstep(45.0, 6.0, dist);
+    c = c.mul(mix(float(1), mix(float(0.7), float(1.28), bshade), nearB));
+    c = c.mul(mix(float(1), float(0.8), smoothstep(0.3, 0.8, big).mul(nearB)));
+  }
   c = c.mul(mix(float(1.0), float(0.62), smoothstep(0.22, 0.72, stones).mul(near))); // gaps between stones
   if (!MOBILE) {
     // grit in the gaps, a stone's own shade (some dark, some pale, some warm), and a lit rim: the top of a stone is paler than its sides
@@ -484,11 +499,21 @@ export function grassMaterial(ground = 'grass', forestFloor = false) {
     const nb = smoothstep(32.0, 3.0, dist);
     const b1 = tnoise(p, 3.3).a, b2 = tnoise(p, 1.7).b, b3 = tnoise(p, 6.1).b;
     const long = smoothstep(0.55, 0.78, tnoise(p, 1.1 / 4).g.mul(0.5).add(b2.mul(0.5))).mul(mown.oneMinus());
-    c = c.mul(b1.sub(0.5).mul(0.55).add(b3.sub(0.5).mul(0.3)).mul(nb).add(1.0));
-    c = mix(c, c.mul(vec3(1.22, 1.16, 0.8)), smoothstep(0.62, 0.86, b3).mul(0.4).mul(nb));
-    c = c.mul(float(1).sub(long.mul(0.22).mul(nb)));
+    c = c.mul(b1.sub(0.5).mul(0.9).add(b3.sub(0.5).mul(0.55)).mul(nb).add(1.0));
+    c = mix(c, c.mul(vec3(1.22, 1.16, 0.8)), smoothstep(0.58, 0.84, b3).mul(0.55).mul(nb));
+    c = c.mul(float(1).sub(long.mul(0.3).mul(nb)));
     // the mown bands differ in tone a little even when looking along them (the lean alone vanishes end-on)
     c = c.mul(dir.mul(0.035).mul(stripeFade).add(1.0));
+  }
+  if (!MOBILE && ground !== 'desert' && ground !== 'stony') {
+    // mid distance (10-200 m): ~1-3 m clumps, a few yellower dry patches (the meadow, not the mown verge), darker damp bands by the kerbs
+    const nm = smoothstep(260.0, 25.0, dist);
+    const cl = tnoise(p, 0.45 / 4).g.sub(0.5), cl2 = tnoise(p, 0.15 / 4).b.sub(0.5);
+    c = c.mul(cl.mul(0.34).add(cl2.mul(0.2)).mul(nm).add(1.0));
+    const dry = smoothstep(0.58, 0.8, tnoise(p, 0.02).g.mul(0.5).add(tnoise(p, 0.07).b.mul(0.5))).mul(mown.oneMinus().mul(0.7).add(0.3));
+    c = mix(c, c.mul(vec3(1.2, 1.08, 0.72)), dry.mul(0.45).mul(nm));
+    const damp = smoothstep(14.0, 5.0, abs(uv().y)).mul(0.08).mul(nm);
+    c = c.mul(float(1).sub(damp));
   }
   if (ground === 'alpine' && !MOBILE) c = alpineFlowers(p, c, mown.oneMinus(), dist);
   // desert: the ripples also shade the sand the land raster paints over the ground
@@ -569,6 +594,10 @@ export function landBlend(base, baseRough, detail = float(1), forest = false, ur
     const patch = tnoise(positionWorld.xz, 0.16 / 16).g.sub(0.5);
     const fine = tnoise(positionWorld.xz, 2.3 / 16).a.sub(0.5);
     lc = lc.mul(patch.mul(0.9).add(fine.mul(0.5)).mul(near).add(1.0));
+    // planting: shrubs and canopy as ~1-2 m blobs, darker in the gaps and paler on the crowns
+    const bush = tnoise(positionWorld.xz, 0.03).a.mul(0.6).add(tnoise(positionWorld.xz, 0.03).b.mul(0.4));
+    const shrub = smoothstep(0.42, 0.62, bush);
+    lc = lc.mul(float(1).sub(shrub.oneMinus().mul(0.3).mul(near))).mul(float(1).add(shrub.mul(0.12).mul(near)));
   }
   if (urban && !MOBILE) {
     // the raster's 'urban' cells (towns, courtyards, plazas: a flat warm grey with a 9 m mottle) as paving: stone slabs with joints, wear and
@@ -576,12 +605,21 @@ export function landBlend(base, baseRough, detail = float(1), forest = false, ur
     const mx = max(landSample.r, max(landSample.g, landSample.b)), mn = landSample.r.min(landSample.g.min(landSample.b));
     const isUrban = smoothstep(0.34, 0.2, mx.sub(mn).div(max(mx, 0.01))).mul(smoothstep(0.08, 0.2, mx)).mul(smoothstep(0.5, 0.36, mx));
     const p = positionWorld.xz, dist = length(cameraPosition.sub(positionWorld)), nearP = smoothstep(70.0, 6.0, dist);
-    const slab = p.div(1.2), cell = floor(slab), f = fract(slab);
+    const slab = p.div(3.0), cell = floor(slab), f = fract(slab);
     const jh = fract(sin(cell.x.mul(12.9898).add(cell.y.mul(78.233))).mul(43758.5453));
-    const joint = smoothstep(0.02, 0.0, min(min(f.x, float(1).sub(f.x)), min(f.y, float(1).sub(f.y))).mul(1.2)).mul(nearP);
+    const edgeD = min(min(f.x, float(1).sub(f.x)), min(f.y, float(1).sub(f.y))), fws = max(fwidth(slab.x).add(fwidth(slab.y)), 1e-4);
+    const jw = (w) => float(w).sub(edgeD).div(fws).add(0.5).clamp(0, 1).mul(float(w * 2).div(fws).clamp(0, 1));
+    // the 12 m grid (wide joints between big paving fields, or kerbed bays) shows out to ~250 m, the 3 m slabs to ~100
+    const slabB = p.div(12.0), fb = fract(slabB), edgeB = min(min(fb.x, float(1).sub(fb.x)), min(fb.y, float(1).sub(fb.y))), fwb = max(fwidth(slabB.x).add(fwidth(slabB.y)), 1e-4);
+    const jointB = float(0.012).sub(edgeB).div(fwb).add(0.5).clamp(0, 1).mul(float(0.024).div(fwb).clamp(0, 1)).mul(smoothstep(260.0, 40.0, dist));
+    const joint = jw(0.03).mul(smoothstep(100.0, 15.0, dist)).max(jointB.mul(0.9));
     const stain = tnoise(p, 0.16 / 16).g.sub(0.5);
     const g2 = aggregate(p).r.sub(0.5);
-    const paving = lc.mul(jh.sub(0.5).mul(0.18).add(stain.mul(0.5)).add(g2.mul(0.5).mul(nearP)).add(1.0)).mul(float(1).sub(joint.mul(0.4)));
+    // side streets (dark tarmac) and paler plazas in ~25-60 m zones: at a distance the flat tan reads as a town, not a blotch
+    const zone = smoothstep(0.42, 0.58, tnoise(p, 0.012).g.mul(0.6).add(tnoise(p, 0.035).r.mul(0.4)));
+    const street = mix(lc, vec3(0.05, 0.052, 0.058).mul(landShade.mul(0.0).add(1.0)), 0.7);
+    const dark = mix(lc.mul(0.72), street, zone);
+    const paving = dark.mul(jh.sub(0.5).mul(0.12).add(stain.mul(0.2)).add(g2.mul(0.5).mul(nearP)).add(1.0)).mul(float(1).sub(joint.mul(0.3).mul(float(1).sub(zone))));
     lc = mix(lc, paving, isUrban);
   }
   return { color: base.mul(t.oneMinus()).add(lc).mul(landShade).mul(detail), rough, wood, floorH };
