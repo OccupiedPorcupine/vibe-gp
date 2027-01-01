@@ -356,7 +356,8 @@ export class LandMap extends LandLookup {
         const n1 = vnoise(x / 60, z / 60), n2 = vnoise(x / 9 + 17, z / 9 - 3), n3 = vnoise(x / 4.5 - 7, z / 4.5 + 5);
         let col;
         switch (LAND_KINDS[c]) {
-          case 'urban': col = mixc(mixc(C.urban, C.urbanGreen, Math.min(1, Math.max(0, (n2 - 0.5) * 4)) * 0.7), scale(C.urban, 1.15), n3 * 0.5); break;
+          // (a calmer mottle: the 9 m and 4.5 m noise at full strength read as clouds from above, and the paving detail in the ground shader, materials.js landBlend, adds the fine structure)
+          case 'urban': col = mixc(mixc(C.urban, C.urbanGreen, Math.min(1, Math.max(0, (n2 - 0.58) * 4)) * 0.6), scale(C.urban, 1.06), n3 * 0.5); break;
           case 'farmland': {
             // warped ~70 m fields, one crop each, with faint rows
             const wx = x + (vnoise(x / 250, z / 250) - 0.5) * 80, wz = z + (vnoise(x / 250 + 9, z / 250 + 4) - 0.5) * 80;
