@@ -352,10 +352,10 @@ const COLD_FROM = 85, COLD_SPAN = 13; // tread (C) below which the caution start
  * its warmer grip. On; `?tyretemp=0` (TYRETEMP=0 in the scripts) is the old allowance, as is a circuit with no table. `cap`
  * (TYRETEMP_CAP=1): a tread hotter than the learner's gives no extra speed. `caution`: the pit-set cold caution (a set fitted at a stop,
  * still short of its window) is kept on top of the temperature term, as its crashes at Miami and COTA were fewer with it;
- * `?tyretempcaution=0` (TYRETEMP_CAUTION=0) drops it.
+ * `?tyretempcaution=0` (TYRETEMP_CAUTION=0) drops it; TYRETEMP_CAUTION=0.5 halves it.
  */
 const tt = (k) => globalThis.process?.env?.[k];
-export const TYRE_TEMP = { on: !(tt('TYRETEMP') === '0' || /[?&]tyretemp=0\b/.test(globalThis.location?.search ?? '')), cap: !!tt('TYRETEMP_CAP'), caution: !(tt('TYRETEMP_CAUTION') === '0' || /[?&]tyretempcaution=0\b/.test(globalThis.location?.search ?? '')) };
+export const TYRE_TEMP = { on: !(tt('TYRETEMP') === '0' || /[?&]tyretemp=0\b/.test(globalThis.location?.search ?? '')), cap: !!tt('TYRETEMP_CAP'), caution: tt('TYRETEMP_CAUTION') !== undefined ? +tt('TYRETEMP_CAUTION') : /[?&]tyretempcaution=0\b/.test(globalThis.location?.search ?? '') ? 0 : 1 };
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 /**
@@ -1628,7 +1628,7 @@ export class AIDriver {
       let g = c.grip * r;
       if (g > 1) g = 1 + (g - 1) * SOFT_USE;
       const [cl] = TYRE.cliff, u = Math.min(1, Math.max(0, (wear - TYRE_CARE_FROM) / (cl - TYRE_CARE_FROM)));
-      const caution = TYRE_TEMP.caution && this.pitSet ? COLD_CAUTION * Math.min(1, Math.max(0, (COLD_FROM - cold) / COLD_SPAN)) : 0;
+      const caution = this.pitSet ? TYRE_TEMP.caution * COLD_CAUTION * Math.min(1, Math.max(0, (COLD_FROM - cold) / COLD_SPAN)) : 0;
       return g * (1 - caution) * (1 - (1 - wearGrip(wear)) * (this.style.tyreCare + (1 - this.style.tyreCare) * u * u * (3 - 2 * u)));
     }
     let warm = tempGrip(cold, c.tOpt) / tempGrip(cold, COMPOUNDS.medium.tOpt);
