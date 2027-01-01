@@ -1304,7 +1304,7 @@ async function start() {
     applyWeather(paused || menu.visible ? 0 : dt);
     if (duskDef) updateDusk((import.meta.env.DEV ? window.__duskFrac : undefined) ?? raceFraction()); // (dev: window.__duskFrac pins the dusk clock for shots)
     floods.update(camera.position, track?.floodStrength);
-    track?.tunnelFill?.(camera.position);
+    track?.tunnelFill?.(camera.position, sun);
 
     boxMarker.update(dt, pitStop, !menu.visible && !driving);
     if (shapes.on) shapes.update(race ? race.entries.map((e) => e.physics) : [physics]);

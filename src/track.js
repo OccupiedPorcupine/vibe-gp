@@ -189,7 +189,13 @@ export class Track {
     const kerbMat = layered(kerbMaterial(1 / 4, this.def.kerb?.colors), 2); // one stripe pair every 4 m
     for (const side of [1, -1]) {
       for (const [i0, count] of this.runs(side > 0 ? P.kerbL : P.kerbR)) {
-        const a = (i) => side * P.hwI[i], bEdge = (i) => side * (P.hwI[i] + KERB_WIDTH);
+        // a run ends in a taper over ~8 m, not a blunt red and white slab across the edge of the road
+        const taperN = Math.max(1, Math.round(8 / P.ds));
+        const grow = (i) => {
+          const k = (i - i0 + P.N) % P.N;
+          return Math.min(1, Math.max(0.06, Math.min(k, count - 1 - k) / taperN));
+        };
+        const a = (i) => side * P.hwI[i], bEdge = (i) => side * (P.hwI[i] + KERB_WIDTH * grow(i));
         g.add(this.mesh(this.strip(a, bEdge, 0.04, (lat) => Math.abs(lat), i0, count), kerbMat));
       }
     }

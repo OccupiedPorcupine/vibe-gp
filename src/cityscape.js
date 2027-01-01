@@ -966,7 +966,9 @@ export function buildTunnels(P, group, def) {
   for (const [B, m] of meshes) {
     if (!B.count) continue;
     const mesh = new THREE.Mesh(B.geometry(), m);
-    mesh.castShadow = B !== lightB;
+    // no sun shadows from the structure: the shade mask follows the track and does that job (a shadow box
+    // around the car showed its edge on the road)
+    mesh.castShadow = false;
     mesh.receiveShadow = true;
     group.add(mesh);
   }
@@ -990,7 +992,7 @@ function tunnelFill(P, group, ranges) {
     const i0 = Math.ceil(s0 / P.ds), n = Math.floor(s1 / P.ds) - i0 + 1;
     for (let k = 0; k < n; k++) samples.push({ i: P.wrap(i0 + k), into: Math.min(k, n - 1 - k) * P.ds });
   }
-  return (pos) => {
+  return (pos, sun) => {
     let best = null, bd = Infinity;
     for (const s of samples) {
       const d = (P.px[s.i] - pos.x) ** 2 + (P.pz[s.i] - pos.z) ** 2;
@@ -1002,6 +1004,13 @@ function tunnelFill(P, group, ranges) {
       u = c * c * (3 - 2 * c);
     }
     light.intensity = FILL * u;
+    // the sun barely reaches the road under a ceiling: dim it there (the shade mask does the world's surfaces, this the cars)
+    if (sun) {
+      const ud = sun.userData;
+      if (ud.tunnelBase === undefined || sun.intensity !== ud.tunnelScaled) ud.tunnelBase = sun.intensity;
+      ud.tunnelScaled = ud.tunnelBase * (1 - 0.7 * u);
+      sun.intensity = ud.tunnelScaled;
+    }
   };
 }
 
