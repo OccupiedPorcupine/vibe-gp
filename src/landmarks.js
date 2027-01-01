@@ -1071,7 +1071,7 @@ function buildDome(F, pl, p, base) {
 function buildRock(pl, p, field) {
   const it = p.it, stone = hex(it.color ?? 0xa89a7f), topCol = hex(it.topColor ?? 0x8f8c78);
   const pine = hex(0x46552f), dark = stone.map((v) => v * 0.62), pale = stone.map((v) => Math.min(1, v * 1.12));
-  const Y = it.top, ROWS = 5, seed = Math.floor(nameSeed(it.name) * 1e6);
+  const Y = it.top, ROWS = 8, seed = Math.floor(nameSeed(it.name) * 1e6);
   // columns: the top and foot rings, both cut at every ~12 m of the top edge
   const cols = [];
   for (let k = 0; k < p.top.length; k++) {
@@ -1090,16 +1090,18 @@ function buildRock(pl, p, field) {
     if (r === 0 || r === ROWS) return [x, c.fy + (Y - c.fy) * t, z];
     // in or out along the column's own run (foot to top), by up to ~3 m
     const dx = c.foot[0] - c.top[0], dz = c.foot[1] - c.top[1], l = Math.hypot(dx, dz) || 1;
-    const push = Math.min((rnd(k % n, r, 1) - 0.4) * 5, l * t * 0.9); // (never out past the foot's line)
+    const push = Math.min((rnd(k % n, r, 1) - 0.4) * 7, l * t * 0.9); // (never out past the foot's line)
     const nx = l > 0.5 ? dx / l : 0, nz = l > 0.5 ? dz / l : 0;
     return [x + nx * push, c.fy + (Y - c.fy) * t + (rnd(k % n, r, 2) - 0.5) * 3, z + nz * push];
   };
   const colAt = (k, r) => {
     if (r === ROWS) return pale;
-    const h = rnd(k, r, 3), g = rnd(k, r, 4);
-    const base = h < 0.3 ? dark : h > 0.8 ? pale : stone.map((v) => v * (0.88 + h * 0.15));
-    const green = r <= 1 ? (g < 0.75 ? 0.8 : 0.2) : r === 2 && g < 0.45 ? 0.6 : r === 3 && g < 0.15 ? 0.5 : 0;
-    return base.map((v, c) => v + (pine[c] - v) * green);
+    // strata: a tone per row (bands of limestone), a tone per column (streaks), a little noise
+    const h = rnd(k, r, 3), g = rnd(k, r, 4), band = 0.86 + 0.2 * rnd(0, r, 5), streak = 0.92 + 0.14 * rnd(k, 0, 6);
+    const base = h < 0.25 ? dark : h > 0.75 ? pale : stone.map((v) => v * (0.9 + h * 0.15));
+    // pine scrub only low down and in patches (the face above is bare stone)
+    const green = r === 0 ? (g < 0.6 ? 0.7 : 0.25) : r === 1 && g < 0.35 ? 0.55 : r === 2 && g < 0.12 ? 0.4 : 0;
+    return base.map((v, c) => (v * band * streak) + (pine[c] - v * band * streak) * green);
   };
   const B = pl.B, rm = [0.95, 0];
   for (let k = 0; k < n; k++) {
