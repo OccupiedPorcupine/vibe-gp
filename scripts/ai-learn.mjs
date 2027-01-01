@@ -31,6 +31,7 @@ const { racingLine, AIDriver, Entry, LONG_LOOK, AI_SEG, LINE } = await import('.
 // OLDLINE=1: the old smoothed racing line (#206), its profiles in src/tracks/aipace.js; otherwise the minimum-curvature line, profiles in aipaceMc.js
 if (process.env.OLDLINE && LINE) LINE.minCurv = false; // the old smoothed line and its profiles (#206)
 const { formatTime } = await import('../src/race.js');
+const { learnTemps, readLearnTemps, writeLearnTemps } = await import('./lib/learn-temp.mjs');
 const MC = !process.env.OLDLINE;
 const PACE_FILE = MC ? '../src/tracks/aipaceMc.js' : '../src/tracks/aipace.js';
 const AI_PACE = MC ? (await import('../src/tracks/aipaceMc.js')).AI_PACE_MC : (await import('../src/tracks/aipace.js')).AI_PACE;
@@ -205,6 +206,7 @@ function learnRetry(def) {
 
 const ids = process.argv.slice(2);
 const defs = ids.length ? TRACKS.filter((t) => ids.includes(t.id)) : TRACKS;
+const learnTemp = {}; // the learner's tread temperature per 100 m on each profile learned in this run (src/tracks/learnTemp.js, see tyreGrip)
 const learned = []; // the tracks whose profile was learned in this run (recorded in profilegeo.js with their geometry)
 const out = process.env.OUT ? {} : { ...AI_PACE }; // OUT=file.json: only the learned tracks, as JSON (no write to the profiles file)
 for (const def of defs) {
@@ -223,7 +225,7 @@ for (const def of defs) {
   }
   const r = learnRetry(def);
   if (r.floored) process.exitCode = 1;
-  if (r.seg) { out[def.id] = { brake: r.brake, seg: r.seg }; learned.push(def); } // (uniform 20 m segments: no `edges`)
+  if (r.seg) { out[def.id] = { brake: r.brake, seg: r.seg }; learned.push(def); if (MC && !process.env.OUT) learnTemp[def.id] = await learnTemps(def, r.seg, r.brake); } // (uniform 20 m segments: no `edges`)
   console.log(`${def.id.padEnd(12)} brake ${r.brake}  plain ${r.base ? formatTime(r.base) : 'not clean'} -> learned ${r.time ? formatTime(r.time) : 'FAILED (kept old)'}${r.floored ? '  FAILED: braking is not clean at any share (the floor): the trouble is in a braking zone' : ''}  (${((performance.now() - t0) / 1000).toFixed(0)} s)`);
 }
 if (process.env.OUT) { writeFileSync(process.env.OUT, JSON.stringify(out)); process.exit(0); }
@@ -231,4 +233,5 @@ if (process.env.OUT) { writeFileSync(process.env.OUT, JSON.stringify(out)); proc
 const body = Object.keys(out).sort().map((id) => `  ${id}: { brake: ${out[id].brake}, seg: [${out[id].seg.join(', ')}]${out[id].edges ? `, edges: [${out[id].edges.join(', ')}]` : ''} },`).join('\n');
 const header = readFileSync(new URL(PACE_FILE, import.meta.url), 'utf8').split('export const AI_PACE')[0];
 writeFileSync(new URL(PACE_FILE, import.meta.url), `${header}export const ${MC ? 'AI_PACE_MC' : 'AI_PACE'} = {\n${body}\n};\n`);
+if (MC && Object.keys(learnTemp).length) writeLearnTemps({ ...(await readLearnTemps()), ...learnTemp });
 if (!process.env.CONVERT_ONLY) await (await import('./profile-geo.mjs')).recordProfileGeo(MC ? 'mc' : 'pace', learned);
