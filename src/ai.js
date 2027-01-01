@@ -357,6 +357,10 @@ const COLD_FROM = 85, COLD_SPAN = 13; // tread (C) below which the caution start
  */
 const tt = (k) => globalThis.process?.env?.[k];
 export const TYRE_TEMP = { on: !(tt('TYRETEMP') === '0' || /[?&]tyretemp=0\b/.test(globalThis.location?.search ?? '')), cap: !!tt('TYRETEMP_CAP'), caution: tt('TYRETEMP_CAUTION') !== undefined ? +tt('TYRETEMP_CAUTION') : /[?&]tyretempcaution=0\b/.test(globalThis.location?.search ?? '') ? 0 : 1 };
+// The side a car takes to pass another is kept until it is past (#476): it was picked again every frame from the room either side of the blocker, and
+// swung the path across the road as that changed (and the blocker, through the COTA esses, with it). Given up when the room that side drops below 3 m.
+// Opt-out ?passhold=0 / PASSHOLD=0.
+export const PASS_HOLD = { on: !(tt('PASSHOLD') === '0' || /[?&]passhold=0\b/.test(globalThis.location?.search ?? '')), room: 3, gone: 1 };
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 /**
@@ -1067,7 +1071,10 @@ export class AIDriver {
       const roomL = there.left - blockerLat, roomR = blockerLat - there.right;
       let side = roomL > roomR ? 1 : -1;
       if (beside) side = besideDl > 0 ? -1 : 1;
+      const hold = PASS_HOLD.on && this.passHold && this.passHold.op === blocker && (this.race?.time ?? 0) - this.passHold.t < PASS_HOLD.gone ? this.passHold.side : 0;
+      if (hold && !beside && (hold > 0 ? roomL : roomR) >= PASS_HOLD.room) side = hold;
       if ((side > 0 ? roomL : roomR) < 3 && !beside) side = -side; // no room that side after all (with a car alongside the other side is its: it stays behind)
+      this.passHold = { op: blocker, side, t: this.race?.time ?? 0 };
       want = Math.max(there.right, Math.min(there.left, blockerLat + side * (3.2 + blockerExtra))) - blockerLine;
     } else if (beside) {
       // alongside: hold our side, give each other a car's width
