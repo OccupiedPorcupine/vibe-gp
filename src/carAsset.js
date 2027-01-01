@@ -35,8 +35,9 @@ import * as THREE from 'three/webgpu';
 import { positionLocal, normalLocal, smoothstep, abs, sign, mix, max, step, vec2, texture, uniform, length, attribute, uv } from 'three/tsl';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyDecals } from './decals.js';
-import { withAroundFromNormal, withRaceNumber, withNumberLayers } from './teams/livery.js';
+import { withAroundFromNormal, withRaceNumber, withNumberLayers, noseNumber, RACE_NUMBER } from './teams/livery.js';
 import { MOBILE } from './quality.js';
+import { SOURCE_LIVERY, sourceLiveryFile } from './sourceLivery.js';
 import { liveryMaterial, tint, CARBON_FINISH, HALO_FINISH, carbonColor } from './materials.js';
 
 const query = () => new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
@@ -130,7 +131,7 @@ const pending = new Set(); // the skins waiting for the file or a livery texture
 export function useCarAsset(car) {
   if (!carAssetWanted()) return;
   waiting.add(car);
-  const p = Promise.all([loadCarAsset(), liveryOf(car).ready]).then(([a]) => {
+  const p = Promise.all([loadCarAsset(), liveryOf(car).ready, ...Object.values(sourceLiveryOf(car) ?? {}).map((l) => l.ready)]).then(([a]) => {
     if (waiting.delete(car) && a) skin(car, a);
   });
   pending.add(p);
@@ -149,8 +150,25 @@ const liveries = new Map(); // 'file size' -> { tex, ready (resolves to tex, or 
 
 /** The livery texture for `car`'s team (loading it once). */
 export function liveryOf(car) {
-  const big = !car.ai && !MOBILE, size = MOBILE && car.ai ? LIVERY_LOW : Infinity;
-  const url = liveryUrl(car.team.id, big);
+  return liveryTexture(liveryUrl(car.team.id, !car.ai && !MOBILE), MOBILE && car.ai ? LIVERY_LOW : Infinity,
+    'the car paints its livery in the shader');
+}
+
+/**
+ * For a team with the source model's own livery (src/sourceLivery.js), its textures for the
+ * file's other painted parts: { [source material name]: livery texture } (as liveryOf's, the same
+ * sizes on Low), or null for the rest. The main body's is liveryOf's.
+ */
+export function sourceLiveryOf(car) {
+  const parts = SOURCE_LIVERY[car.team.id]?.parts;
+  if (!parts) return null;
+  const size = MOBILE && car.ai ? LIVERY_LOW : Infinity;
+  return Object.fromEntries(Object.keys(parts).filter((name) => name !== 'main_body').map((name) => [name,
+    liveryTexture(`${BASE}models/liveries/${sourceLiveryFile(car.team.id, name)}`, size, 'the part is painted in the team colours')]));
+}
+
+/** A livery texture file (loaded once at most `size` px): { tex, ready (resolves to tex, or null), ok }. */
+function liveryTexture(url, size, fallback) {
   let l = liveries.get(`${url} ${size}`);
   if (!l) {
     const tex = new THREE.Texture();
@@ -175,7 +193,7 @@ export function liveryOf(car) {
         resolve(tex);
       };
       img.onerror = () => {
-        console.warn(`car model livery ${url} didn't load: the car paints its livery in the shader`);
+        console.warn(`car model livery ${url} didn't load: ${fallback}`);
         l.ok = false;
         resolve(null);
       };
@@ -1255,6 +1273,12 @@ function painter(car, scene) {
       return liveryMaterial(mix(node, carbon(), r.carbon), team.finish);
     }
     let c = texture(l.tex, uv()).rgb;
+    const own = SOURCE_LIVERY[team.id]?.number;
+    if (own) {
+      // the source's own artwork: only the car's number over it, where the artwork leaves room
+      const n = withRaceNumber(kit.raceNumber, () => withAroundFromNormal(() => noseNumber(RACE_NUMBER, own.z)));
+      return liveryMaterial(mix(mix(c, tint(own.ink), n.mul(r.sidepod.oneMinus()).mul(r.engine.oneMinus())), carbon(), r.carbon), team.finish);
+    }
     const weight = { monocoque: r.sidepod.oneMinus().mul(r.engine.oneMinus()), sidepod: r.sidepod.mul(r.engine.oneMinus()), engine: r.engine };
     for (const [part, w] of Object.entries(weight)) {
       const { layers } = withRaceNumber(kit.raceNumber, () => withNumberLayers(() => withAroundFromNormal(() => team.body(part))));
@@ -1277,8 +1301,22 @@ function painter(car, scene) {
     return m;
   };
 
+  // a team with the source model's own livery: its parts painted from the source's textures,
+  // by source material (the flaps' inboard ends are the front wing's)
+  const sourced = sourceLiveryOf(car);
+  const sourcePaint = (name) => {
+    const key = name.replace(/^paint_/, '').replace(/_(top)?flap$/, '');
+    const l = sourced?.[key];
+    return l?.ok ? once(`source ${key}`, () => liveryMaterial(texture(l.tex, uv()).rgb, team.finish)) : null;
+  };
+
   return (livery, src, node) => {
     const name = src.name ?? '';
+    const fromSource = sourced && livery !== 'monocoque' && livery !== 'sidepod' && livery !== 'engine' && livery !== 'floor' && sourcePaint(name);
+    if (fromSource) {
+      if (src.side === THREE.DoubleSide) fromSource.side = THREE.DoubleSide;
+      return fromSource;
+    }
     switch (livery) {
       case 'monocoque': case 'sidepod': case 'engine': case 'floor':
         return once('bodywork', bodywork);
