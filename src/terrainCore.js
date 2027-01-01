@@ -6,6 +6,9 @@ export const TERRAIN_DROP = 0.6; // ground sits this far below the verges around
 export const VERGE = 1.5; // flat grass beyond the wall (m)
 export const SKIRT = 6; // then a grass skirt slopes down under the terrain over this width (m)
 const CELL = 50, BLEND = 150;
+const SKIRT_DEPTH = 1.0; // where the verge skirt ends: TERRAIN_DROP + 0.4 below the road (track.js vergeGeometries)
+const TUNNEL_SLOPE = 1.3; // metres the hill over a tunnel falls per metre beyond the roof's edge
+const GROUND_RISE = 0.3, GROUND_FALL = 0.5; // steepest the ground may climb / fall away beside the track (m per m)
 
 // Per-circuit scenery: tree cover (0..1 share of the land near the track) and how many of the
 // trees are conifers. Imported circuits carry their own `scenery` in the track definition,
@@ -136,7 +139,7 @@ export class TerrainSampler {
 
   /** What a worker needs to rebuild this sampler (plain typed arrays). */
   toWire() {
-    return { refs: this.refs, far: this.far, hillAmp: this.hillAmp, land: this.land?.toWire() ?? null };
+    return { refs: this.refs, far: this.far, hillAmp: this.hillAmp, tunnel: this.tunnel ?? null, land: this.land?.toWire() ?? null };
   }
 
   static fromWire(w) {
@@ -144,6 +147,7 @@ export class TerrainSampler {
     f.setRefs(w.refs);
     f.far = w.far;
     f.hillAmp = w.hillAmp;
+    if (w.tunnel) f.setTunnel(w.tunnel);
     f.land = w.land ? LandLookup.fromWire(w.land) : null;
     return f;
   }
@@ -172,8 +176,52 @@ export class TerrainSampler {
    * to 0 in the meadow.
    */
   sampleBase(x, z) {
+    const r = this.sampleGround(x, z);
+    const t = this.tunnelHill(x, z);
+    if (t > r.y) { r.y = t; r.mown = 1; }
+    return r;
+  }
+
+  /**
+   * The hill a tunnel's roof is buried in: flat at the roof's top over the structure, falling away at 1 : 1.3 beyond
+   * it. this.tunnel = flat [x, z, top, half width, tx, tz, half slice length] per slice of the tunnel (see TerrainField).
+   * -Infinity away from every tunnel.
+   */
+  tunnelHill(x, z) {
+    const T = this.tunnel;
+    if (!T?.length) return -Infinity;
+    let best = -Infinity;
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let gx = cx - 1; gx <= cx + 1; gx++) {
+      for (let gz = cz - 1; gz <= cz + 1; gz++) {
+        const list = this.tGrid.get(this.key(gx, gz));
+        if (!list) continue;
+        for (const k of list) {
+          const dx = x - T[k], dz = z - T[k + 1];
+          const along = dx * T[k + 4] + dz * T[k + 5];
+          if (along < -T[k + 6] || along > T[k + 6]) continue;
+          const lat = Math.abs(dx * T[k + 5] - dz * T[k + 4]);
+          const h = T[k + 2] - TUNNEL_SLOPE * Math.max(0, lat - T[k + 3]);
+          if (h > best) best = h;
+        }
+      }
+    }
+    return best;
+  }
+
+  setTunnel(T) {
+    this.tunnel = T;
+    this.tGrid = new Map();
+    for (let k = 0; k < T.length; k += 7) {
+      const key = this.key(Math.floor(T[k] / CELL), Math.floor(T[k + 1] / CELL));
+      if (!this.tGrid.has(key)) this.tGrid.set(key, []);
+      this.tGrid.get(key).push(k);
+    }
+  }
+
+  sampleGround(x, z) {
     const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL), R = this.reach;
-    let inside = Infinity, eMin = Infinity, ws = 0, hs = 0;
+    let inside = Infinity, eMin = Infinity, ws = 0, hs = 0, hNear = 0, eNear = Infinity;
     for (let gx = cx - R; gx <= cx + R; gx++) {
       for (let gz = cz - R; gz <= cz + R; gz++) {
         const list = this.grid.get(this.key(gx, gz));
@@ -188,6 +236,7 @@ export class TerrainSampler {
             eMin = Math.min(eMin, e);
           } else if (e < BLEND) {
             const w = Math.exp(-e / 25);
+            if (e < eNear) { eNear = e; hNear = p.h; }
             ws += w;
             hs += w * p.h;
             eMin = Math.min(eMin, e);
@@ -212,7 +261,13 @@ export class TerrainSampler {
     const hills = amp * (fbm(x / 520, z / 520, 4) + 0.35 * fbm(x / 140, z / 140, 2) * smoothstep(1500, 300, dist));
     const t = ws > 0 ? smoothstep(0, BLEND, eMin) : 1;
     const hFar = fh / fw + hills * t;
-    const y = ws > 0 ? (hs / ws - TERRAIN_DROP) * (1 - t) + hFar * t : hFar;
+    let y = ws > 0 ? (hs / ws - TERRAIN_DROP) * (1 - t) + hFar * t : hFar;
+    if (ws > 0) {
+      // Near the track the ground starts at the verge skirt's foot and may climb or fall away only so steeply, so
+      // no mound rises above the barriers beside the road and no ledge is left where the skirt meets falling ground
+      const base = hNear - SKIRT_DEPTH;
+      y = base + Math.min(Math.max(y - base, -GROUND_FALL * eNear), GROUND_RISE * eNear);
+    }
     return { y, clear: ws > 0 ? eMin : Infinity, mown: ws > 0 ? 1 - smoothstep(0, 30, eMin) : 0 };
   }
 }
