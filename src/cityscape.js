@@ -787,7 +787,7 @@ export function segDist(x, z, a, b) {
 // ---------------------------------------------------------------- tunnels
 
 /** Tunnel lining: grimy dark band low down, pale tiles above. uv = (metres along, metres up). */
-function tunnelWallMaterial() {
+function tunnelWallMaterial(mirror) {
   const m = new THREE.MeshStandardNodeMaterial();
   const u = uv().x, v = uv().y;
   const joint = step(fract(u.div(0.6)), 0.04).add(step(fract(v.div(0.3)), 0.06)).clamp(0, 1);
@@ -802,16 +802,22 @@ function tunnelWallMaterial() {
   if (typeof document !== 'undefined') {
     // the banner's lettering (invented brands): one canvas, red banner on top, navy below
     const cv = document.createElement('canvas');
-    cv.width = 1024; cv.height = 256;
+    cv.width = 1024; cv.height = 308; // two banners (154 px each) of 16 x 2.4 m, stacked
     const g = cv.getContext('2d');
     g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.fillStyle = '#fff'; g.font = '700 84px Arial, Helvetica, sans-serif';
-    g.fillText('GRIDLINE  GRIDLINE', 512, 64);
-    g.fillStyle = '#f2c230'; g.fillText('KOMETA  VIBE GP', 512, 192);
+    const word = (txt, col, y) => {
+      let px = 120;
+      g.font = `800 ${px}px Arial, Helvetica, sans-serif`;
+      const w = g.measureText(txt).width;
+      if (w > 880) { px = Math.floor(px * 880 / w); g.font = `800 ${px}px Arial, Helvetica, sans-serif`; }
+      g.fillStyle = col; g.fillText(txt, 512, y);
+    };
+    word('GRIDLINE', '#ffffff', 77);
+    word('KOMETA', '#f2c230', 231);
     const ct = new THREE.CanvasTexture(cv);
     ct.colorSpace = THREE.SRGBColorSpace;
     ct.anisotropy = 8;
-    const tuv = vec2(float(1).sub(at.sub(4).div(16)), v.sub(1.7).div(2.4).mul(0.5).add(mix(float(0.5), float(0), navy)).clamp(0, 1));
+    const tuv = vec2(mirror ? float(1).sub(at.sub(4).div(16)) : at.sub(4).div(16), v.sub(1.7).div(2.4).mul(0.5).add(mix(float(0.5), float(0), navy)).clamp(0, 1));
     const ink = texture(ct, tuv);
     bannerCol = mix(banner, ink.rgb, ink.a.mul(onBanner));
   }
@@ -835,15 +841,14 @@ function tunnelWallMaterial() {
 export function buildTunnels(P, group, def) {
   const ranges = P.tunnels;
   if (!ranges.length) return;
-  const wallB = new Builder(), ceilB = new Builder(), outB = new Builder(), lightB = new Builder(), hotelB = new Builder();
+  const wallL = new Builder(), wallR = new Builder(), ceilB = new Builder(), outB = new Builder(), lightB = new Builder(), hotelB = new Builder();
   const pt = (i, lat, y) => [P.px[i] + P.leftX(i) * lat, P.py[i] + y, P.pz[i] + P.leftZ(i) * lat];
   const inner = (i, side) => side * (wallAt(P, i, side) + 0.3);
   const outer = (i, side) => side * (wallAt(P, i, side) + 0.3 + TUNNEL_OUT);
-  let flip = 1; // -1: the lettering on this wall runs the other way along the road
   const strip = (B, i0, n, fa, fb, nrm, uvb) => {
     for (let k = 0; k < n - 1; k++) {
       const a = P.wrap(i0 + k), b = P.wrap(i0 + k + 1);
-      const sA = k * P.ds * flip, sB = (k + 1) * P.ds * flip;
+      const sA = k * P.ds, sB = (k + 1) * P.ds;
       const nn = nrm(a);
       B.quad([[fa(a), [sA, uvb[0]]], [fa(b), [sB, uvb[0]]], [fb(b), [sB, uvb[1]]], [fb(a), [sA, uvb[1]]]], nn);
     }
@@ -853,11 +858,9 @@ export function buildTunnels(P, group, def) {
     for (const side of [1, -1]) {
       const inward = (i) => [-P.leftX(i) * side, 0, -P.leftZ(i) * side];
       const outward = (i) => [P.leftX(i) * side, 0, P.leftZ(i) * side];
-      flip = 1;
       // lining from just below the road to the ceiling
-      strip(wallB, i0, n, (i) => pt(i, inner(i, side), -0.4), (i) => pt(i, inner(i, side), CEIL), inward, [-0.4, CEIL]);
+      strip(side > 0 ? wallL : wallR, i0, n, (i) => pt(i, inner(i, side), -0.4), (i) => pt(i, inner(i, side), CEIL), inward, [-0.4, CEIL]);
       // outer wall from below the ground to the roof
-      flip = 1;
       strip(outB, i0, n, (i) => pt(i, outer(i, side), -4), (i) => pt(i, outer(i, side), ROOF), outward, [0, ROOF + 4]);
     }
     // ceiling (facing down) and roof (facing up), wall to wall
@@ -959,7 +962,7 @@ export function buildTunnels(P, group, def) {
   lamp.colorNode = mix(vec3(3.6, 3.9, 4.2), vec3(4.2, 3.4, 2.2), warm);
   lamp.userData.noFlood = lamp.userData.noTunnelShade = true;
   lamp.fog = true;
-  const meshes = [[wallB, tunnelWallMaterial()], [ceilB, ceiling], [outB, concrete], [lightB, lamp], [hotelB, cityFacadeMaterial()]];
+  const meshes = [[wallL, tunnelWallMaterial(false)], [wallR, tunnelWallMaterial(true)], [ceilB, ceiling], [outB, concrete], [lightB, lamp], [hotelB, cityFacadeMaterial()]];
   for (const [B, m] of meshes) {
     if (!B.count) continue;
     const mesh = new THREE.Mesh(B.geometry(), m);
@@ -1063,6 +1066,80 @@ function applyTunnelShade(P, group, ranges) {
     }
   });
   group.userData.tunnelShadeTexture = tex;
+}
+
+// ---------------------------------------------------------------- painted islands
+
+/**
+ * Painted kerb islands beside the road (surfaces.islands: [{ from, to, side: 'L'|'R', gap, width }], lap metres):
+ * a raised red/white slab with rounded ends, `gap` m outside the asphalt edge and `width` m across, a white
+ * kerb rim on the road side and a row of low red/white plastic marker blocks along it. Visual only: cars
+ * drive over the slab as over a flat kerb, and the blocks have no collision.
+ */
+export function buildIslands(P, group, def) {
+  const list = (def.surfaces ?? {}).islands;
+  if (!list?.length) return;
+  const slab = new Builder(), rim = new Builder();
+  const blocks = [];
+  for (const { from, to, side: sd, gap = 1.6, width = 4.5 } of list) {
+    const side = sd === 'L' ? 1 : -1;
+    const i0 = Math.round(P.trueAt(from) / P.ds), i1 = Math.round(P.trueAt(to) / P.ds);
+    const n = i1 - i0;
+    if (n < 3) continue;
+    const Y = 0.14;
+    const edge = (k) => {
+      const i = P.wrap(i0 + k), t = k / n;
+      const w = width * Math.pow(Math.sin(Math.PI * t), 0.5); // rounded ends
+      const a = side * (P.hwI[i] + gap), b = side * (P.hwI[i] + gap + Math.max(w, 0.05));
+      const at = (lat, y) => [P.px[i] + P.leftX(i) * lat, P.py[i] + y, P.pz[i] + P.leftZ(i) * lat];
+      return { i, a: at(a, Y), b: at(b, Y), ra: at(a, Y + 0.01), rb: at(a + side * 0.35, Y + 0.01), g0: at(a, 0), g1: at(b, 0), gr: at(a, 0) };
+    };
+    let prev = edge(0);
+    for (let k = 1; k <= n; k++) {
+      const cur = edge(k);
+      slab.quad([[prev.a, [0, 0]], [cur.a, [1, 0]], [cur.b, [1, 1]], [prev.b, [0, 1]]], [0, 1, 0]);
+      rim.quad([[prev.ra, [0, 0]], [cur.ra, [1, 0]], [cur.rb, [1, 1]], [prev.rb, [0, 1]]], [0, 1, 0]);
+      // the island's sides, down to the road
+      slab.quad([[prev.g0, [0, 0]], [cur.g0, [1, 0]], [cur.a, [1, 1]], [prev.a, [0, 1]]], [-P.leftX(cur.i) * side, 0, -P.leftZ(cur.i) * side]);
+      prev = cur;
+    }
+    // marker blocks: every 1.5 m along the road-side edge, and across the ends
+    for (let k = 0; k <= n; k++) {
+      const i = P.wrap(i0 + k);
+      if (k % Math.max(1, Math.round(1.5 / P.ds)) && k !== n) continue;
+      const lat = side * (P.hwI[i] + gap + 0.2);
+      blocks.push([P.px[i] + P.leftX(i) * lat, P.py[i] + 0.14, P.pz[i] + P.leftZ(i) * lat, Math.atan2(P.tx[i], P.tz[i]), blocks.length]);
+    }
+  }
+  const mat = new THREE.MeshStandardNodeMaterial();
+  const stripe = step(0.5, fract(positionWorld.x.add(positionWorld.z).div(2.4)));
+  mat.colorNode = mix(color(0xc8202a), color(0xf2f2f2), stripe);
+  mat.roughnessNode = float(0.85);
+  const slabMesh = new THREE.Mesh(slab.geometry(), mat);
+  slabMesh.receiveShadow = true;
+  group.add(slabMesh);
+  const rimMat = new THREE.MeshStandardNodeMaterial();
+  rimMat.colorNode = color(0xf2f2f2);
+  rimMat.roughnessNode = float(0.8);
+  const rimMesh = new THREE.Mesh(rim.geometry(), rimMat);
+  rimMesh.receiveShadow = true;
+  group.add(rimMesh);
+  if (blocks.length) {
+    const geo = new THREE.BoxGeometry(0.45, 0.7, 1.2);
+    geo.translate(0, 0.35, 0);
+    const bm = new THREE.MeshStandardNodeMaterial();
+    bm.roughnessNode = float(0.6);
+    const inst = new THREE.InstancedMesh(geo, bm, blocks.length);
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+    blocks.forEach(([x, y, z, yaw, k], j) => {
+      m4.compose(new THREE.Vector3(x, y, z), q.setFromAxisAngle(up, yaw), one);
+      inst.setMatrixAt(j, m4);
+      inst.setColorAt(j, new THREE.Color(k % 2 ? 0xf2f2f2 : 0xd0201c));
+    });
+    inst.castShadow = true;
+    inst.receiveShadow = true;
+    group.add(inst);
+  }
 }
 
 // ---------------------------------------------------------------- old city walls

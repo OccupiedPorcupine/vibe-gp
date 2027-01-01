@@ -17,7 +17,7 @@ import { buildGrandstands } from './grandstands.js';
 import { color, float, uv, mix, step, abs, fract, positionWorld, mx_noise_float, mx_fractal_noise_float } from 'three/tsl';
 import { TrackPath, KERB_WIDTH, PIT, SAUSAGE, GRID_SLOTS, angleDiff } from './trackPath.js';
 import { buildFloodMask, applyFloodMask, buildFloodlights, buildLedStrips } from './night.js';
-import { buildCityscape, buildCityWalls, buildTunnels, Builder, cityFacadeMaterial, hex } from './cityscape.js';
+import { buildCityscape, buildCityWalls, buildTunnels, buildIslands, Builder, cityFacadeMaterial, hex } from './cityscape.js';
 import { pitBuildingSpec } from './pitBuilding.js';
 import { garageOpenings, buildGarageInteriors, buildPitStands, buildExitLight, finishPitLamps, finishPitSolids, DOOR_H } from './pitInterior.js';
 import { buildLandmarks } from './landmarks.js';
@@ -264,6 +264,7 @@ export class Track {
       buildTunnels(P, g, this.def);
       this.tunnelFill = g.userData.tunnelFill ?? null;
     }
+    buildIslands(P, g, this.def);
     // night races: floodlight towers, and the land beyond their reach falls into darkness
     this.floodHeads = [];
     // (scenery.illuminated: lit like Jeddah, denser towers, far more light spilling beyond
