@@ -18,6 +18,8 @@ import { TERRAIN_DROP, VERGE, SKIRT, TerrainSampler, terrainData, placeTrees, fa
 
 export { TERRAIN_DROP, VERGE, SKIRT } from './terrainCore.js';
 
+const TUNNEL_ROOF = 7.7, TUNNEL_OUT_W = 2.2; // the roof's height above the road and the structure's reach beyond the barrier (cityscape.js ROOF, TUNNEL_OUT)
+
 export class TerrainField extends TerrainSampler {
   constructor(P) {
     super();
@@ -58,6 +60,17 @@ export class TerrainField extends TerrainSampler {
     const far = [];
     for (let i = 0; i < P.N; i += farStep) far.push(P.px[i], P.pz[i], P.py[i]);
     this.far = Float64Array.from(far);
+    // a tunnel's roof is buried in a hill (see TerrainSampler.tunnelHill): one slice every ~3 m along it
+    if (P.tunnels?.length) {
+      const T = [], step = Math.max(1, Math.round(3 / P.ds));
+      for (const [s0, s1] of P.tunnels) {
+        for (let i = Math.ceil(s0 / P.ds); i <= Math.floor(s1 / P.ds); i += step) {
+          const half = Math.max(P.wallL[i] + P.tyreL[i], P.wallR[i] + P.tyreR[i]) + 0.3 + TUNNEL_OUT_W;
+          T.push(P.px[i], P.pz[i], P.py[i] + TUNNEL_ROOF + 0.3, half, P.tx[i], P.tz[i], step * P.ds / 2 + 0.6);
+        }
+      }
+      if (T.length) this.setTunnel(Float64Array.from(T));
+    }
     // hills: a few metres on a flat circuit, ~10 m around Spa, more towards the horizon
     this.hillAmp = Math.min(10, Math.max(2, P.elevationRange * 0.1));
   }
