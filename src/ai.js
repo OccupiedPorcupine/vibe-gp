@@ -357,6 +357,12 @@ const COLD_FROM = 85, COLD_SPAN = 13; // tread (C) below which the caution start
  */
 const tt = (k) => globalThis.process?.env?.[k];
 export const TYRE_TEMP = { on: !(tt('TYRETEMP') === '0' || /[?&]tyretemp=0\b/.test(globalThis.location?.search ?? '')), cap: !!tt('TYRETEMP_CAP'), caution: tt('TYRETEMP_CAUTION') !== undefined ? +tt('TYRETEMP_CAUTION') : /[?&]tyretempcaution=0\b/.test(globalThis.location?.search ?? '') ? 0 : 1 };
+// The speed the tyres allow for the path the driver is asking for (#476). The profile is for the racing line; in company the offsets and the
+// swings between overtaking and defending ask for a path that turns harder (up to 5x the line's curvature at COTA s1040-1090 on
+// a cold tread, the fronts past the limit and the car off the road). The curvature asked of the steering (pure pursuit to the aim point,
+// 2 sin(err) / distance, smoothed over tau s) is held to the line's at most by slowing the profile speed by sqrt(line / asked), down to
+// floor of it. Only a car whose fronts are holding (a car already sliding keeps the lift/brake it has); opt-out ?pathcap=0 / PATHCAP=0.
+export const PATH_CAP = { on: !(tt('PATHCAP') === '0' || /[?&]pathcap=0\b/.test(globalThis.location?.search ?? '')), tau: 0.25, margin: tt('PATHCAP_MARGIN') !== undefined ? +tt('PATHCAP_MARGIN') : 2, floor: tt('PATHCAP_FLOOR') !== undefined ? +tt('PATHCAP_FLOOR') : 0.75, slide: 1, crowd: tt('PATHCAP_CROWD') !== '0' };
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 /**
@@ -611,6 +617,7 @@ export class AIDriver {
     this.reaction = reaction; // s from green to the throttle
     this.offset = 0; // extra lateral offset for traffic (m, + = left)
     this.offsetTarget = 0;
+    this.kAsk = 0; // the curvature the steering asks for, smoothed (PATH_CAP)
     this.stuck = 0;
     this.resets = true; // false: no-resets mode, a stuck car gets itself out or retires
     this.rec = null; // no-resets recovery in progress: { phase, t }
@@ -1139,6 +1146,12 @@ export class AIDriver {
     const tgt = P.poseAt(s + look, tLat);
     const aim = Math.atan2(tgt.x - car.position.x, tgt.z - car.position.z);
     const err = Math.atan2(Math.sin(aim - car.yaw), Math.cos(aim - car.yaw));
+    if (PATH_CAP.on) {
+      const kAsk = Math.abs((2 * Math.sin(err)) / Math.max(5, Math.hypot(tgt.x - car.position.x, tgt.z - car.position.z)));
+      this.kAsk += (kAsk - this.kAsk) * Math.min(1, dt / PATH_CAP.tau);
+      const kLine = Math.max(1e-3, this.line.curvAt(s, look));
+      if (this.kAsk > kLine * PATH_CAP.margin && (this.crowdW > 0 || !PATH_CAP.crowd) && Math.max(car.wheels[0].slide, car.wheels[1].slide) <= PATH_CAP.slide) vt = Math.min(vt, Math.max(vt * PATH_CAP.floor, vt * Math.sqrt((kLine * PATH_CAP.margin) / this.kAsk)));
+    }
 
     // --- recovery: stuck against something or facing the wrong way ---
     const heading = P.heading[P.wrap(car.trackIndex < 0 ? 0 : car.trackIndex)];
