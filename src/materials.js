@@ -616,7 +616,12 @@ export function landBlend(base, baseRough, detail = float(1), forest = false, ur
     const stain = tnoise(p, 0.16 / 16).g.sub(0.5);
     const g2 = aggregate(p).r.sub(0.5);
     // side streets (dark tarmac) and paler plazas in ~25-60 m zones: at a distance the flat tan reads as a town, not a blotch
-    const zone = smoothstep(0.485, 0.515, tnoise(p, 0.012).g.mul(0.6).add(tnoise(p, 0.035).r.mul(0.4)));
+    // (rectilinear: cells of a turned grid, in two sizes (26 and 43 m) chosen per 120 m block, a hash per cell deciding street or plaza)
+    const rp = vec2(p.x.mul(0.9).add(p.y.mul(0.436)), p.y.mul(0.9).sub(p.x.mul(0.436)));
+    const hsh = (c) => fract(sin(c.x.mul(127.1).add(c.y.mul(311.7))).mul(43758.5453));
+    const hA = hsh(floor(rp.div(26.0))), hB = hsh(floor(rp.div(43.0).add(0.5)).add(17.0));
+    const hz = mix(hA, hB, step(0.5, hsh(floor(rp.div(120.0)).add(5.0))));
+    const zone = step(0.42, hz);
     const street = mix(lc, vec3(0.05, 0.052, 0.058).mul(landShade.mul(0.0).add(1.0)), 0.7);
     const dark = mix(lc.mul(0.72), street, zone);
     const paving = dark.mul(jh.sub(0.5).mul(0.12).add(stain.mul(0.1)).add(g2.mul(0.5).mul(nearP)).add(1.0)).mul(float(1).sub(joint.mul(0.3).mul(float(1).sub(zone))));
