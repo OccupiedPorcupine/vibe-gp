@@ -344,6 +344,7 @@ export const LONG_LOOK = { base: 3, perSpeed: 0.08 };
 export const TIGHT_LOOK = { k: 1.2, base: 2, perSpeed: 0.3, vmax: 15 }; // m: the steering aim point's cap in a tight corner (see drive)
 const LOCK_LIFT = { steer: 0.5, slide: 0.9, off: 2, brake: 0.3 }; // full lock, front slide and metres off the line past which the throttle is lifted, and the most brake then (see drive)
 const COLD_CAUTION = 0.2; // grip the AI gives up on a fresh set still short of its window (see tyreGrip)
+const COLD_TIME = 75, COLD_BELOW = 20; // TYRETEMP's out-lap caution: s after a stop in which it fades out, and C under the compound's window centre at which it starts (its span is COLD_SPAN)
 const COLD_FROM = 85, COLD_SPAN = 13; // tread (C) below which the caution starts, and how far under it reaches in full
 /**
  * The AI's grip allowance for the tread temperature is taken against the temperature the profile was learned at (LEARN_TEMP: the
@@ -352,7 +353,7 @@ const COLD_FROM = 85, COLD_SPAN = 13; // tread (C) below which the caution start
  * its warmer grip. On; `?tyretemp=0` (TYRETEMP=0 in the scripts) is the old allowance, as is a circuit with no table. `cap`
  * (TYRETEMP_CAP=1): a tread hotter than the learner's gives no extra speed. `caution`: the pit-set cold caution (a set fitted at a stop,
  * still short of its window) is kept on top of the temperature term, as its crashes at Miami and COTA were fewer with it;
- * `?tyretempcaution=0` (TYRETEMP_CAUTION=0) drops it; TYRETEMP_CAUTION=0.5 halves it.
+ * `?tyretempcaution=0` (TYRETEMP_CAUTION=0) drops it; TYRETEMP_CAUTION=0.5 halves it. It fades out over the first lap after the stop (COLD_TIME).
  */
 const tt = (k) => globalThis.process?.env?.[k];
 export const TYRE_TEMP = { on: !(tt('TYRETEMP') === '0' || /[?&]tyretemp=0\b/.test(globalThis.location?.search ?? '')), cap: !!tt('TYRETEMP_CAP'), caution: tt('TYRETEMP_CAUTION') !== undefined ? +tt('TYRETEMP_CAUTION') : /[?&]tyretempcaution=0\b/.test(globalThis.location?.search ?? '') ? 0 : 1 };
@@ -1494,7 +1495,7 @@ export class AIDriver {
       if (ps.state === 'service') return { steer: 0, throttle: 0, brake: 1 };
       if (!pt.served && (ps.state === 'done' || sl > box.s + 2.5)) {
         pt.served = true; // stopped and serviced (or overshot the box: no stop this time)
-        if (ps.state === 'done') { this.stintFrom = e.progress; this.pitSet = true; }
+        if (ps.state === 'done') { this.stintFrom = e.progress; this.fitAt = this.race?.time; this.pitSet = true; }
         else this.missedBox = (this.missedBox ?? 0) + 1;
       }
       // across to the box late: on the fast lane's line until about a box spacing and a quarter before it, so the car drives
@@ -1628,7 +1629,17 @@ export class AIDriver {
       let g = c.grip * r;
       if (g > 1) g = 1 + (g - 1) * SOFT_USE;
       const [cl] = TYRE.cliff, u = Math.min(1, Math.max(0, (wear - TYRE_CARE_FROM) / (cl - TYRE_CARE_FROM)));
-      const caution = this.pitSet ? TYRE_TEMP.caution * COLD_CAUTION * Math.min(1, Math.max(0, (COLD_FROM - cold) / COLD_SPAN)) : 0;
+      // an out-lap caution: a set fitted at a stop starts on blankets (70 C) and the tread comes in over the first lap; until it has, the driver
+      // leaves some margin (#249). It is against the compound's own window (the tread's axle that is colder, which is the one that limits the
+      // car: the fronts heat under braking and the rears on the throttle, and a wheel's own reading jumps with the brake soak), and it fades
+      // out with the time or distance since the stop, whichever runs out first: after that the temperature term above is all the tread's
+      // temperature gets. (An absolute 85 C, a set fitted once and the whole race after it, drove every fitted set 10-20% down for good.)
+      let caution = 0;
+      if (this.pitSet && TYRE_TEMP.caution > 0) {
+        const W = car.wheels, axle = Math.min((W[0].temp + W[1].temp) / 2, (W[2].temp + W[3].temp) / 2);
+        const gone = Math.max(((this.race?.time ?? 0) - (this.fitAt ?? 0)) / COLD_TIME, (this.entry.progress - (this.stintFrom ?? 0)) / car.track.length);
+        caution = TYRE_TEMP.caution * COLD_CAUTION * Math.min(1, Math.max(0, (c.tOpt - COLD_BELOW - axle) / COLD_SPAN)) * Math.max(0, 1 - gone);
+      }
       return g * (1 - caution) * (1 - (1 - wearGrip(wear)) * (this.style.tyreCare + (1 - this.style.tyreCare) * u * u * (3 - 2 * u)));
     }
     let warm = tempGrip(cold, c.tOpt) / tempGrip(cold, COMPOUNDS.medium.tOpt);
