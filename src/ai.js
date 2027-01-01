@@ -363,6 +363,10 @@ export const TYRE_TEMP = { on: !(tt('TYRETEMP') === '0' || /[?&]tyretemp=0\b/.te
 // 2 sin(err) / distance, smoothed over tau s) is held to the line's at most by slowing the profile speed by sqrt(line / asked), down to
 // floor of it. Only a car whose fronts are holding (a car already sliding keeps the lift/brake it has); opt-out ?pathcap=0 / PATHCAP=0.
 export const PATH_CAP = { on: !(tt('PATHCAP') === '0' || /[?&]pathcap=0\b/.test(globalThis.location?.search ?? '')), tau: 0.25, margin: tt('PATHCAP_MARGIN') !== undefined ? +tt('PATHCAP_MARGIN') : 2, floor: tt('PATHCAP_FLOOR') !== undefined ? +tt('PATHCAP_FLOOR') : 0.75, slide: 1, crowd: tt('PATHCAP_CROWD') !== '0' };
+// The side a car takes to pass another is kept until it is past (#476): it was picked again every frame from the room either side of the blocker, and
+// swung the path across the road as that changed (and the blocker, through the COTA esses, with it). Given up when the room that side drops below 3 m.
+// Opt-out ?passhold=0 / PASSHOLD=0.
+export const PASS_HOLD = { on: !(tt('PASSHOLD') === '0' || /[?&]passhold=0\b/.test(globalThis.location?.search ?? '')), room: 3, gone: 1 };
 const SOFT_USE = 0.4; // share of a grippier compound's extra grip the AI drives to (see tyreGrip)
 // a field's mix of styles, dealt in a shuffled order
 /**
@@ -1074,7 +1078,10 @@ export class AIDriver {
       const roomL = there.left - blockerLat, roomR = blockerLat - there.right;
       let side = roomL > roomR ? 1 : -1;
       if (beside) side = besideDl > 0 ? -1 : 1;
+      const hold = PASS_HOLD.on && this.passHold && this.passHold.op === blocker && (this.race?.time ?? 0) - this.passHold.t < PASS_HOLD.gone ? this.passHold.side : 0;
+      if (hold && !beside && (hold > 0 ? roomL : roomR) >= PASS_HOLD.room) side = hold;
       if ((side > 0 ? roomL : roomR) < 3 && !beside) side = -side; // no room that side after all (with a car alongside the other side is its: it stays behind)
+      this.passHold = { op: blocker, side, t: this.race?.time ?? 0 };
       want = Math.max(there.right, Math.min(there.left, blockerLat + side * (3.2 + blockerExtra))) - blockerLine;
     } else if (beside) {
       // alongside: hold our side, give each other a car's width
