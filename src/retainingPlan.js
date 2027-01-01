@@ -11,7 +11,7 @@ const MIN_DROP = 5; // m lower, at least
 const MAX_SIDE = 75; // m to the lower road's centreline, at most
 const MIN_RUN = 30; // m: shorter stretches are left to the terrain
 const JOIN = 16; // m: flagged stretches this close are one wall
-const TAPER = 6; // m the wall's height fades in and out over at each end
+const EXT = 14; // m: the terrain's trench runs on past each end of the face, fading out over this
 export const WALL_SKIRT = 0.5; // m: the verge's grass skirt beyond the wall's edge (it would stick out of the face)
 export const PLANE_OUT = 0.55; // m from the verge's edge to the wall's face
 export const CLEAR_BEHIND = 10.5; // m: the terrain is lowered this far behind the face too (the mesh's cells are 10 m)
@@ -107,6 +107,13 @@ export function planRetainingWalls(P) {
     while (a < b && L[r.idx[a]] < 0) a++;
     while (b > a && L[r.idx[b]] < 0) b--;
     r.idx = r.idx.slice(a, b + 1); r.lower = r.lower.slice(a, b + 1);
+    // the terrain's trench runs on past the face's ends (EXT samples, fading out): the face stays a clean rectangle to its foot
+    // (r.ext samples of the arrays at each end are that run-on; the wall itself is the rest)
+    const E = Math.ceil(EXT / (2 * ds));
+    const first = r.idx[0], lastI = r.idx[r.idx.length - 1], lo0 = r.lower[0], lo1 = r.lower[r.lower.length - 1];
+    r.ext = E;
+    r.idx = [...Array.from({ length: E }, (_, q) => (first - 2 * (E - q) + 2 * N) % N), ...r.idx, ...Array.from({ length: E }, (_, q) => (lastI + 2 * (q + 1)) % N)];
+    r.lower = [...Array(E).fill(lo0), ...r.lower, ...Array(E).fill(lo1)];
     const m = r.idx.length;
     r.lat = new Array(m); r.top = new Array(m); r.low = new Array(m); r.reach = new Array(m); r.fade = new Array(m);
     for (let k = 0; k < m; k++) {
@@ -117,8 +124,8 @@ export function planRetainingWalls(P) {
       r.low[k] = P.py[j] - TERRAIN_DROP;
       const dx = P.px[j] - P.px[i], dz = P.pz[j] - P.pz[i];
       r.reach[k] = Math.min(MAX_SIDE, Math.abs(dx * P.leftX(i) + dz * P.leftZ(i)) - Math.abs(lat));
-      const along = Math.min(k, m - 1 - k) * 2 * ds;
-      const f = Math.min(1, along / TAPER);
+      const into = Math.min(k - E + 1, m - E - k); // the wall's own samples count from 1; the run-on's are 0 and below
+      const f = Math.min(1, Math.max(0, 1 + into * 2 * ds / EXT));
       r.fade[k] = f * f * (3 - 2 * f);
     }
     // the lower road's level along the wall: smooth (it jumps where the nearest point changes)
@@ -130,7 +137,7 @@ export function planRetainingWalls(P) {
     r.low = sm;
     // never above the wall's own top
     for (let k = 0; k < m; k++) r.low[k] = Math.min(r.low[k], r.top[k] - 3);
-    for (let k = -1; k <= 1; k++) for (const i of r.idx) has[side > 0 ? 0 : 1][(i + k + N) % N] = 1;
+    for (let k = -1; k <= 1; k++) for (const i of r.idx.slice(E, m - E)) has[side > 0 ? 0 : 1][(i + k + N) % N] = 1;
   }
   P.retaining = { runs, has: (i, side) => has[side > 0 ? 0 : 1][i] === 1 };
   return P.retaining;

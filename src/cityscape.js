@@ -449,6 +449,13 @@ export class Builder {
     this.tri(a, cc, d, n);
   }
 
+  /** Quad a-b-c-d facing n. Each corner: [pos, uv, facade]. */
+  quad4(corners, n) {
+    const [a, b, cc, d] = corners.map(([p, u, f]) => this.v(p, n, u, null, f));
+    this.tri(a, b, cc, n);
+    this.tri(a, cc, d, n);
+  }
+
   geometry() {
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
@@ -1379,6 +1386,21 @@ function concreteWallMaterial() {
 }
 
 /**
+ * What breaks up a big plain face: an expansion joint every ~8 m, rows of weep holes, and rain streaks of stain
+ * under the coping (attribute facade.x = metres under it).
+ */
+function wallDetail(m) {
+  const u = uv().x, v = uv().y, depth = attribute('facade', 'vec3').x;
+  const joint = step(fract(u.div(8)), 0.012).mul(step(0.0, depth));
+  const cell = vec2(fract(u.div(2.6)).sub(0.5), fract(v.div(3.2)).sub(0.3));
+  const weep = float(1).sub(step(0.05, cell.length())).mul(step(0.0, depth)).mul(step(0.5, mx_noise_float(vec3(floor(u.div(2.6)), floor(v.div(3.2)), 1).mul(1.7)).mul(0.5).add(0.5).add(0.25)));
+  const streak = mx_noise_float(vec3(u.mul(2.3), 0, 0)).mul(0.5).add(0.5);
+  const stain = float(1).sub(pow(streak, float(1.5)).mul(0.32).mul(float(1).sub(smoothstep(0.0, 3.5, depth))));
+  m.colorNode = m.colorNode.mul(stain).mul(float(1).sub(joint.mul(0.28))).mul(float(1).sub(weep.mul(0.55)));
+  return m;
+}
+
+/**
  * Retaining walls (src/retainingPlan.js): a vertical face down from the edge of the verge beside a road that runs
  * well above another, to the lower road's ground, with a coping on top. Dressed sandstone on a street circuit (the
  * old city walls' stone), formwork concrete elsewhere. Visual only (the terrain drops to meet it: TerrainSampler.wallLow).
@@ -1389,30 +1411,31 @@ export function buildRetainingWalls(P, group, def) {
   const B = new Builder();
   const COPING = 0.35, OVER = 0.12, WIDTH = 0.6;
   for (const r of plan.runs) {
-    const m = r.idx.length;
+    const first = r.ext, end = r.idx.length - r.ext; // (the run-on either side is the terrain's only)
     const at = (k) => {
       const i = r.idx[k], lx = P.leftX(i), lz = P.leftZ(i), l = r.lat[k];
-      return { x: P.px[i] + lx * l, z: P.pz[i] + lz * l, nx: r.side * lx, nz: r.side * lz, top: r.top[k], bot: r.top[k] - (r.top[k] - r.low[k] + 1.5) * r.fade[k] };
+      return { x: P.px[i] + lx * l, z: P.pz[i] + lz * l, nx: r.side * lx, nz: r.side * lz, top: r.top[k], bot: r.low[k] - 1.5 };
     };
-    let along = 0, prev = at(0);
-    for (let k = 1; k < m; k++) {
+    let along = 0, prev = at(first);
+    for (let k = first + 1; k < end; k++) {
       const c = at(k), l = Math.hypot(c.x - prev.x, c.z - prev.z);
       const n = [(prev.nx + c.nx) / 2, 0, (prev.nz + c.nz) / 2];
       const nl = Math.hypot(n[0], n[2]) || 1; n[0] /= nl; n[2] /= nl;
       const p = (q, out, y) => [q.x + q.nx * out, y, q.z + q.nz * out];
-      // the face (uv.y = the height above the lowest foot, so the courses run level across the wall)
-      const v0 = prev.bot, u0 = along, u1 = along + l;
-      B.quad([[p(prev, 0, prev.top - COPING), [u0, prev.top - COPING - v0]], [p(c, 0, c.top - COPING), [u1, c.top - COPING - v0]], [p(c, 0, c.bot), [u1, c.bot - v0]], [p(prev, 0, prev.bot), [u0, prev.bot - v0]]], n);
-      if (prev.bot < prev.top - COPING - 0.05 || c.bot < c.top - COPING - 0.05) {
-        // the coping: its lip, then its top
-        B.quad([[p(prev, OVER, prev.top - COPING), [u0, 0]], [p(c, OVER, c.top - COPING), [u1, 0]], [p(c, OVER, c.top), [u1, COPING]], [p(prev, OVER, prev.top), [u0, COPING]]], n);
-        B.quad([[p(prev, OVER, prev.top), [u0, 0]], [p(c, OVER, c.top), [u1, 0]], [p(c, OVER - WIDTH, c.top), [u1, WIDTH]], [p(prev, OVER - WIDTH, prev.top), [u0, WIDTH]]], [0, 1, 0]);
-      }
+      // the face (uv.y = the height above the lowest foot, so the courses run level across the wall; fac.x = how far under the coping)
+      const v0 = Math.min(prev.bot, c.bot), u0 = along, u1 = along + l;
+      const d = (q, y) => [q.top - COPING - y, 0, 0];
+      const f = (q, u, y) => [p(q, 0, y), [u, y - v0], d(q, y)];
+      B.quad4([f(prev, u0, prev.top - COPING), f(c, u1, c.top - COPING), f(c, u1, c.bot), f(prev, u0, prev.bot)], n);
+      // the coping: its lip, then its top
+      const g = (q, out, u, y, v) => [p(q, out, y), [u, v], [0, 0, 0]];
+      B.quad4([g(prev, OVER, u0, prev.top - COPING, 0), g(c, OVER, u1, c.top - COPING, 0), g(c, OVER, u1, c.top, COPING), g(prev, OVER, u0, prev.top, COPING)], n);
+      B.quad4([g(prev, OVER, u0, prev.top, 0), g(c, OVER, u1, c.top, 0), g(c, OVER - WIDTH, u1, c.top, WIDTH), g(prev, OVER - WIDTH, u0, prev.top, WIDTH)], [0, 1, 0]);
       along += l; prev = c;
     }
   }
   if (!B.count) return;
-  const mesh = new THREE.Mesh(B.geometry(), def.city ? sandstoneMaterial() : concreteWallMaterial());
+  const mesh = new THREE.Mesh(B.geometry(), wallDetail(def.city ? sandstoneMaterial() : concreteWallMaterial()));
   mesh.castShadow = mesh.receiveShadow = true;
   group.add(mesh);
 }
