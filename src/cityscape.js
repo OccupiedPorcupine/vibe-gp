@@ -16,7 +16,7 @@
 import * as THREE from 'three/webgpu';
 import {
   attribute, color, float, vec2, vec3, vec4, uv, mix, step, fract, floor, abs, max, min,
-  smoothstep, positionWorld, normalWorld, mx_noise_float, texture, materialColor, mod, pow,
+  smoothstep, positionWorld, normalWorld, mx_noise_float, texture, materialColor, mod, pow, sin,
 } from 'three/tsl';
 import { nightU } from './night.js';
 import { VERGE } from './terrain.js';
@@ -792,7 +792,7 @@ function tunnelWallMaterial() {
   const u = uv().x, v = uv().y;
   const joint = step(fract(u.div(0.6)), 0.04).add(step(fract(v.div(0.3)), 0.06)).clamp(0, 1);
   const grime = mx_noise_float(positionWorld.mul(0.6)).mul(0.05);
-  const tiles = mix(color(0xe6e1d2), color(0xa8a393), joint).mul(float(1).add(grime));
+  const tiles = mix(color(0xd6d0bf), color(0x8d887a), joint).mul(float(1).add(grime));
   // advertising banners hung on the tiles (red and navy in turn, 16 m long every 40 m)
   const cell = floor(u.div(40)), at = fract(u.div(40)).mul(40);
   const onBanner = step(4, at).mul(step(at, 20)).mul(step(1.7, v)).mul(step(v, 4.1));
@@ -804,7 +804,7 @@ function tunnelWallMaterial() {
   const band = color(0x4a4e55).mul(float(1).add(grime));
   m.colorNode = mix(band, wallCol, step(1.4, v));
   // the fittings along the wall top wash the tiles: lit whatever the sun does
-  m.emissiveNode = wallCol.mul(smoothstep(1.4, CEIL, v).mul(0.55).add(0.18)).mul(step(1.4, v));
+  m.emissiveNode = wallCol.mul(smoothstep(1.4, CEIL, v).mul(0.4).add(0.08)).mul(step(1.4, v));
   m.roughnessNode = mix(float(0.9), float(0.55), step(1.4, v));
   m.metalnessNode = float(0);
   return m;
@@ -892,17 +892,53 @@ export function buildTunnels(P, group, def) {
       ], nn, cream, fac);
     }
 
-    // light fittings: a continuous strip along the top of each wall, where it meets the ceiling
-    for (const side of [1, -1]) {
-      strip(lightB, i0, n, (i) => pt(i, inner(i, side) - side * 0.45, CEIL - 0.08), (i) => pt(i, inner(i, side) - side * 0.05, CEIL - 0.08), () => [0, -1, 0], [0, 1]);
+    // light fittings: a string of boxes along the top of each wall, 1.1 m long every 1.6 m
+    const step2 = Math.max(1, Math.round(1.6 / P.ds));
+    for (let k = 1; k < n - 1; k += step2) {
+      const i = P.wrap(i0 + k);
+      for (const side of [1, -1]) {
+        const a = (lat, ds) => {
+          const p = pt(i, inner(i, side) - side * lat, CEIL - 0.1);
+          return [p[0] + P.tx[i] * ds, p[1], p[2] + P.tz[i] * ds];
+        };
+        lightB.quad([[a(0.6, -0.55), [0, 0]], [a(0.1, -0.55), [1, 0]], [a(0.1, 0.55), [1, 1]], [a(0.6, 0.55), [0, 1]]], [0, -1, 0]);
+        // and the side of the box facing the road, so it shows from low down
+        const q = (lat, y, ds) => {
+          const p = pt(i, inner(i, side) - side * lat, y);
+          return [p[0] + P.tx[i] * ds, p[1], p[2] + P.tz[i] * ds];
+        };
+        lightB.quad([[q(0.6, CEIL - 0.1, -0.55), [0, 0]], [q(0.6, CEIL - 0.1, 0.55), [1, 0]], [q(0.6, CEIL - 0.3, 0.55), [1, 1]], [q(0.6, CEIL - 0.3, -0.55), [0, 1]]], [-P.leftX(i) * side, 0, -P.leftZ(i) * side]);
+      }
+    }
+    // big flood panels on the fence posts on the outside of each bend, every ~28 m
+    const every = Math.max(1, Math.round(28 / P.ds));
+    for (let k = 3; k < n - 3; k += every) {
+      const i = P.wrap(i0 + k), kk = P.curvature[i];
+      if (Math.abs(kk) < 1 / 400) continue;
+      const side = kk > 0 ? -1 : 1; // the outside of the bend
+      const q = (lat, y, ds) => {
+        const p = pt(i, inner(i, side) - side * lat, y);
+        return [p[0] + P.tx[i] * ds, p[1], p[2] + P.tz[i] * ds];
+      };
+      lightB.quad([[q(1.1, 4.3, -0.5), [0, 0]], [q(1.1, 4.3, 0.5), [1, 0]], [q(1.1, 5.3, 0.5), [1, 1]], [q(1.1, 5.3, -0.5), [0, 1]]], [-P.leftX(i) * side, 0, -P.leftZ(i) * side]);
     }
   }
   const concrete = simpleMaterial(0xa39d92, 0.9);
-  const ceiling = simpleMaterial(0xbcbab4, 0.95);
-  // the light thrown up onto the ceiling: brightest towards the walls
-  ceiling.emissiveNode = color(0xbcbab4).mul(pow(abs(uv().y.mul(2).sub(1)), 3).mul(0.55).add(0.28));
+  const ceiling = simpleMaterial(0x8a8884, 0.95);
+  {
+    // mid-grey concrete: grime, shuttering joints and a cable tray along each side, lit mostly
+    // near the walls where the fittings are
+    const u = uv().x, v = uv().y;
+    const grime = mx_noise_float(positionWorld.mul(0.35)).mul(0.14).add(mx_noise_float(positionWorld.mul(3)).mul(0.05));
+    const joint = step(fract(u.div(3)), 0.012).add(step(fract(v.mul(7)), 0.008)).clamp(0, 1).mul(0.25);
+    const tray = step(abs(v.sub(0.12)), 0.012).add(step(abs(v.sub(0.88)), 0.012)).clamp(0, 1);
+    const base = color(0x8a8884).mul(float(1).add(grime).sub(joint)).mul(float(1).sub(tray.mul(0.45)));
+    ceiling.colorNode = base;
+    ceiling.emissiveNode = base.mul(pow(abs(v.mul(2).sub(1)), 2.5).mul(0.7).add(0.1));
+  }
   const lamp = new THREE.MeshBasicNodeMaterial();
-  lamp.colorNode = vec3(2.3, 2.45, 2.6);
+  const warm = step(0.62, fract(sin(floor(positionWorld.x.mul(0.6)).mul(12.9).add(floor(positionWorld.z.mul(0.6)).mul(78.2))).mul(437.5)));
+  lamp.colorNode = mix(vec3(3.6, 3.9, 4.2), vec3(4.2, 3.4, 2.2), warm);
   lamp.userData.noFlood = lamp.userData.noTunnelShade = true;
   lamp.fog = true;
   const meshes = [[wallB, tunnelWallMaterial()], [ceilB, ceiling], [outB, concrete], [lightB, lamp], [hotelB, cityFacadeMaterial()]];

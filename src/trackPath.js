@@ -596,6 +596,8 @@ export class TrackPath {
     this.kerbR = new Uint8Array(N);
     for (let i = 0; i < N; i++) {
       if (!this.kerb[i]) continue;
+      // none in a tunnel: just the white edge line, then the barrier
+      if (this.tunnels.some(([a, b]) => i * this.ds >= a - 1 && i * this.ds <= b + 1)) continue;
       this.kerbL[i] = !this.openL[i] && this.wallL[i] > hwI[i] + KERB_WIDTH + 0.5 ? 1 : 0;
       this.kerbR[i] = !this.openR[i] && this.wallR[i] > hwI[i] + KERB_WIDTH + 0.5 ? 1 : 0;
     }
