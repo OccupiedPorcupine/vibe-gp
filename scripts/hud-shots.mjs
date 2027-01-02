@@ -14,7 +14,7 @@ const sizes = (process.argv.slice(2).length ? process.argv.slice(2) : ['844x390:
   const [wh, t] = s.split(':'); const [w, h] = wh.split('x').map(Number); return { w, h, touch: !!t };
 });
 const SEL = { timing: '.timing', dash: '.dash', damage: '.damage-map', tower: '.standings', map: '.map', settings: '.settings-btn', steer: '#touch-steer', gas: '#touch .gas', brake: '#touch .brake', tools: '.touch-tools' };
-const b = await chromium.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: false, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
+const b = await chromium.launch({ executablePath: process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', headless: true, args: ['--headless=new', '--enable-unsafe-webgpu', '--enable-gpu', '--ignore-gpu-blocklist'] }); // (headless: no window)
 let bad = 0;
 for (const { w, h, touch } of sizes) {
   const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, ...(touch ? { isMobile: true, hasTouch: true } : {}) });
