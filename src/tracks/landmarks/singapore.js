@@ -16,6 +16,11 @@
 // Not built: the Merlion (8.6 m, a statue and a fountain: too small to see from the road), the Supertrees (the data has the garden's
 // outline, not the trees' places), Anderson Bridge (its arches would stand over the road).
 export default {
+  // the two covered stretches of Raffles Boulevard (Esri World Imagery; Commons photos of the boulevard): the first under a
+  // broad paved footbridge deck, the second under a low block with blue sports courts on its roof; landscaped banks beside
+  // the road. No generic hotel over them
+  tunnelHotel: false,
+  tunnelRoofs: [{ top: 'plaza', flank: 'planted' }, { top: 'courts', flank: 'planted' }],
   hide: [{ pts: [[-1005.5,-146.5],[-1017.7,-152.1],[-1026.7,-156.2],[-1029.7,-157.3],[-1033.1,-158.1],[-1037.6,-158.7],[-1041.9,-158.6],[-1045.3,-158.1],[-1048.1,-157.2],[-1052.4,-155.6],[-1060.1,-148.1],[-1064.3,-141.6],[-1067.3,-129.6],[-1066.8,-119],[-1063.5,-110.6],[-1057.1,-102.1],[-1052.6,-99.9],[-1046.2,-96.6],[-998.4,-85.1],[-990.7,-84.9],[-985.4,-87.8],[-979.7,-95.3],[-975.6,-103.3],[-971.6,-116.2],[-971.5,-123.3],[-974.2,-131.2],[-978.6,-136.2]] }, { pts: [[-1012.5,-27.9],[-1016.1,-19.7],[-1018.9,-13.5],[-1019.1,-3.8],[-1015.5,4.9],[-1011.3,12],[-1004.6,19.5],[-996.5,23],[-986,24.8],[-976.7,23.1],[-967.4,18],[-960.8,11.6],[-956.4,1.5],[-949.4,-22.2],[-940.9,-55.9],[-941.1,-62.3],[-943.1,-67],[-945.9,-69.9],[-954.9,-76.2],[-964.4,-80.3],[-975.6,-82.5],[-984.4,-81.4],[-990.6,-77.4],[-993.4,-72.3]] }],
   items: [
     {

@@ -11,6 +11,10 @@
 // 15.5 m across with a parabolic profile gives exactly that slope at the outer edge: 2 x 6.2 / 15.5 = 0.8.
 // The cross-section, the width, the pale concrete and the low lip are guesses.
 export default {
+  // the 3290 m underpass is the oval's bridge (Esri World Imagery: the banking's concrete crosses the circuit almost square,
+  // in the park's woods): no hotel on it, its top the oval's concrete road with grass either side, grass banks
+  tunnelHotel: false,
+  tunnelRoofs: [{ top: 'banking', flank: 'grass' }],
   items: [
     {
       name: 'Sopraelevata', kind: 'banking', w: 15.5, rise: 6.2, color: 0xa9a69f,
