@@ -22,10 +22,21 @@ html, body {
 }
 
 /* the lap timing, bottom left: clear of the wing mirrors in the onboard views (the timing tower has the top left) */
-.timing { left: 16px; bottom: 16px; min-width: 210px; font-variant-numeric: tabular-nums; }
-.timing .row { display: flex; justify-content: space-between; gap: 18px; font-size: 15px; line-height: 1.6; }
-.timing .row.big { font-size: 22px; font-weight: 700; }
-.timing .row.best span:last-child { color: #c77dff; }
+.timing { left: 16px; bottom: 16px; width: 262px; padding: 8px 12px 8px 14px; font-variant-numeric: tabular-nums; }
+.timing .row { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; font-size: 14px; line-height: 1.55; }
+.timing .row[hidden], .timing [hidden] { display: none; }
+.timing .label { font-size: 11px; letter-spacing: 0.12em; }
+/* the circuit and your team, on one line if they fit */
+.timing .row.head { flex-wrap: wrap; column-gap: 10px; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; line-height: 1.45; white-space: nowrap; }
+.timing .row.head #team-name { color: var(--team-accent, #9aa3b5); }
+/* position and lap side by side, the numbers big */
+.timing .row.top { justify-content: flex-start; gap: 18px; font-size: 20px; font-weight: 800; line-height: 1.35; }
+.timing .row.top > span { display: flex; align-items: baseline; gap: 7px; }
+.timing .row.big { font-size: 22px; font-weight: 700; line-height: 1.4; }
+.timing .row.big .label { font-size: 13px; }
+.timing .row.pair > span { display: flex; align-items: baseline; gap: 6px; }
+.timing .row.small { font-size: 13px; line-height: 1.4; }
+#best { color: #c77dff; }
 /* sector times (src/sectors.js): F1 colours; a faded time is the last lap's, until this lap reaches the sector */
 .timing .sectors { display: flex; gap: 6px; margin: 2px 0 4px; }
 .timing .sec { flex: 1; display: flex; flex-direction: column; align-items: center; padding: 2px 0 3px; border-radius: 4px; background: rgba(255, 255, 255, 0.06); border-bottom: 3px solid #4a5163; }
@@ -35,7 +46,6 @@ html, body {
 .timing .sec.purple { border-bottom-color: #b44cff; } .timing .sec.purple i { color: #d29bff; }
 .timing .sec.green { border-bottom-color: #2fd36b; } .timing .sec.green i { color: #5be58c; }
 .timing .sec.yellow { border-bottom-color: #ffd23f; } .timing .sec.yellow i { color: #ffd23f; }
-.timing .row.small { font-size: 13px; line-height: 1.4; }
 #delta.fast { color: #5be58c; } #delta.slow { color: #ff6b5e; }
 .label { color: #9aa3b5; font-weight: 600; letter-spacing: 0.08em; }
 
@@ -307,8 +317,6 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 .standings li { cursor: pointer; }
 .standings li:hover { background: rgba(255, 255, 255, 0.08); }
 .standings li.watch { box-shadow: inset 0 0 0 1.5px #3d7bff; background: rgba(61, 123, 255, 0.18); }
-.timing .row.pos span:last-child { font-weight: 700; }
-.timing .row[hidden] { display: none; }
 
 #flash {
   position: absolute;
@@ -481,7 +489,6 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 .aids span.active { background: #ffc400; color: #0a0c12; }
 
 /* ---- in-race extras ---- */
-.timing .row.track { font-size: 13px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #fff; }
 /* ---- whole-car damage diagram, top view, nose up ---- */
 .damage-map { right: 282px; bottom: 16px; width: 70px; padding: 8px 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 4px; }
 .damage-map svg { width: 54px; height: 112px; display: block; }
@@ -579,7 +586,6 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 .track-best span { color: #c77dff; font-weight: 700; }
 
 /* ---- team selector ---- */
-.timing .row.team { font-size: 12px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--team-accent, #9aa3b5); margin-top: -4px; }
 /* the full 11-team grid: two rows of up to six compact cards */
 #menu-teams { display: flex; flex-wrap: wrap; gap: 12px; justify-content: center; max-width: 1240px; }
 .team-card {
@@ -768,7 +774,7 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 @media (pointer: coarse) {
   html, body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
   #touch { display: block; }
-  #menu .hint, .settings-tab.tab-controls, .settings-hint, .compound-pick, .tyres, .timing .row.track, .timing .row.team { display: none; }
+  #menu .hint, .settings-tab.tab-controls, .settings-hint, .compound-pick, .tyres, .timing .row.head { display: none; }
   .timing, .dash, .damage-map { right: auto; bottom: auto; transform-origin: top left; }
   /* (above the steering pad) */
   .timing { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 104px); left: max(8px, env(safe-area-inset-left)); transform: scale(0.6); transform-origin: bottom left; }

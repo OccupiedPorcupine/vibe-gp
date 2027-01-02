@@ -62,18 +62,17 @@
 
     <div id="hud">
       <div class="panel timing">
-        <div class="row track"><span id="track-name"></span></div>
-        <div class="row team"><span id="team-name"></span></div>
-        <div class="row pos" id="pos-row" hidden><span class="label">POS</span><span id="pos">-</span></div>
-        <div class="row"><span class="label">LAP</span><span id="lap">OUT</span></div>
+        <div class="row head"><span id="track-name"></span><span id="team-name"></span></div>
+        <div class="row top">
+          <span class="pos" id="pos-row" hidden><span class="label">POS</span><span id="pos">-</span></span>
+          <span class="lapno"><span class="label">LAP</span><span id="lap">OUT</span></span>
+        </div>
         <div class="row big"><span class="label">TIME</span><span id="current">--:--.---</span></div>
-        <div class="row"><span class="label">LAST</span><span id="last">--:--.---</span></div>
-        <div class="row best"><span class="label">BEST</span><span id="best">--:--.---</span></div>
+        <div class="row pair"><span><span class="label">LAST</span><span id="last">--:--.---</span></span><span class="best"><span class="label">BEST</span><span id="best">--:--.---</span></span></div>
         <div class="sectors" title="Sector times: purple = best of all cars, green = your best, yellow = slower">
           <span id="sec1" class="sec"><b>S1</b><i>--.---</i></span><span id="sec2" class="sec"><b>S2</b><i>--.---</i></span><span id="sec3" class="sec"><b>S3</b><i>--.---</i></span>
         </div>
-        <div class="row small"><span class="label">DELTA</span><span id="delta"></span></div>
-        <div class="row small"><span class="label">IDEAL</span><span id="ideal">--:--.---</span></div>
+        <div class="row pair small"><span><span class="label">DELTA</span><span id="delta"></span></span><span><span class="label">IDEAL</span><span id="ideal">--:--.---</span></span></div>
       </div>
 
       <div class="panel dash">
