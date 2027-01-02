@@ -1089,7 +1089,7 @@ function tunnelRoofMaterial(kind) {
     const row = floor(l.div(0.12)), off = fract(row.mul(0.5)).mul(0.24);
     const brick = vec2(floor(a.add(off).div(0.24)), row);
     const joint = max(gridLine(l, 0.12, 0.006), gridLine(a.add(off), 0.24, 0.006));
-    const clay = mix(color(0x94503a), color(0xb06449), cellHash(brick)).mul(grain.sub(0.5).mul(0.12).mul(near).add(1.0));
+    const clay = mix(color(0x8c4f3d), color(0xa4604b), cellHash(brick)).mul(grain.sub(0.5).mul(0.12).mul(near).add(1.0));
     let c = mix(clay, color(0x9a8b78), joint.mul(0.8));
     const f9 = fract(a.div(9.0)), d9 = min(f9, float(1).sub(f9)).mul(9.0); // metres to the nearest cross band
     const band = max(smoothstep(0.75, 0.65, toEdge), max(smoothstep(0.75, 0.65, toEnd), smoothstep(0.2, 0.16, d9).mul(0.7)));
