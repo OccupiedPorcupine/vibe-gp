@@ -490,12 +490,13 @@ export function grassMaterial(ground = 'grass', forestFloor = false) {
   }
   let c = mix(meadow, lawn, mown);
 
-  // mowing stripes: 3.5 m bands, alternate blade lean along the mowing direction (subtle)
+  // mowing stripes: 3.5 m bands, alternate blade lean along the mowing direction. Only a faint hint (+-1.6%): seen along the
+  // mowing direction they show, across it they are all but gone
   const dir = squareWave(abs(uv().y).div(3.5)).mul(2.0).sub(1.0);
   const view = positionWorld.xz.sub(cameraPosition.xz).normalize();
   const lean = view.dot(vec2(g.x, g.y)).mul(dir); // + = blades lean away from the viewer: lighter
   const stripeFade = smoothstep(450.0, 120.0, dist).mul(striped).mul(ground === 'desert' || ground === 'stony' ? 0 : ground === 'dry' ? 0.3 : 1);
-  c = c.mul(lean.mul(0.05).mul(stripeFade).add(1.0));
+  c = c.mul(lean.mul(0.016).mul(stripeFade).add(1.0));
 
   // tufts: a faint light/dark variation at ~1 m, a little stronger in the meadow
   c = c.mul(clump.sub(0.5).mul(mix(float(0.12), float(0.07), mown)).mul(near).add(1.0));
@@ -506,8 +507,8 @@ export function grassMaterial(ground = 'grass', forestFloor = false) {
     const b1 = tnoise(p, 3.3).a, b3 = tnoise(p, 6.1).b;
     c = c.mul(b1.sub(0.5).mul(0.8).add(b3.sub(0.5).mul(0.5)).mul(nb).add(1.0));
     c = mix(c, c.mul(vec3(1.14, 1.12, 0.9)), smoothstep(0.6, 0.86, b3).mul(0.4).mul(nb));
-    // the mown bands differ in tone a little even when looking along them (the lean alone vanishes end-on)
-    c = c.mul(dir.mul(0.015).mul(stripeFade).add(1.0));
+    // the mown bands differ in tone a very little even when looking along them (the lean alone vanishes end-on)
+    c = c.mul(dir.mul(0.004).mul(stripeFade).add(1.0));
   }
   if (!MOBILE && ground !== 'desert' && ground !== 'stony') {
     // mid distance (10-200 m): a faint ~2 m unevenness of the sward, so it doesn't read as flat paint (no patches)
