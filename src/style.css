@@ -21,7 +21,8 @@ html, body {
   border-left: 3px solid var(--team, #e10600);
 }
 
-.timing { top: 16px; left: 16px; min-width: 210px; font-variant-numeric: tabular-nums; }
+/* the lap timing, bottom left: clear of the wing mirrors in the onboard views (the timing tower has the top left) */
+.timing { left: 16px; bottom: 16px; min-width: 210px; font-variant-numeric: tabular-nums; }
 .timing .row { display: flex; justify-content: space-between; gap: 18px; font-size: 15px; line-height: 1.6; }
 .timing .row.big { font-size: 22px; font-weight: 700; }
 .timing .row.best span:last-child { color: #c77dff; }
@@ -286,8 +287,8 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
   .pause-btn { padding: 7px 16px; font-size: 12px; }
 }
 
-/* race standings (AI opponents): a timing tower down the left side */
-.standings { top: var(--stand-top, 222px); left: 16px; min-width: 210px; padding: 8px 10px; font-variant-numeric: tabular-nums; font-size: 13px; }
+/* race standings (AI opponents): a timing tower in the top left, the whole field down the left side (key T) or compact */
+.standings { top: 16px; left: 16px; min-width: 210px; padding: 8px 10px; font-variant-numeric: tabular-nums; font-size: 13px; }
 .standings[hidden] { display: none; }
 .standings .head { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; letter-spacing: 0.12em; color: #9aa3b5; margin-bottom: 4px; }
 .standings ol { list-style: none; margin: 0; padding: 0; }
@@ -769,14 +770,16 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
   #touch { display: block; }
   #menu .hint, .settings-tab.tab-controls, .settings-hint, .compound-pick, .tyres, .timing .row.track, .timing .row.team { display: none; }
   .timing, .dash, .damage-map { right: auto; bottom: auto; transform-origin: top left; }
-  .timing { top: 8px; left: max(8px, env(safe-area-inset-left)); transform: scale(0.6); }
+  /* (above the steering pad) */
+  .timing { top: auto; bottom: calc(max(12px, env(safe-area-inset-bottom)) + 104px); left: max(8px, env(safe-area-inset-left)); transform: scale(0.6); transform-origin: bottom left; }
   .dash { top: 8px; left: calc(max(8px, env(safe-area-inset-left)) + 134px); transform: scale(0.6); }
-  /* (beside the speed panel, not under the timing: that one runs down to the standings' top) */
+  /* (beside the speed panel) */
   .damage-map { top: 8px; left: calc(max(8px, env(safe-area-inset-left)) + 296px); transform: scale(0.45); }
   .map { top: 60px; right: max(8px, env(safe-area-inset-right)); transform: scale(0.45); transform-origin: top right; }
   #map-next { font-size: 22px; } /* the panel is shown at 0.45: ~10 px */
   .pause-btn kbd, .pause-hint { display: none; }
-  .standings { top: var(--stand-top, 150px); left: max(8px, env(safe-area-inset-left)); transform: scale(0.5); transform-origin: top left; }
+  .standings { top: 8px; left: max(8px, env(safe-area-inset-left)); transform: scale(0.5); transform-origin: top left; }
+  .standings.compact { transform: scale(0.55); }
   .settings-btn { top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 44px; height: 44px; }
 }
 
@@ -884,7 +887,7 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 /* incident monitor (free cam): picture-in-picture of a crash or spin, then its replay.
    The picture itself is drawn in the 3D view behind this frame (src/incidents.js). */
 /* bottom middle, a little left: clear of the timing tower, the damage diagram and the dash */
-.monitor { --w: min(30vw, 380px); position: absolute; left: max(250px, calc(50% - var(--w) / 2 - 90px)); bottom: 16px; width: var(--w); pointer-events: auto; cursor: pointer; }
+.monitor { --w: min(30vw, 380px); position: absolute; left: max(290px, calc(50% - var(--w) / 2 - 90px)); bottom: 16px; width: var(--w); pointer-events: auto; cursor: pointer; }
 .monitor[hidden] { display: none; }
 .monitor-view { aspect-ratio: 16 / 9; border: 2px solid var(--team, #e10600); border-bottom-width: 0; border-radius: 8px 8px 0 0; box-shadow: 0 6px 24px rgba(0, 0, 0, 0.45); }
 .monitor-caption { display: flex; align-items: baseline; gap: 6px; white-space: nowrap; overflow: hidden; padding: 5px 10px; border-radius: 0 0 8px 8px; background: color-mix(in srgb, var(--team, #e10600) 60%, #0b0d12); color: #fff; font-size: 13px; letter-spacing: 0.06em; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5); }
@@ -930,3 +933,27 @@ small { color: #9aa3b5; font-size: 11px; letter-spacing: 0.14em; }
 .standings .rc { font-style: normal; font-size: 8px; font-weight: 800; letter-spacing: 0.06em; margin-left: 5px; padding: 0 3px; border-radius: 3px; vertical-align: 1px; }
 .standings .rc.pass { background: #ff8a3c; color: #14100a; }
 .standings .rc.def { background: #3d7bff; color: #fff; }
+
+/* the compact timing tower (the default; src/hud.js towerWindow): F1 broadcast style, the car you drive (or the one
+   watched) and the two places either side of it, each its own dark row with its gap to that car */
+.standings.compact { width: 232px; min-width: 0; padding: 0; border-left: 0; border-radius: 6px; overflow: hidden; background: none; font-size: 14px; }
+.standings.compact .head { margin: 0; padding: 5px 10px 4px; background: rgba(10, 12, 18, 0.86); border-top: 3px solid var(--team, #e10600); color: #dfe3ea; }
+.standings.compact ol { display: flex; flex-direction: column; gap: 2px; padding-top: 2px; }
+.standings.compact li { grid-template-columns: 30px 4px minmax(0, 1fr) 14px 62px; gap: 0 7px; height: 27px; padding: 0 10px 0 0; border-radius: 0; background: rgba(10, 12, 18, 0.72); line-height: 27px; font-weight: 700; letter-spacing: 0.04em; }
+.standings.compact li > span:nth-of-type(2) { white-space: nowrap; overflow: hidden; }
+.standings.compact li .p { align-self: stretch; display: grid; place-items: center; color: #fff; background: rgba(255, 255, 255, 0.1); font-weight: 800; }
+.standings.compact li i { width: 4px; height: 17px; border-radius: 1px; }
+.standings.compact li .tyre { background: #141518; }
+.standings.compact li .gap { text-align: right; font-size: 13px; color: #e7eaf0; }
+.standings.compact li .gap .to { margin-right: 4px; font-size: 9px; color: #9aa3b5; }
+.standings.compact li:hover { background: rgba(38, 42, 54, 0.82); }
+.standings.compact li.me { background: rgba(244, 245, 247, 0.93); color: #0b0d12; }
+.standings.compact li.me .p { background: var(--team, #e10600); }
+.standings.compact li.me .gap { color: #0b0d12; }
+.standings.compact li.me .gap .to { color: #5a6273; }
+.standings.compact li.watch { box-shadow: inset 0 0 0 2px #3d7bff; background: rgba(18, 34, 76, 0.82); }
+.standings.compact li.done .gap { color: #7dff9a; }
+.standings.compact li.me.done .gap { color: #138a3a; }
+.standings.compact li.out .gap { color: #ff5a3c; }
+.standings.compact li.pit .gap { color: #6f9bff; }
+.standings.compact li.me.pit .gap { color: #1f55d6; }

@@ -59,6 +59,18 @@ export function towerRows(order, room, pins) {
   }
   return build(1, 0).slice(0, Math.max(1, room));
 }
+
+/**
+ * The compact tower's cars (F1 broadcast style): `pivot` (the car you drive, or the one watched) with the `n` places
+ * either side of it in `order` (race order), fewer at the front or the back of the field.
+ */
+export function towerWindow(order, pivot, n = 2) {
+  const i = Math.max(0, order.indexOf(pivot));
+  return order.slice(Math.max(0, i - n), i + n + 1);
+}
+// the timing tower's views (Settings > Display > Timing tower, key T): the cars round yours with the gaps to you, or the
+// whole field with the gaps to the leader
+export const TOWER_MODES = ['compact', 'full'];
 const svgEl = (tag, attrs) => {
   const n = document.createElementNS(SVG, tag);
   for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
@@ -114,9 +126,7 @@ export class Hud {
       damageState: document.getElementById('damage-state'),
       engineTemp: document.getElementById('engine-temp'),
     };
-    // the race standings sit under the timing panel, wherever its height ends (it grows with the sector rows, and is scaled on phones)
-    const root = document.documentElement;
-    new ResizeObserver(() => root.style.setProperty('--stand-top', `${Math.ceil(this.el.timing.getBoundingClientRect().bottom + 8)}px`)).observe(this.el.timing);
+    this.towerMode = 'compact';
     this.damageParts = buildDamageCar(document.getElementById('damage-car'));
     this.onCompound = null; // set by main: (compound) => void
     this.onPick = null; // set by main: (race entry) => void, a car clicked in the timing tower
@@ -314,6 +324,12 @@ export class Hud {
     }
   }
 
+  /** The timing tower's view: 'compact' | 'full' (TOWER_MODES). */
+  setTowerMode(mode) {
+    this.towerMode = TOWER_MODES.includes(mode) ? mode : 'compact';
+    this.towerAt = -1; // redrawn at the next update
+  }
+
   updateRace(now) {
     const race = this.race;
     if (!race) return;
@@ -334,14 +350,25 @@ export class Hud {
     const lap = Math.min(race.laps, Math.max(1, leader.lap));
     document.getElementById('standings-laps').textContent = `LAP ${lap}/${race.laps}`;
     const L = race.path.length;
-    // all the cars if the tower has room (the screen's height under the tower's top), else the leaders and the cars
-    // that matter (this one, the one watched) with the places either side, a "···" where places are left out
     const list = document.getElementById('standings-list');
     const tower = document.getElementById('standings');
-    const rowH = list.firstElementChild?.getBoundingClientRect().height || 0; // (as drawn: the phones' tower is scaled)
-    // (a touch screen keeps the lower left for the steering pad)
-    const room = rowH ? Math.floor((innerHeight - list.getBoundingClientRect().top - (matchMedia('(pointer: coarse)').matches ? 120 : 10)) / rowH) : race.order.length;
-    const shownRows = towerRows(race.order, room, [race.player, this.watching]);
+    // compact (F1 broadcast style): the car you drive (or the one watched) and the two places either side, each with its
+    // gap to that car. The whole field in director mode (the running order beside the onboards) or if asked for (key T)
+    const director = document.getElementById('hud').classList.contains('director-on');
+    const full = director || this.towerMode === 'full';
+    tower.classList.toggle('compact', !full);
+    const pivot = this.watching ?? race.player;
+    let shownRows;
+    if (full) {
+      // all the cars if the tower has room (down to the timing panel in the bottom left, or the screen's foot in director
+      // mode), else the leaders and the cars that matter (this one, the one watched) with the places either side, a
+      // "···" where places are left out
+      const rowH = list.firstElementChild?.getBoundingClientRect().height || 0; // (as drawn: the phones' tower is scaled)
+      // (a touch screen keeps the lower left for the steering pad)
+      const foot = director ? innerHeight - (matchMedia('(pointer: coarse)').matches ? 120 : 10) : this.el.timing.getBoundingClientRect().top - 8;
+      const room = rowH ? Math.floor((foot - list.getBoundingClientRect().top) / rowH) : race.order.length;
+      shownRows = towerRows(race.order, room, [race.player, this.watching]);
+    } else shownRows = towerWindow(race.order, pivot, 2);
     tower.classList.toggle('trimmed', shownRows.length < race.order.length);
     // racecraft tags (#160), read from what the AI already works out (entry.state: 'overtake' | 'defend'): PASS for a
     // car going for the one ahead, DEF for one holding off a faster car behind it, for the cars within RACECRAFT_NEAR m
@@ -360,20 +387,36 @@ export class Hud {
       if (e.state === 'defend') return ['def', 'DEF', 'Holding off the car behind'];
       return null;
     };
+    const laps = (n, sign) => `${sign}${n} LAP${n > 1 ? 'S' : ''}`;
+    // the gap back to the leader (the whole field's tower)
+    const leaderGap = (e) => {
+      if (e.position === 1) return e.finished ? formatTime(race.raceTime(e)) : 'LEADER';
+      if (e.finished && leader.finished) {
+        const lapsDown = race.laps - Math.round(e.flagAt / L);
+        return lapsDown > 0 ? laps(lapsDown, '+') : `+${(race.raceTime(e) - race.raceTime(leader)).toFixed(1)}`;
+      }
+      const down = Math.floor((leader.progress - e.progress) / L);
+      return down >= 1 ? laps(down, '+') : `+${race.gapTo(e, leader).toFixed(1)}`;
+    };
+    // the compact tower's gap to the pivot car: - for a car ahead of it (how long ago it was where the pivot is now), +
+    // for one behind (how long ago the pivot was where it is); race times once both have finished; laps for a lapped car
+    const dist = (e) => (e.finished ? (e.flagAt ?? race.laps * L) : e.progress);
+    const pivotGap = (e) => {
+      if (e === pivot) return e.position === 1 ? leaderGap(e) : `<small class="to" title="Gap to the leader">P1</small>${leaderGap(e)}`;
+      const ahead = e.position < pivot.position;
+      const [a, b] = ahead ? [e, pivot] : [pivot, e]; // a ahead of b
+      const sign = ahead ? '-' : '+';
+      const down = a.finished && b.finished ? Math.round((dist(a) - dist(b)) / L) : Math.floor((dist(a) - dist(b)) / L);
+      if (down >= 1) return laps(down, sign);
+      return `${sign}${(a.finished && b.finished ? race.raceTime(b) - race.raceTime(a) : race.gapTo(b, a)).toFixed(1)}`;
+    };
     const rows = shownRows.map((e) => {
       if (!e) return '<li class="gap"><span class="p">···</span></li>';
       let gap = '';
       if (race.sinceGreen === 0) gap = `P${e.slot + 1}`; // on the grid: the starting slot
       else if (e.retired) gap = 'OUT';
       else if (e.physics.onPitLane && !e.finished) gap = 'PIT';
-      else if (e.position === 1) gap = e.finished ? formatTime(race.raceTime(e)) : 'LEADER';
-      else if (e.finished && leader.finished) {
-        const lapsDown = race.laps - Math.round(e.flagAt / L);
-        gap = lapsDown > 0 ? `+${lapsDown} LAP${lapsDown > 1 ? 'S' : ''}` : `+${(race.raceTime(e) - race.raceTime(leader)).toFixed(1)}`;
-      } else {
-        const down = Math.floor((leader.progress - e.progress) / L);
-        gap = down >= 1 ? `+${down} LAP${down > 1 ? 'S' : ''}` : `+${race.gapTo(e, leader).toFixed(1)}`;
-      }
+      else gap = full || pivot.retired ? leaderGap(e) : pivotGap(e);
       let tag;
       const name = e.isPlayer ? 'YOU' : e.racer.code;
       // the tyre each car is on, in its sidewall colour (and the AI's driving style on hover)

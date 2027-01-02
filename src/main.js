@@ -10,7 +10,7 @@ import { bindTouch } from './touch.js';
 import { MOBILE, TOUCH, GRAPHICS, QualityGovernor } from './quality.js';
 import { CameraRig } from './camera.js';
 import { LapTimer, StartLights, formatTime } from './race.js';
-import { Hud, MAP_MODES } from './hud.js';
+import { Hud, MAP_MODES, TOWER_MODES } from './hud.js';
 import { Settings } from './settings.js';
 import { setHorizon } from './horizon.js';
 import { RAIN, RAIN_AUTO, wetSpec, wetness, rainI, cloudCover, skyNode, nightSkyNode, twilightSkyNode, hazeNode, haze, setLayerOffsets, sunDirU } from './materials.js';
@@ -580,6 +580,7 @@ async function start() {
   };
   applyGrade();
   hud.setMapMode(settings.get('map'));
+  hud.setTowerMode(settings.get('tower'));
   const sound = new Sound();
   sound.setMusic(settings.get('music'));
   sound.setSfx(settings.get('sound'));
@@ -598,11 +599,12 @@ async function start() {
   };
   /** The compound the player starts on (Settings > Race > Starting tyres; medium by default). */
   const startCompound = () => COMPOUNDS[settings.get('startTyre')] ?? COMPOUNDS.medium;
-  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiPick: 'AI TEAMS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', startTyre: 'STARTING TYRES', graphics: 'GRAPHICS', glow: 'GLOW', grade: 'COLOUR GRADE', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP' };
+  const SETTING_NAMES = { tc: 'TRACTION CONTROL', abs: 'ABS', damage: 'DAMAGE', music: 'MUSIC', sound: 'SOUND EFFECTS', ai: 'AI OPPONENTS', aiPick: 'AI TEAMS', aiLevel: 'AI DIFFICULTY', laps: 'RACE LAPS', noResets: 'NO RESETS', safetyCar: 'SAFETY CAR', chaos: 'AI CHAOS', startTyre: 'STARTING TYRES', graphics: 'GRAPHICS', glow: 'GLOW', grade: 'COLOUR GRADE', musicVol: 'MUSIC VOLUME', sfxVol: 'SFX VOLUME', boxes: 'COLLISION BOXES', map: 'MAP', tower: 'TIMING TOWER' };
   settings.onChange = (id, on) => {
     if (id === 'glow') applyGlow();
     if (id === 'grade') applyGrade();
     if (id === 'map') hud.setMapMode(on);
+    if (id === 'tower') hud.setTowerMode(on);
     if (id === 'music') sound.setMusic(on);
     if (id === 'sound') sound.setSfx(on);
     if (id === 'musicVol') sound.setMusicVolume(on);
@@ -1212,6 +1214,7 @@ async function start() {
       if (import.meta.env.DEV && input.hit('KeyL')) (watching ? watching.physics : physics).launch({ vy: 6, pitchRate: -1.5 }); // debug: launch the viewed car
       if (input.hit('KeyO')) settings.set('boxes', !settings.get('boxes')); // the same switch as in Settings
       if (input.hit('KeyN')) settings.set('map', MAP_MODES[(MAP_MODES.indexOf(settings.get('map')) + 1) % MAP_MODES.length]); // the minimap's view
+      if (input.hit('KeyT')) settings.set('tower', TOWER_MODES[(TOWER_MODES.indexOf(settings.get('tower')) + 1) % TOWER_MODES.length]); // the timing tower's view
       if (input.hit('KeyM')) {
         if (!race) timer.flash = { text: 'DIRECTOR MODE NEEDS AI OPPONENTS', until: timer.time + 2, warn: true };
         else {
