@@ -69,7 +69,7 @@ export const HINGED = ['frontFlapL', 'frontFlapR', 'rearFlap'];
 const CORNERS = ['FL', 'FR', 'RL', 'RR'];
 // The mirror glass in the file's housings (measured off its mirrorL node; the right one mirrors
 // it): the left glass's centre, size, and the toe of the housing's back face (outer end aft)
-const GLASS = { x: 0.56, y: 0.672, z: 0.616, w: 0.18, h: 0.048, toe: 0.235 };
+const GLASS = { x: 0.58, y: 0.732, z: 0.616, w: 0.18, h: 0.048, toe: 0.235 };
 
 let asset = null; // { scene } once loaded
 let loading = null; // the load's promise (resolves to the asset or null)
