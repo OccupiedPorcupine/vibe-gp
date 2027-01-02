@@ -400,13 +400,13 @@ export function kerbMaterial(stripes, [a, b] = [0xd81e1e, 0xf2f2f2]) {
 
 /**
  * Grass for the terrain and the verges. Vertex attribute `grass` = (mowX, mowZ, stripes, mown):
- *  - mown = 1: close-cut run-off grass, brighter and even; 0: rougher meadow with
- *    patchy colour (darker clumps, dry straw-coloured patches) at several scales.
+ *  - mown = 1: close-cut run-off grass, brighter and even; 0: longer meadow grass, a little
+ *    darker. Both an even, healthy green (no dry or dark patches), with fine blade detail.
  *  - stripes = 1: mowing stripes in bands parallel to the track (uv.y = lateral offset).
  *    Like real mowing stripes they come from the blades lying in alternate directions
  *    (mow), so each band looks light when its grass leans away from the viewer and
  *    dark when it leans towards them, and the pattern flips as the view changes.
- * Fine detail (clumps, blade-scale bump) fades with distance so it never shimmers.
+ * Fine detail (blade speckle and bump) fades with distance so it never shimmers.
  */
 /**
  * Ground beside and beyond the track. ground: 'grass' (default), 'desert' (sand beyond a
@@ -477,12 +477,10 @@ export function grassMaterial(ground = 'grass', forestFloor = false) {
     lawn = mix(color(0x3a8228), color(0x4a9631), macro.mul(0.6).add(mid.mul(0.4)));
     lawn = mix(lawn, color(0x9a4a2c), smoothstep(0.66, 0.82, mid).mul(0.6));
   } else {
-    // meadow: olive to fresh green, with darker lush hollows and dry patches
-    meadow = mix(color(0x4a6a2a), color(0x617f34), macro);
-    meadow = mix(meadow, color(0x8c8a52), smoothstep(0.6, 0.82, mid).mul(0.4));
-    meadow = mix(meadow, color(0x3a5626), smoothstep(0.42, 0.18, mid).mul(0.55));
+    // meadow: an even, healthy green, a shade darker than the mown grass; only a slow, faint drift of tone
+    meadow = mix(color(0x4b6c30), color(0x557634), macro);
     // mown: shorter, fresher and more even
-    lawn = mix(color(0x447a2c), color(0x528834), macro.mul(0.6).add(mid.mul(0.4)));
+    lawn = mix(color(0x4a7a32), color(0x538238), macro.mul(0.6).add(mid.mul(0.4)));
     if (ground === 'parkdry') { // a city park in a dry spell: green grass with straw-coloured worn patches
       meadow = mix(meadow, color(0x9c9158), smoothstep(0.42, 0.66, mid).mul(0.75));
       lawn = mix(lawn, color(0x8a9348), smoothstep(0.45, 0.7, mid.mul(0.6).add(macro.mul(0.4))).mul(0.5));
@@ -492,38 +490,29 @@ export function grassMaterial(ground = 'grass', forestFloor = false) {
   }
   let c = mix(meadow, lawn, mown);
 
-  // mowing stripes: 3.5 m bands, alternate blade lean along the mowing direction
+  // mowing stripes: 3.5 m bands, alternate blade lean along the mowing direction (subtle)
   const dir = squareWave(abs(uv().y).div(3.5)).mul(2.0).sub(1.0);
   const view = positionWorld.xz.sub(cameraPosition.xz).normalize();
   const lean = view.dot(vec2(g.x, g.y)).mul(dir); // + = blades lean away from the viewer: lighter
   const stripeFade = smoothstep(450.0, 120.0, dist).mul(striped).mul(ground === 'desert' || ground === 'stony' ? 0 : ground === 'dry' ? 0.3 : 1);
-  c = c.mul(lean.mul(0.16).mul(stripeFade).add(1.0));
+  c = c.mul(lean.mul(0.05).mul(stripeFade).add(1.0));
 
-  // tufts: a little light/dark variation, stronger in the meadow
-  const patchy = tnoise(p, 0.25 / 32).a.mul(0.5); // ~4 m wear and growth patches
-  const tuft = clump.sub(0.5).add(patchy).mul(mix(float(0.24), float(0.14), mown)).mul(near);
-  c = c.mul(tuft.add(1.0));
+  // tufts: a faint light/dark variation at ~1 m, a little stronger in the meadow
+  c = c.mul(clump.sub(0.5).mul(mix(float(0.12), float(0.07), mown)).mul(near).add(1.0));
   if (!MOBILE && ground !== 'desert' && ground !== 'stony') {
-    // close up: single blades and clumps. Speckle of lighter (dry tips, sun-bleached) and darker (shaded, in the sward) at ~3-8 cm, and
-    // ~0.4 m clumps of longer, darker grass in the meadow (the mown run-off is even). Fades out by ~30 m (the mips take it from there).
+    // close up: single blades. Speckle of lighter (sun-caught tips) and darker (shaded, in the sward) at ~3-8 cm, evenly spread.
+    // Fades out by ~30 m (the mips take it from there).
     const nb = smoothstep(32.0, 3.0, dist);
-    const b1 = tnoise(p, 3.3).a, b2 = tnoise(p, 1.7).b, b3 = tnoise(p, 6.1).b;
-    const long = smoothstep(0.55, 0.78, tnoise(p, 1.1 / 4).g.mul(0.5).add(b2.mul(0.5))).mul(mown.oneMinus());
-    c = c.mul(b1.sub(0.5).mul(0.9).add(b3.sub(0.5).mul(0.55)).mul(nb).add(1.0));
-    c = mix(c, c.mul(vec3(1.22, 1.16, 0.8)), smoothstep(0.58, 0.84, b3).mul(0.55).mul(nb));
-    c = c.mul(float(1).sub(long.mul(0.3).mul(nb)));
+    const b1 = tnoise(p, 3.3).a, b3 = tnoise(p, 6.1).b;
+    c = c.mul(b1.sub(0.5).mul(0.8).add(b3.sub(0.5).mul(0.5)).mul(nb).add(1.0));
+    c = mix(c, c.mul(vec3(1.14, 1.12, 0.9)), smoothstep(0.6, 0.86, b3).mul(0.4).mul(nb));
     // the mown bands differ in tone a little even when looking along them (the lean alone vanishes end-on)
-    c = c.mul(dir.mul(0.035).mul(stripeFade).add(1.0));
+    c = c.mul(dir.mul(0.015).mul(stripeFade).add(1.0));
   }
   if (!MOBILE && ground !== 'desert' && ground !== 'stony') {
-    // mid distance (10-200 m): ~1-3 m clumps, a few yellower dry patches (the meadow, not the mown verge), darker damp bands by the kerbs
+    // mid distance (10-200 m): a faint ~2 m unevenness of the sward, so it doesn't read as flat paint (no patches)
     const nm = smoothstep(260.0, 25.0, dist);
-    const cl = tnoise(p, 0.45 / 4).g.sub(0.5), cl2 = tnoise(p, 0.15 / 4).b.sub(0.5);
-    c = c.mul(cl.mul(0.34).add(cl2.mul(0.2)).mul(nm).add(1.0));
-    const dry = smoothstep(0.58, 0.8, tnoise(p, 0.02).g.mul(0.5).add(tnoise(p, 0.07).b.mul(0.5))).mul(mown.oneMinus().mul(0.7).add(0.3));
-    c = mix(c, c.mul(vec3(1.2, 1.08, 0.72)), dry.mul(0.45).mul(nm));
-    const damp = smoothstep(14.0, 5.0, abs(uv().y)).mul(0.08).mul(nm);
-    c = c.mul(float(1).sub(damp));
+    c = c.mul(tnoise(p, 0.45 / 4).g.sub(0.5).mul(0.1).mul(nm).add(1.0));
   }
   if (ground === 'alpine' && !MOBILE) c = alpineFlowers(p, c, mown.oneMinus(), dist);
   // desert: the ripples also shade the sand the land raster paints over the ground
@@ -596,18 +585,18 @@ export function landBlend(base, baseRough, detail = float(1), forest = false, ur
   let lc = rgb.mul(grain);
   if (!MOBILE) {
     // High: the 4 m raster is a flat colour per cell, so close up (inside ~120 m) add what it can't hold:
-    // ~6 m patches of growth and a ~0.4 m blade/crop texture. Only on vegetated land: the raster has no
+    // a faint ~6 m unevenness of growth and a ~0.4 m blade/crop texture. Only on vegetated land: the raster has no
     // kind channel, so 'vegetated' is read from the colour (green above blue; tarmac, concrete and
     // roofs are neutral) and the kinds get the same treatment. Not where the forest floor is drawn (wood).
     const veg = smoothstep(0.012, 0.07, landSample.g.sub(landSample.b));
     const near = smoothstep(130.0, 25.0, length(cameraPosition.sub(positionWorld))).mul(veg).mul(float(1).sub(wood));
     const patch = tnoise(positionWorld.xz, 0.16 / 16).g.sub(0.5);
     const fine = tnoise(positionWorld.xz, 2.3 / 16).a.sub(0.5);
-    lc = lc.mul(patch.mul(0.9).add(fine.mul(0.5)).mul(near).add(1.0));
+    lc = lc.mul(patch.mul(0.3).add(fine.mul(0.4)).mul(near).add(1.0));
     // planting: shrubs and canopy as ~1-2 m blobs, darker in the gaps and paler on the crowns
     const bush = tnoise(positionWorld.xz, 0.03).a.mul(0.6).add(tnoise(positionWorld.xz, 0.03).b.mul(0.4));
     const shrub = smoothstep(0.42, 0.62, bush);
-    lc = lc.mul(float(1).sub(shrub.oneMinus().mul(0.3).mul(near))).mul(float(1).add(shrub.mul(0.12).mul(near)));
+    lc = lc.mul(float(1).sub(shrub.oneMinus().mul(0.15).mul(near))).mul(float(1).add(shrub.mul(0.06).mul(near)));
   }
   if (urban && !MOBILE) {
     // the raster's 'urban' cells (towns, courtyards, plazas: a flat warm grey with a 9 m mottle) as paving: stone slabs with joints, wear and
