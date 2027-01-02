@@ -19,6 +19,10 @@
 export default {
   // the Fairmont below is the hotel over the tunnel (no generic block on its roof)
   tunnelHotel: false,
+  // what's left of the tunnel's roof: the seafront terraces of the Fairmont and the Spélugues, red brick paving with pale
+  // stone bands and planted beds (Esri World Imagery; Commons photos of the Fairmont and Boulevard Louis II), their
+  // retaining walls dressed stone
+  tunnelRoofs: [{ top: 'promenade', flank: 'masonry' }],
   items: [
     {
       name: 'Casino de Monte-Carlo', kind: 'footprint', at: [560, 455], base: 'road', h: 15, color: 0xe6d6b5,

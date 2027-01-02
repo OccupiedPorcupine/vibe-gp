@@ -9,7 +9,9 @@
 //   export default {
 //     hide: [{ at: [x, y], r: 20 }, { pts: [[x, y], ...] }],  // drop the generated buildings whose
 //                                    // centroid is in the circle / polygon (what an item replaces)
-//     tunnelHotel: false,            // no generic hotel block on the tunnel roof (an item builds it)
+//     tunnelHotel: false,            // no generic hotel block on the tunnel roof (an item builds it, or none stands there)
+//     tunnelRoofs: [{ top: 'plaza', flank: 'masonry' }],  // per tunnel (def.tunnels' order): the surface of the hill it's
+//                                    // buried in, its top and its sides (cityscape.js buildTunnelHills has the kinds)
 //     items: [
 //       // reshape the generated building whose outline contains `at`: its outline (simplified,
 //       // kept off the road and the stands as any building), a new height above `base` ('road':

@@ -17,13 +17,15 @@ import * as THREE from 'three/webgpu';
 import {
   attribute, color, float, vec2, vec3, vec4, uv, mix, step, fract, floor, abs, max, min,
   smoothstep, positionWorld, normalWorld, mx_noise_float, texture, materialColor, mod, pow, sin,
+  cameraPosition, length, fwidth, bumpMap,
 } from 'three/tsl';
 import { nightU } from './night.js';
 import { VERGE } from './terrain.js';
-import { OCC, makeOccupied, tunnelFlank, TUNNEL_SLOPE, TUNNEL_TOP } from './terrainCore.js';
+import { OCC, makeOccupied, tunnelFlank, tunnelHillMesh, TUNNEL_SLOPE, TUNNEL_TOP } from './terrainCore.js';
 import { PIT } from './trackPath.js';
 import { planRetainingWalls } from './retainingPlan.js';
-import { simpleMaterial } from './materials.js';
+import { simpleMaterial, tnoise, fineGrain, wetten } from './materials.js';
+import { MOBILE } from './quality.js';
 
 const TILE = 350; // building meshes are merged per tile so views and shadows cull whole tiles
 const CEIL = 6.5; // tunnel ceiling above the road (m)
@@ -995,8 +997,206 @@ export function buildTunnels(P, group, def, field = null) {
     mesh.receiveShadow = true;
     group.add(mesh);
   }
+  // the hill each structure is buried in (terrainCore.js tunnelHillMesh), surfaced as what really covers the tunnel
+  if (field?.tunnel) buildTunnelHills(group, def, field);
   applyTunnelShade(P, group, ranges);
   group.userData.tunnelFill = tunnelFill(P, group, ranges);
+}
+
+/**
+ * The hills over the tunnels (terrainCore.js tunnelHillMesh: the same shape TerrainSampler.tunnelHill gives what stands
+ * on them), each tunnel's top and sides with a surface for what really covers it: def.landmarks.tunnelRoofs[t] =
+ * { top, flank } (src/landmarks.js), else by the circuit: a paved plaza with dressed-stone sides in a city, grass elsewhere.
+ *  - top: 'promenade' (red brick paving, pale stone bands and planted beds: the terraces over Monaco's tunnel),
+ *    'plaza' (pale granite slabs, a dark border and planters: a pedestrian deck), 'courts' (a concrete roof deck with
+ *    blue sports courts), 'banking' (a concrete road straight across the top, 15.5 m wide: Monza's old oval on its
+ *    bridge, lawn either side) or 'grass';
+ *  - flank: 'masonry' (a dressed-stone retaining slope), 'planted' (a landscaped bank, lawn and shrubs) or 'grass'.
+ * They cast no sun shadow (as the terrain they were part of), and take the ground's.
+ */
+function buildTunnelHills(group, def, field) {
+  const city = !!(def.city || def.scenery?.city || def.scenery?.paved);
+  const mats = new Map();
+  const mat = (key, make) => {
+    if (!mats.has(key)) mats.set(key, make());
+    return mats.get(key);
+  };
+  tunnelHillMesh(field).forEach((h, t) => {
+    const style = { top: city ? 'plaza' : 'grass', flank: city ? 'masonry' : 'grass', ...def.landmarks?.tunnelRoofs?.[t] };
+    for (const [part, key, make] of [[h.top, `top:${style.top}`, () => tunnelRoofMaterial(style.top)], [h.flank, `flank:${style.flank}`, () => tunnelBankMaterial(style.flank)]]) {
+      if (!part.index.length) continue;
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(part.pos, 3));
+      geo.setAttribute('uv', new THREE.BufferAttribute(part.uv, 2));
+      if (part.roof) geo.setAttribute('roof', new THREE.BufferAttribute(part.roof, 4));
+      geo.setIndex(part.index);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, mat(key, make));
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      group.add(mesh);
+    }
+  });
+}
+
+/** A per-cell hash in [0, 1) of a vec2 cell index. */
+const cellHash = (c) => fract(sin(c.x.mul(12.9898).add(c.y.mul(78.233))).mul(43758.5453));
+
+/**
+ * 1 within w of every multiple of `period` along x, antialiased, settling to its average cover where it gets thinner
+ * than a pixel (so paving joints don't shimmer far off).
+ */
+function gridLine(x, period, w) {
+  const f = fract(x.div(period)), d = min(f, float(1).sub(f)).mul(period);
+  const fw = max(fwidth(x), 1e-4);
+  const sharp = smoothstep(fw.mul(0.5).add(w), float(w).sub(fw.mul(0.5)), d);
+  return mix(sharp, float((2 * w) / period), fw.div(w * 2).clamp(0, 1));
+}
+
+/** Mown lawn (the terrain's run-off green, without the land map), tufts and blades up close. Returns { col, h }. */
+function lawn(p, dist) {
+  const macro = tnoise(p, 0.0025 / 4).r, mid = tnoise(p, 0.018 / 4).g, clump = tnoise(p, 0.9 / 16).b;
+  let col = mix(color(0x4a7a32), color(0x538238), macro.mul(0.6).add(mid.mul(0.4)));
+  col = col.mul(clump.sub(0.5).mul(0.1).mul(smoothstep(220.0, 30.0, dist)).add(1.0));
+  const nb = smoothstep(32.0, 3.0, dist), b1 = tnoise(p, 3.3).a, b3 = tnoise(p, 6.1).b;
+  if (!MOBILE) col = col.mul(b1.sub(0.5).mul(0.8).add(b3.sub(0.5).mul(0.5)).mul(nb).add(1.0));
+  return { col, h: tnoise(p, 6.0 / 16).b.mul(smoothstep(220.0, 30.0, dist)) };
+}
+
+/** Clipped shrubs on a bed or bank: dark gaps, paler crowns. shrub = 0..1 cover. Returns { col, h }. */
+function shrubs(p) {
+  // (~1 m bushes and ~20 cm leaf clumps; a slow drift of tone between plantings)
+  const blob = tnoise(p, 0.6 / 4).a.mul(0.6).add(tnoise(p, 1.3 / 4).b.mul(0.4));
+  const leaf = tnoise(p, 5.0 / 4).g;
+  const crown = smoothstep(0.3, 0.75, blob);
+  const col = mix(color(0x213d1b), mix(color(0x3f6a2a), color(0x587e35), tnoise(p, 0.02).r), crown.mul(0.75).add(leaf.mul(0.25)));
+  return { col, h: blob.mul(0.8).add(leaf.mul(0.2)) };
+}
+
+/** The top of a tunnel's hill (buildTunnelHills): uv = (metres along, metres left), attribute roof as tunnelHillMesh's. */
+function tunnelRoofMaterial(kind) {
+  const m = new THREE.MeshStandardNodeMaterial();
+  const a = uv().x, l = uv().y, R = attribute('roof', 'vec4');
+  const toEdge = min(R.z, R.w), toEnd = min(R.x, R.y);
+  const p = positionWorld.xz, dist = length(cameraPosition.sub(positionWorld));
+  const near = smoothstep(120.0, 10.0, dist);
+  const stain = tnoise(p, 0.08 / 4).g.sub(0.5).mul(0.14).add(tnoise(p, 0.6 / 4).r.sub(0.5).mul(0.08)).add(1.0);
+  const grain = fineGrain(p);
+  let col, rough, h;
+  if (kind === 'promenade') {
+    // red clay pavers in running bond (24 x 12 cm), sand joints; a pale limestone kerb band along each edge and at the
+    // portals, a band across every 9 m, and planted beds down the middle with a stone rim (Monaco's seafront terraces)
+    const row = floor(l.div(0.12)), off = fract(row.mul(0.5)).mul(0.24);
+    const brick = vec2(floor(a.add(off).div(0.24)), row);
+    const joint = max(gridLine(l, 0.12, 0.006), gridLine(a.add(off), 0.24, 0.006));
+    const clay = mix(color(0x94503a), color(0xb06449), cellHash(brick)).mul(grain.sub(0.5).mul(0.12).mul(near).add(1.0));
+    let c = mix(clay, color(0x9a8b78), joint.mul(0.8));
+    const f9 = fract(a.div(9.0)), d9 = min(f9, float(1).sub(f9)).mul(9.0); // metres to the nearest cross band
+    const band = max(smoothstep(0.75, 0.65, toEdge), max(smoothstep(0.75, 0.65, toEnd), smoothstep(0.2, 0.16, d9).mul(0.7)));
+    const stone = mix(color(0xc4b69c), color(0xd0c3aa), tnoise(p, 0.5).g).mul(float(1).sub(gridLine(a, 0.9, 0.004).mul(0.35)));
+    c = mix(c, stone, band);
+    // beds: 6 m of every 12 along the middle, 4.4 m across, kept 3 m off the portals
+    const bedA = abs(fract(a.sub(3.0).div(12.0)).sub(0.5)).mul(12.0), bedL = abs(l);
+    const bedIn = smoothstep(3.05, 2.95, bedA).mul(smoothstep(2.25, 2.15, bedL)).mul(smoothstep(3.0, 3.2, toEnd)).mul(smoothstep(2.0, 2.2, toEdge));
+    const soil = smoothstep(2.8, 2.7, bedA).mul(smoothstep(1.95, 1.85, bedL));
+    const sh = shrubs(p);
+    c = mix(c, mix(stone, sh.col, soil), bedIn);
+    col = c.mul(stain);
+    rough = mix(mix(float(0.86), float(0.72), band), float(0.95), bedIn.mul(soil));
+    h = joint.oneMinus().mul(0.4).mul(near).add(bedIn.mul(soil).mul(sh.h.mul(1.2).add(0.6)));
+  } else if (kind === 'courts') {
+    // a concrete roof deck (3 m panels) with blue sports courts (18 x 9 m, white lines) in two rows down it, 2.5 m off the
+    // edges and the portals
+    const deck = mix(color(0xa7a59f), color(0xb6b4ad), grain).mul(float(1).sub(max(gridLine(a, 3.0, 0.01), gridLine(l, 3.0, 0.01)).mul(0.3)));
+    const ca = fract(a.sub(2.5).div(19.0)).mul(19.0), cl = abs(l).sub(1.0);
+    const inCourt = step(ca, 18.0).mul(step(0.0, cl)).mul(step(cl, 9.0)).mul(step(2.5, toEdge)).mul(step(2.5, toEnd));
+    const lineW = 0.06, lineN = max(max(smoothstep(lineW + 0.02, lineW, min(ca, float(18).sub(ca))), smoothstep(lineW + 0.02, lineW, min(cl, float(9).sub(cl)))), smoothstep(lineW + 0.02, lineW, abs(ca.sub(9.0))));
+    const court = mix(mix(color(0x27468e), color(0x2f539f), tnoise(p, 0.3).g.mul(0.5).add(0.25)), color(0xe8e8e4), lineN);
+    col = mix(deck, court, inCourt).mul(stain);
+    rough = mix(float(0.88), float(0.7), inCourt);
+    h = grain.mul(near);
+  } else if (kind === 'banking') {
+    // the oval's concrete straight across the top (15.5 m wide, centred on the tunnel), its slabs jointed every 6 m along
+    // it and in four lanes, a yellow line 2.5 m in from its inner edge, worn by tyres; lawn either side
+    const mid = R.x.add(R.y).mul(0.5), da = R.x.sub(mid);
+    const onRoad = smoothstep(7.85, 7.65, abs(da));
+    const joint = max(gridLine(l, 6.0, 0.012), gridLine(da.add(7.75), 3.875, 0.01));
+    const streak = tnoise(vec2(l.mul(0.02), da.mul(0.7)), 1).g;
+    let conc = mix(color(0xa9a69f), color(0xbcb9b1), grain.mul(0.5).add(tnoise(p, 0.15).r.mul(0.5)));
+    conc = conc.mul(float(1).sub(joint.mul(0.35))).mul(float(1).sub(smoothstep(0.55, 0.8, streak).mul(0.18)));
+    const yellow = smoothstep(0.1, 0.07, abs(da.add(7.75 - 2.5))).mul(smoothstep(0.2, 0.5, tnoise(p, 0.7).b));
+    conc = mix(conc, color(0xc9a436), yellow.mul(0.85));
+    const g = lawn(p, dist);
+    col = mix(g.col, conc.mul(stain), onRoad);
+    rough = mix(float(0.92), float(0.82), onRoad);
+    h = mix(g.h, grain.mul(near).mul(0.5), onRoad);
+  } else if (kind === 'grass') {
+    const g = lawn(p, dist);
+    col = g.col;
+    rough = float(0.92);
+    h = g.h;
+  } else {
+    // 'plaza': pale granite slabs (60 cm) with fine dark joints, a charcoal border along the edges and the portals, and
+    // planters (4 m of every 10) in a row 1.6 m in from each edge
+    const slab = vec2(floor(a.div(0.6)), floor(l.div(0.6)));
+    const joint = max(gridLine(a, 0.6, 0.004), gridLine(l, 0.6, 0.004));
+    let c = mix(color(0xaba9a3), color(0xb5b3ac), cellHash(slab)).mul(grain.sub(0.5).mul(0.1).mul(near).add(1.0));
+    c = c.mul(float(1).sub(joint.mul(0.4)));
+    const border = max(smoothstep(1.25, 1.15, toEdge), smoothstep(1.25, 1.15, toEnd));
+    c = mix(c, mix(color(0x55575a), color(0x626467), cellHash(slab.add(7.0))), border);
+    const pa = abs(fract(a.sub(5.0).div(10.0)).sub(0.5)).mul(10.0);
+    const pIn = smoothstep(2.05, 1.95, pa).mul(smoothstep(1.55, 1.65, toEdge)).mul(smoothstep(3.05, 2.95, toEdge)).mul(smoothstep(2.5, 2.7, toEnd));
+    const pSoil = smoothstep(1.85, 1.75, pa).mul(smoothstep(1.75, 1.85, toEdge)).mul(smoothstep(2.85, 2.75, toEdge));
+    const sh = shrubs(p);
+    c = mix(c, mix(color(0x8f8d86), sh.col, pSoil), pIn);
+    col = c.mul(stain);
+    rough = mix(float(0.78), float(0.95), pIn.mul(pSoil));
+    h = joint.oneMinus().mul(0.3).mul(near).add(pIn.mul(pSoil).mul(sh.h.mul(1.2).add(0.6))).add(pIn.mul(0.5));
+  }
+  m.colorNode = col;
+  m.roughnessNode = rough;
+  m.metalnessNode = float(0);
+  if (!MOBILE) m.normalNode = bumpMap(h, 0.2);
+  return wetten(m, 0.72, 0.5, 0.2);
+}
+
+/** The sides of a tunnel's hill (buildTunnelHills): uv = (metres along, metres out from the top's edge). */
+function tunnelBankMaterial(kind) {
+  const m = new THREE.MeshStandardNodeMaterial();
+  const u = uv().x, p = positionWorld.xz, y = positionWorld.y, dist = length(cameraPosition.sub(positionWorld));
+  let col, rough, h;
+  if (kind === 'masonry') {
+    // dressed limestone in 45 cm courses (level, whatever the slope), blocks ~1.1 m staggered, darker joints, rain
+    // streaks and grime lower down (the retaining walls of Monaco's terraces)
+    const row = floor(y.div(0.45)), off = fract(row.mul(0.5)).mul(0.55);
+    const block = vec2(floor(u.add(off).div(1.1)), row);
+    const joint = max(gridLine(y, 0.45, 0.012), gridLine(u.add(off), 1.1, 0.01));
+    const streak = tnoise(vec2(u.mul(0.35), y.mul(0.02)), 1).g;
+    let c = mix(color(0xb4a386), color(0xc8b899), cellHash(block)).mul(fineGrain(p).sub(0.5).mul(0.1).add(1.0));
+    c = c.mul(float(1).sub(smoothstep(0.5, 0.8, streak).mul(0.16))).mul(tnoise(p, 0.05).r.sub(0.5).mul(0.12).add(1.0));
+    col = mix(c, c.mul(0.7), joint);
+    rough = float(0.9);
+    h = joint.oneMinus().mul(smoothstep(80.0, 8.0, dist));
+  } else if (kind === 'planted') {
+    // a landscaped bank: lawn with drifts of clipped shrubs, a few in flower
+    const g = lawn(p, dist), sh = shrubs(p);
+    const drift = smoothstep(0.5, 0.62, tnoise(p, 0.035).r.mul(0.7).add(tnoise(p, 0.12).g.mul(0.3)));
+    const bloom = smoothstep(0.7, 0.8, tnoise(p, 0.4).a).mul(drift).mul(smoothstep(0.5, 0.7, tnoise(p, 0.02).b));
+    col = mix(mix(g.col, sh.col, drift), color(0xb8407a), bloom.mul(0.7));
+    rough = float(0.93);
+    h = mix(g.h, sh.h.add(0.5), drift);
+  } else {
+    // 'grass': a grass bank, a shade longer than mown lawn
+    const g = lawn(p, dist);
+    col = mix(g.col, mix(color(0x48652c), color(0x5a7438), tnoise(p, 0.13).r), smoothstep(0.3, 0.7, tnoise(p, 0.05).g).mul(0.7));
+    rough = float(0.94);
+    h = g.h;
+  }
+  m.colorNode = col;
+  m.roughnessNode = rough;
+  m.metalnessNode = float(0);
+  if (!MOBILE) m.normalNode = bumpMap(h, 0.25);
+  return wetten(m, 0.75, 0.7, 0.35);
 }
 
 /**

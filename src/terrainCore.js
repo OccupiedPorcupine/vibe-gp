@@ -224,8 +224,8 @@ export class TerrainSampler {
    * The hill a tunnel's structure is buried in: flat at TUNNEL_TOP over the structure, falling away at 1 : 1.3 beyond
    * its sides, and ending square at each portal (nothing over the road outside). this.tunnel = flat rows of TS values
    * [x, z, road y, left x, left z, tangent x, tangent z, reach left, reach right, tunnel], one per lap sample from
-   * portal to portal (see TerrainField). -Infinity away from every tunnel. The terrain mesh draws it with
-   * tunnelHillMesh; this is for what stands on the ground.
+   * portal to portal (see TerrainField). -Infinity away from every tunnel. tunnelHillMesh draws it (the same
+   * surfaces); this is for what stands on the ground.
    */
   tunnelHill(x, z) {
     const T = this.tunnel;
@@ -321,7 +321,7 @@ export class TerrainSampler {
  * How far out (m, beyond the structure's side) a tunnel hill's side runs before it's buried: down to TUNNEL_FOOT
  * below the road, or further where the ground (without the hill) falls away lower, so no edge shows in the air.
  * (x, z) the road's centre, y its height, (lx, lz) the way `side` (+1 left, -1 right) points, half the structure's reach.
- * cityscape.js buildTunnels shapes the portals' wing walls with it, terrainData the hill: the same numbers.
+ * cityscape.js buildTunnels shapes the portals' wing walls with it, tunnelHillMesh the hill: the same numbers.
  */
 export function tunnelFlank(field, x, z, y, lx, lz, half, side) {
   const top = y + TUNNEL_TOP, foot = y - TUNNEL_FOOT;
@@ -337,37 +337,70 @@ export function tunnelFlank(field, x, z, y, lx, lz, half, side) {
 }
 
 /**
- * The hills over the tunnels as their own mesh (appended to the terrain's): per row of field.tunnel a flat top
- * across the structure at TUNNEL_TOP and a side falling at 1 : TUNNEL_SLOPE each way until it's under the ground.
- * It ends square at each portal, where the headwall's parapet and wing walls (buildTunnels) close it off, so the
- * road outside stays clear and no ground slopes into the tunnel mouth (a 10 m grid cell can't end a hill there).
- * Returns { pos, mown, index } (index from 0), or null without tunnels.
+ * The hills over the tunnels as their own meshes (not the terrain's: they get surfaces of their own, cityscape.js
+ * buildTunnels): per row of field.tunnel a flat top across the structure at TUNNEL_TOP and a side falling at
+ * 1 : TUNNEL_SLOPE each way until it's under the ground. It ends square at each portal, where the headwall's parapet
+ * and wing walls (buildTunnels) close it off, so the road outside stays clear and no ground slopes into the tunnel
+ * mouth (a 10 m grid cell can't end a hill there). The top and the sides don't share vertices (a crisp edge, and each
+ * its own material). Per tunnel (index as in field.tunnel) { top, flank }, or [] without tunnels:
+ *  - top: { pos, uv, roof, index }: uv = (metres along from the first portal, metres left of the centre line),
+ *    roof = (metres along, metres to the far portal, metres in from the right edge, metres in from the left edge);
+ *  - flank: { pos, uv, index }: uv = (metres along, metres out from the top's edge).
+ * Triangles face up; index from 0 in each.
  */
 export function tunnelHillMesh(field) {
   const T = field.tunnel;
-  if (!T?.length) return null;
-  const rows = T.length / TS;
-  const pos = new Float32Array(rows * 4 * 3), idx = [];
-  for (let r = 0; r < rows; r++) {
-    const o = r * TS, x = T[o], z = T[o + 1], y = T[o + 2], lx = T[o + 3], lz = T[o + 4];
-    const top = y + TUNNEL_TOP;
-    // right foot, right edge, left edge, left foot
-    const dR = tunnelFlank(field, x, z, y, lx, lz, T[o + 8], -1), dL = tunnelFlank(field, x, z, y, lx, lz, T[o + 7], 1);
-    const v = [[-(T[o + 8] + dR), top - TUNNEL_SLOPE * dR], [-T[o + 8], top], [T[o + 7], top], [T[o + 7] + dL, top - TUNNEL_SLOPE * dL]];
-    v.forEach(([lat, h], c) => pos.set([x + lx * lat, h, z + lz * lat], (r * 4 + c) * 3));
-    if (r === 0 || T[o + 9] !== T[o - TS + 9]) continue;
-    for (let c = 0; c < 3; c++) {
-      const a = (r - 1) * 4 + c, b = a + 1, cc = r * 4 + c, d = cc + 1;
-      // both triangles facing up
-      for (const [p, q, s] of [[a, cc, b], [b, cc, d]]) {
-        const ux = pos[q * 3] - pos[p * 3], uz = pos[q * 3 + 2] - pos[p * 3 + 2];
-        const wx = pos[s * 3] - pos[p * 3], wz = pos[s * 3 + 2] - pos[p * 3 + 2];
-        if (uz * wx - ux * wz >= 0) idx.push(p, q, s);
-        else idx.push(p, s, q);
-      }
+  if (!T?.length) return [];
+  const rows = T.length / TS, out = [];
+  let r0 = 0;
+  while (r0 < rows) {
+    let r1 = r0;
+    while (r1 + 1 < rows && T[(r1 + 1) * TS + 9] === T[r0 * TS + 9]) r1++;
+    const n = r1 - r0 + 1;
+    const along = new Float64Array(n);
+    for (let k = 1; k < n; k++) {
+      const a = (r0 + k - 1) * TS, b = (r0 + k) * TS;
+      along[k] = along[k - 1] + Math.hypot(T[b] - T[a], T[b + 1] - T[a + 1]);
     }
+    const len = along[n - 1];
+    const tp = new Float32Array(n * 2 * 3), tuv = new Float32Array(n * 2 * 2), troof = new Float32Array(n * 2 * 4);
+    const fp = new Float32Array(n * 4 * 3), fuv = new Float32Array(n * 4 * 2);
+    for (let k = 0; k < n; k++) {
+      const o = (r0 + k) * TS, x = T[o], z = T[o + 1], y = T[o + 2], lx = T[o + 3], lz = T[o + 4], L = T[o + 7], R = T[o + 8];
+      const top = y + TUNNEL_TOP, at = (lat, h) => [x + lx * lat, h, z + lz * lat];
+      const dR = tunnelFlank(field, x, z, y, lx, lz, R, -1), dL = tunnelFlank(field, x, z, y, lx, lz, L, 1);
+      // top: right edge, left edge
+      tp.set([...at(-R, top), ...at(L, top)], k * 6);
+      tuv.set([along[k], -R, along[k], L], k * 4);
+      troof.set([along[k], len - along[k], 0, L + R, along[k], len - along[k], L + R, 0], k * 8);
+      // sides: right foot, right edge, left edge, left foot
+      fp.set([...at(-(R + dR), top - TUNNEL_SLOPE * dR), ...at(-R, top), ...at(L, top), ...at(L + dL, top - TUNNEL_SLOPE * dL)], k * 12);
+      fuv.set([along[k], dR, along[k], 0, along[k], 0, along[k], dL], k * 8);
+    }
+    // two triangles per cell, both facing up
+    const quads = (pos, cols, skip) => {
+      const idx = [];
+      for (let k = 1; k < n; k++) {
+        for (let c = 0; c < cols - 1; c++) {
+          if (skip?.(c)) continue;
+          const a = (k - 1) * cols + c, b = a + 1, cc = k * cols + c, d = cc + 1;
+          for (const [p, q, s] of [[a, cc, b], [b, cc, d]]) {
+            const ux = pos[q * 3] - pos[p * 3], uz = pos[q * 3 + 2] - pos[p * 3 + 2];
+            const wx = pos[s * 3] - pos[p * 3], wz = pos[s * 3 + 2] - pos[p * 3 + 2];
+            if (uz * wx - ux * wz >= 0) idx.push(p, q, s);
+            else idx.push(p, s, q);
+          }
+        }
+      }
+      return idx;
+    };
+    out.push({
+      top: { pos: tp, uv: tuv, roof: troof, index: quads(tp, 2) },
+      flank: { pos: fp, uv: fuv, index: quads(fp, 4, (c) => c === 1) }, // (the middle column is the top's)
+    });
+    r0 = r1 + 1;
   }
-  return { pos, mown: new Float32Array(rows * 4).fill(1), index: idx };
+  return out;
 }
 
 /**
@@ -394,10 +427,8 @@ export function terrainData(field, b) {
   };
   const pad = 600;
   const xs = axis(b.minX - pad, b.maxX + pad), zs = axis(b.minZ - pad, b.maxZ + pad);
-  const nx = xs.length, nz = zs.length, nGrid = nx * nz;
-  // the hills over the tunnels: their own rows after the grid's (the grid's ground goes on under them)
-  const hill = tunnelHillMesh(field);
-  const nv = nGrid + (hill ? hill.mown.length : 0);
+  const nx = xs.length, nz = zs.length, nv = nx * nz;
+  // (the hills over the tunnels are meshes of their own, tunnelHillMesh: the grid's ground goes on under them)
   const pos = new Float32Array(nv * 3), grass = new Float32Array(nv * 4);
   for (let iz = 0; iz < nz; iz++) {
     for (let ix = 0; ix < nx; ix++) {
@@ -407,7 +438,7 @@ export function terrainData(field, b) {
       grass[k * 4 + 3] = s.mown;
     }
   }
-  const index = new Uint32Array((nx - 1) * (nz - 1) * 6 + (hill ? hill.index.length : 0));
+  const index = new Uint32Array((nx - 1) * (nz - 1) * 6);
   let n = 0;
   for (let iz = 0; iz < nz - 1; iz++) {
     for (let ix = 0; ix < nx - 1; ix++) {
@@ -415,11 +446,6 @@ export function terrainData(field, b) {
       index.set([a, c, a + 1, a + 1, c, c + 1], n); // counter-clockwise seen from above
       n += 6;
     }
-  }
-  if (hill) {
-    pos.set(hill.pos, nGrid * 3);
-    hill.mown.forEach((m, k) => { grass[(nGrid + k) * 4 + 3] = m; });
-    for (let k = 0; k < hill.index.length; k++) index[n++] = nGrid + hill.index[k];
   }
   return { pos, grass, index, nx, nz };
 }
