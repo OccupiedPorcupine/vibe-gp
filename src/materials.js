@@ -176,8 +176,10 @@ export function wetten(m, dark, gloss, floor) {
  * the braking zones, the lock-up marks and the marbles off line.
  */
 export function asphaltMaterial({ street = false, wear = null, wearLength = 1 } = {}) {
-  // (rain: Physical, to turn the reflectance down: a grey-sky mirror is ~2x brighter than the dry road near the car)
-  const m = RAIN ? new THREE.MeshPhysicalNodeMaterial() : new THREE.MeshStandardNodeMaterial();
+  // Physical, for the reflectance (specularIntensity): dry, the sky's sheen at grazing angles is turned down a quarter (the aggregate
+  // shadows most of it on a real road; at full strength the road read concrete-white from the cockpit); in the rain, a
+  // grey-sky mirror is ~2x brighter than the dry road near the car
+  const m = new THREE.MeshPhysicalNodeMaterial();
   const p = positionWorld.xz;
   const grain = fineGrain(p);
   const dist = length(cameraPosition.sub(positionWorld));
@@ -187,7 +189,9 @@ export function asphaltMaterial({ street = false, wear = null, wearLength = 1 } 
   // the dustier strip between them, ~3 m bands across it, wandering a little)
   const drift = tnoise(p, 0.004).r.sub(0.5);
   const lanes = sin(uv().y.mul(26.0).add(tnoise(p, 0.031).g.sub(0.5).mul(4.8))).mul(0.5).add(0.5);
-  const base0 = mix(color(0x4f4f4f), color(0x5b5a59), grain); // a mid grey: the stone's colour, the binder worn back
+  // a mid-dark grey, a hair cool (the key light and the day grade warm it): the stone's colour, the binder worn back. Lit, it
+  // comes out ~70-95 sRGB from the cockpit, like photos of circuits in daylight (Red Bull Ring, Spa, Suzuka, Silverstone: ~80-100)
+  const base0 = mix(color(0x414244), color(0x4b4b4d), grain);
   const base = base0.mul(agg.r.sub(0.5).mul(2.2).mul(nearA).add(1.0)).mul(drift.mul(0.08).add(1.0)).mul(lanes.sub(0.5).mul(0.07).add(1.0));
   // uv.y spans inner (0) -> outer (1) edge of the track; racing line sits near the middle
   const across = uv().y;
@@ -206,7 +210,9 @@ export function asphaltMaterial({ street = false, wear = null, wearLength = 1 } 
     ? smoothstep(0.58, 0.72, mx_fractal_noise_float(p.mul(0.33), 2).mul(0.5).add(0.5)).mul(float(1).sub(line.mul(0.9)))
       .mul(smoothstep(0.7, 1.0, wetness)).mul(smoothstep(0.1, 0.16, uv().y)).mul(smoothstep(0.9, 0.84, uv().y)).mul(smoothstep(90.0, 40.0, dist))
     : null;
-  if (RAIN) m.specularIntensityNode = mix(float(1), mix(wetSpec, wetSpec.mul(0.5385).add(0.4615), puddle), wetness); // (wetSpec: 0.35 by day, 1 at night, set from main.js; standing water is a mirror: up to 0.65 by day, 1 at night)
+  const drySpec = 0.75;
+  m.specularIntensityNode = float(drySpec);
+  if (RAIN) m.specularIntensityNode = mix(float(drySpec), mix(wetSpec, wetSpec.mul(0.5385).add(0.4615), puddle), wetness); // (wetSpec: 0.35 by day, 1 at night, set from main.js; standing water is a mirror: up to 0.65 by day, 1 at night)
   let lined0 = mix(base, base.mul(0.58), line.mul(0.75).add(paths.mul(0.25)));
   let wearRough = float(0);
   if (w) {
@@ -244,15 +250,16 @@ export function asphaltMaterial({ street = false, wear = null, wearLength = 1 } 
     }
   }
   // the pale chips, evenly over the road, fewer on the rubbered line (the rubber seals them dark)
-  lined0 = mix(lined0, color(0x8e8d8b), agg.a.mul(0.4).mul(nearA).mul(float(1).sub(line.mul(0.7))));
+  lined0 = mix(lined0, color(0x7c7c7b), agg.a.mul(0.4).mul(nearA).mul(float(1).sub(line.mul(0.7))));
   const lined = RAIN ? lined0.mul(mix(float(1), float(0.3), wet)).mul(mix(float(1), float(0.7), puddle)) : lined0;
   // painted white edge lines, their inner edges antialiased: the coverage of the line in
   // the pixel, so far down the road a line thinner than a pixel fades instead of breaking up
   const aa = max(fwidth(across), 1e-5);
   const edge = across.sub(0.965).div(aa).add(0.5).clamp(0, 1).add(float(0.035).sub(across).div(aa).add(0.5).clamp(0, 1)).clamp(0, 1);
   let col = mix(lined, wetColour(color(0xe8e8e8), 0.85), edge); // (wet paint is still bright)
-  // rougher where the stone shows, smoother on the rubbered line and the polished wheel paths
-  const roughDry = mix(float(0.92), float(0.7), line).sub(grain.mul(0.06)).add(agg.b.sub(0.5).mul(0.1)).add(lanes.sub(0.5).mul(-0.08)).add(wearRough);
+  // rougher where the stone shows, smoother on the rubbered line and the polished wheel paths (but still matte: dry rubber on stone
+  // is no gloss, and into the sun a glossier line read as a pale sheen)
+  const roughDry = mix(float(0.95), float(0.82), line).sub(grain.mul(0.06)).add(agg.b.sub(0.5).mul(0.1)).add(lanes.sub(0.5).mul(-0.08)).add(wearRough);
   const roughness = RAIN ? mix(mix(roughDry, max(roughDry.mul(0.3), float(0.2)), wet), float(0.03), puddle) : roughDry;
   // aggregate: a fine stony bump, near the camera only
   const aggDry = smoothstep(40.0, 6.0, dist).mul(MOBILE ? 0 : 1);
@@ -490,12 +497,13 @@ export function grassMaterial(ground = 'grass', forestFloor = false) {
   }
   let c = mix(meadow, lawn, mown);
 
-  // mowing stripes: 3.5 m bands, alternate blade lean along the mowing direction (subtle)
+  // mowing stripes: 3.5 m bands, alternate blade lean along the mowing direction. Only a faint hint (+-1.6%): seen along the
+  // mowing direction they show, across it they are all but gone
   const dir = squareWave(abs(uv().y).div(3.5)).mul(2.0).sub(1.0);
   const view = positionWorld.xz.sub(cameraPosition.xz).normalize();
   const lean = view.dot(vec2(g.x, g.y)).mul(dir); // + = blades lean away from the viewer: lighter
   const stripeFade = smoothstep(450.0, 120.0, dist).mul(striped).mul(ground === 'desert' || ground === 'stony' ? 0 : ground === 'dry' ? 0.3 : 1);
-  c = c.mul(lean.mul(0.05).mul(stripeFade).add(1.0));
+  c = c.mul(lean.mul(0.016).mul(stripeFade).add(1.0));
 
   // tufts: a faint light/dark variation at ~1 m, a little stronger in the meadow
   c = c.mul(clump.sub(0.5).mul(mix(float(0.12), float(0.07), mown)).mul(near).add(1.0));
@@ -506,8 +514,8 @@ export function grassMaterial(ground = 'grass', forestFloor = false) {
     const b1 = tnoise(p, 3.3).a, b3 = tnoise(p, 6.1).b;
     c = c.mul(b1.sub(0.5).mul(0.8).add(b3.sub(0.5).mul(0.5)).mul(nb).add(1.0));
     c = mix(c, c.mul(vec3(1.14, 1.12, 0.9)), smoothstep(0.6, 0.86, b3).mul(0.4).mul(nb));
-    // the mown bands differ in tone a little even when looking along them (the lean alone vanishes end-on)
-    c = c.mul(dir.mul(0.015).mul(stripeFade).add(1.0));
+    // the mown bands differ in tone a very little even when looking along them (the lean alone vanishes end-on)
+    c = c.mul(dir.mul(0.004).mul(stripeFade).add(1.0));
   }
   if (!MOBILE && ground !== 'desert' && ground !== 'stony') {
     // mid distance (10-200 m): a faint ~2 m unevenness of the sward, so it doesn't read as flat paint (no patches)
