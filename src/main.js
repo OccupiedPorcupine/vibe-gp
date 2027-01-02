@@ -646,7 +646,9 @@ async function start() {
     const laps = query.has('laps') ? Math.max(1, +query.get('laps') || 5) : raceLaps(+settings.get('laps') || 5, track?.path.length ?? 0);
     const level = query.get('difficulty') ?? settings.get('aiLevel');
     const chaos = Math.max(0, Math.min(100, +(query.get('chaos') ?? settings.get('chaos')) || 0)) / 100;
-    return { opponents, pick, laps, level: AI_LEVELS[level] ? level : 'normal', chaos };
+    // ?slot=<n>: start from the n-th grid slot (QA: the HUD mid-field or on pole), else the back of the grid
+    const playerSlot = query.has('slot') ? Math.max(0, Math.min(opponents, (+query.get('slot') || 1) - 1)) : null;
+    return { opponents, pick, laps, level: AI_LEVELS[level] ? level : 'normal', chaos, playerSlot };
   }
   // no-resets mode: crashed AI cars aren't put back on the track (applies at once, mid-race too)
   const aiResets = () => (query.has('resets') ? query.get('resets') !== '0' : !settings.get('noResets'));
