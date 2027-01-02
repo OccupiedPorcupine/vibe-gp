@@ -1,5 +1,5 @@
 // DOM-based heads-up display.
-import { formatSector } from './sectors.js';
+import { formatSector, sectorBounds } from './sectors.js';
 import { formatTime } from './race.js';
 import { COMPOUND_LIST, TYRE } from './tyres.js';
 import { DAMAGE } from './damage.js';
@@ -93,6 +93,10 @@ const GPS_YAW_MAX = 0.55; // rad: how far the map's heading may follow the car o
 // frame the browser repaints what's drawn, so less road costs less.)
 const GPS_REACH = 750;
 const GPS_REBUILD = 150;
+// the timed sectors (src/sectors.js) on the minimap, F1 broadcast style: S1 red, S2 blue, S3 yellow, translucent over the
+// grey road so it shows through
+const SECTOR_COLORS = ['#ff3040', '#2f8cff', '#ffd21f'];
+const SECTOR_OPACITY = 0.45;
 
 export class Hud {
   constructor() {
@@ -193,10 +197,20 @@ export class Hud {
     this.fullViewBox = `${b.minX - pad} ${b.minZ - pad} ${b.maxX - b.minX + pad * 2} ${b.maxZ - b.minZ + pad * 2}`;
     const start = path.poseAt(0);
     const hw = path.hwAt(0), sx = start.x, sz = start.z, lx = Math.cos(start.yaw), lz = -Math.sin(start.yaw);
+    // the sectors as sample ranges of the centreline (sample i is i * ds m from the line; S3 runs to the line, sample N = 0)
+    const [b1, b2] = sectorBounds(def.id, path.length).map((b) => Math.round(b / path.ds));
+    const sectors = [[0, b1], [b1, b2], [b2, path.N]];
+    const sectorD = ([from, to]) => {
+      let d = '';
+      for (let i = from; i < to; i += 3) d += `${d ? 'L' : 'M'}${path.px[i].toFixed(1)} ${path.pz[i].toFixed(1)}`;
+      const j = to % path.N;
+      return `${d}L${path.px[j].toFixed(1)} ${path.pz[j].toFixed(1)}`;
+    };
     this.el.map.innerHTML = `
       <g class="map-full">
         ${path.pit ? `<path d="${path.pit.svgPath(3)}" fill="none" stroke="rgba(255,255,255,0.45)" stroke-width="${sw * 0.45}" stroke-linejoin="round"/>` : ''}
-        <path d="${path.svgPath(3)}" fill="none" stroke="rgba(255,255,255,0.85)" stroke-width="${sw}" stroke-linejoin="round"/>
+        <path d="${path.svgPath(3)}" fill="none" stroke="rgba(178,184,196,0.9)" stroke-width="${sw}" stroke-linejoin="round"/>
+        <g fill="none" stroke-width="${sw}" stroke-linejoin="round" stroke-opacity="${SECTOR_OPACITY}">${sectors.map((r, k) => `<path d="${sectorD(r)}" stroke="${SECTOR_COLORS[k]}"/>`).join('')}</g>
         <rect x="${start.x - sw}" y="${start.z - sw}" width="${sw * 2}" height="${sw * 2}" fill="#e10600"/>
         <circle id="map-car" r="${sw * 1.4}" fill="${this.teamColor ?? '#ffc400'}" stroke="#000" stroke-width="${sw * 0.3}"/>
       </g>
@@ -204,6 +218,7 @@ export class Hud {
         <g id="gps-world">
           ${path.pit ? `<path d="${path.pit.svgPath(1)}" fill="none" stroke="rgba(255,255,255,0.35)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>` : ''}
           <path id="gps-road" fill="none" stroke="#6a7080" stroke-width="${hw * 2}" stroke-linejoin="round" stroke-linecap="round"/>
+          <g fill="none" stroke-width="${hw * 2}" stroke-linejoin="round" stroke-opacity="${SECTOR_OPACITY}">${SECTOR_COLORS.map((c) => `<path class="gps-sector" stroke="${c}"/>`).join('')}</g>
           <line x1="${sx + lx * hw}" y1="${sz + lz * hw}" x2="${sx - lx * hw}" y2="${sz - lz * hw}" stroke="#fff" stroke-width="3" stroke-dasharray="1.5 1.5"/>
         </g>
         <g id="gps-screen">
@@ -213,6 +228,7 @@ export class Hud {
     this.mapCar = this.el.map.querySelector('#map-car');
     this.gpsWorld = this.el.map.querySelector('#gps-world');
     this.gpsRoad = [this.el.map.querySelector('#gps-road')];
+    this.gpsSectors = [...this.el.map.querySelectorAll('.gps-sector')].map((el, k) => ({ el, from: sectors[k][0], to: sectors[k][1] }));
     this.gpsCar = this.el.map.querySelector('#gps-car');
     this.gpsBox = null;
     this.gpsAt = null; // where the zoomed views' road was last built around
@@ -263,6 +279,7 @@ export class Hud {
       this.gpsAt = { x, z };
       const d = nearPath(path, x, z, GPS_REACH);
       for (const p of this.gpsRoad) p.setAttribute('d', d);
+      for (const sc of this.gpsSectors) sc.el.setAttribute('d', nearPath(path, x, z, GPS_REACH, sc.from, sc.to));
     }
     // world -> screen: about the car, turned so the heading points up, scaled, the car below centre
     const k = GPS_VIEW / this.gpsSpan;
@@ -661,19 +678,24 @@ function rampColor(t, stops) {
 
 /**
  * SVG path data for the stretches of a TrackPath's centreline within `reach` m of (x, z): runs
- * of consecutive samples, every 2nd sample (~4 m), joined across the start line.
+ * of consecutive samples, every 2nd sample (~4 m), joined across the start line. Only samples
+ * `from` to `to` (a sector; `to` = N is the start line again), their end samples always in,
+ * so the sectors meet without a gap.
  */
-function nearPath(path, x, z, reach) {
+function nearPath(path, x, z, reach, from = 0, to = path.N) {
   const N = path.N, r2 = reach * reach;
   const near = (i) => (path.px[i] - x) ** 2 + (path.pz[i] - z) ** 2 < r2;
+  const inside = (i) => (i >= from && i <= to) || i <= to - N;
+  const endA = from % N, endB = to % N;
   // start a run at a sample that isn't near (or anywhere if the whole lap is in reach)
   let first = 0;
   while (first < N && near(first)) first++;
   if (first === N) first = 0;
   let d = '', open = false;
-  for (let n = 0; n <= N; n += 2) {
+  for (let n = 0; n <= N; n++) {
     const i = (first + n) % N;
-    if (near(i)) {
+    if (n % 2 && i !== endA && i !== endB) continue;
+    if (near(i) && inside(i)) {
       d += `${open ? 'L' : 'M'}${path.px[i].toFixed(1)} ${path.pz[i].toFixed(1)}`;
       open = true;
     } else open = false;
