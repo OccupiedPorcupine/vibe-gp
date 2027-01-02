@@ -19,7 +19,7 @@ import { TERRAIN_DROP, VERGE, SKIRT, TerrainSampler, terrainData, placeTrees, fa
 
 export { TERRAIN_DROP, VERGE, SKIRT } from './terrainCore.js';
 
-const TUNNEL_ROOF = 7.7, TUNNEL_OUT_W = 2.2; // the roof's height above the road and the structure's reach beyond the barrier (cityscape.js ROOF, TUNNEL_OUT)
+const TUNNEL_OUT_W = 2.2; // the tunnel structure's reach beyond the barrier (cityscape.js TUNNEL_OUT)
 
 export class TerrainField extends TerrainSampler {
   constructor(P) {
@@ -61,15 +61,17 @@ export class TerrainField extends TerrainSampler {
     const far = [];
     for (let i = 0; i < P.N; i += farStep) far.push(P.px[i], P.pz[i], P.py[i]);
     this.far = Float64Array.from(far);
-    // a tunnel's roof is buried in a hill (see TerrainSampler.tunnelHill): one slice every ~3 m along it
+    // a tunnel's structure is buried in a hill (see TerrainSampler.tunnelHill, tunnelHillMesh): one row per lap sample
+    // from portal to portal (the samples buildTunnels, cityscape.js, puts the portals on), the structure's reach each side
     if (P.tunnels?.length) {
-      const T = [], step = Math.max(1, Math.round(3 / P.ds));
-      for (const [s0, s1] of P.tunnels) {
-        for (let i = Math.ceil(s0 / P.ds); i <= Math.floor(s1 / P.ds); i += step) {
-          const half = Math.max(P.wallL[i] + P.tyreL[i], P.wallR[i] + P.tyreR[i]) + 0.3 + TUNNEL_OUT_W;
-          T.push(P.px[i], P.pz[i], P.py[i] + TUNNEL_ROOF + 0.3, half, P.tx[i], P.tz[i], step * P.ds / 2 + 0.6);
+      const T = [];
+      P.tunnels.forEach(([s0, s1], t) => {
+        for (let k = Math.ceil(s0 / P.ds); k <= Math.floor(s1 / P.ds); k++) {
+          const i = P.wrap(k);
+          T.push(P.px[i], P.pz[i], P.py[i], P.leftX(i), P.leftZ(i), P.tx[i], P.tz[i],
+            P.wallL[i] + P.tyreL[i] + 0.3 + TUNNEL_OUT_W, P.wallR[i] + P.tyreR[i] + 0.3 + TUNNEL_OUT_W, t);
         }
-      }
+      });
       if (T.length) this.setTunnel(Float64Array.from(T));
     }
     // retaining walls: the ground drops straight to the lower road beyond each face (see TerrainSampler.wallLow)
@@ -96,10 +98,10 @@ export function terrainGeometry(field) {
 }
 
 /** The mesh's geometry from terrainData's buffers (they may have come from a worker). */
-export function terrainGeometryFrom({ pos, grass, index, nx, nz }) {
+export function terrainGeometryFrom({ pos, grass, index }) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(nx * nz * 2), 2));
+  geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((pos.length / 3) * 2), 2));
   geo.setAttribute('grass', new THREE.BufferAttribute(grass, 4));
   geo.setIndex(new THREE.BufferAttribute(index, 1));
   geo.computeVertexNormals();

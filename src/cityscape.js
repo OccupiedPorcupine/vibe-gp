@@ -20,7 +20,7 @@ import {
 } from 'three/tsl';
 import { nightU } from './night.js';
 import { VERGE } from './terrain.js';
-import { OCC, makeOccupied } from './terrainCore.js';
+import { OCC, makeOccupied, tunnelFlank, TUNNEL_SLOPE, TUNNEL_TOP } from './terrainCore.js';
 import { PIT } from './trackPath.js';
 import { planRetainingWalls } from './retainingPlan.js';
 import { simpleMaterial } from './materials.js';
@@ -845,8 +845,10 @@ function tunnelWallMaterial(mirror) {
  * headwall at each end and two rows of ceiling lights. Everything under a ceiling is
  * darkened through a shade mask on every material in `group` (call this after the rest
  * of the circuit is built), since the sun's shadow map only reaches a few tens of metres.
+ * field (the TerrainField): the structure is buried in a hill (terrainCore.js tunnelHillMesh); at each portal a
+ * wing wall either side holds the hill's sloping side back, the parapet carried down along its slope.
  */
-export function buildTunnels(P, group, def) {
+export function buildTunnels(P, group, def, field = null) {
   const ranges = P.tunnels;
   if (!ranges.length) return;
   const wallL = new Builder(), wallR = new Builder(), ceilB = new Builder(), outB = new Builder(), lightB = new Builder(), hotelB = new Builder();
@@ -886,6 +888,19 @@ export function buildTunnels(P, group, def) {
       const back = (lat, y) => { const p = pt(i, lat, y); return [p[0] - nn[0] * 0.6, p[1], p[2] - nn[2] * 0.6]; };
       outB.quad([[back(R, ROOF), [0, 0]], [back(L, ROOF), [1, 0]], [back(L, ROOF + 1.1), [1, 1]], [back(R, ROOF + 1.1), [0, 1]]], [-nn[0], 0, -nn[2]]);
       outB.quad([[pt(i, R, ROOF + 1.1), [0, 0]], [pt(i, L, ROOF + 1.1), [1, 0]], [back(L, ROOF + 1.1), [1, 1]], [back(R, ROOF + 1.1), [0, 1]]], [0, 1, 0]);
+      // wing walls: from the structure's side out until the hill's side is under the ground, their top the
+      // parapet's (1.1 m over the roof) falling with the hill; front, back and top faces (the far end is buried)
+      if (!field?.tunnel) continue;
+      for (const side of [1, -1]) {
+        const half = side * outer(i, side), E = outer(i, side);
+        const d = tunnelFlank(field, P.px[i], P.pz[i], P.py[i], P.leftX(i), P.leftZ(i), half, side);
+        const O = E + side * d, yFoot = TUNNEL_TOP - TUNNEL_SLOPE * d, yTopO = ROOF + 1.1 - TUNNEL_SLOPE * d;
+        const out = [P.leftX(i) * side, 0, P.leftZ(i) * side];
+        outB.quad([[pt(i, E, yFoot), [0, 0]], [pt(i, O, yFoot), [d, 0]], [pt(i, O, yTopO), [d, 1]], [pt(i, E, ROOF + 1.1), [0, 1]]], nn);
+        outB.quad([[back(E, yFoot), [0, 0]], [back(O, yFoot), [d, 0]], [back(O, yTopO), [d, 1]], [back(E, ROOF + 1.1), [0, 1]]], [-nn[0], 0, -nn[2]]);
+        const up = [out[0] * TUNNEL_SLOPE, 1, out[2] * TUNNEL_SLOPE].map((c) => c / Math.hypot(TUNNEL_SLOPE, 1));
+        outB.quad([[pt(i, E, ROOF + 1.1), [0, 0]], [pt(i, O, yTopO), [d, 0]], [back(O, yTopO), [d, 1]], [back(E, ROOF + 1.1), [0, 1]]], up);
+      }
     }
     // a hotel block over the first half (Monaco's tunnel runs under the Fairmont), unless the
     // circuit's landmark file builds the real one (tunnelHotel: false)

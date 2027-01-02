@@ -8,7 +8,10 @@ export const SKIRT = 6; // then a grass skirt slopes down under the terrain over
 const CELL = 50, BLEND = 150;
 const SKIRT_DEPTH = 1.0; // where the verge skirt ends: TERRAIN_DROP + 0.4 below the road (track.js vergeGeometries)
 const WALL_BEHIND = 10.5; // m behind a retaining wall's face the ground is lowered too (CLEAR_BEHIND, retainingPlan.js)
-const TUNNEL_SLOPE = 1.3; // metres the hill over a tunnel falls per metre beyond the roof's edge
+export const TUNNEL_SLOPE = 1.3; // metres the hill over a tunnel falls per metre beyond the structure's side
+export const TUNNEL_TOP = 8.0; // the hill's flat top above the road: 0.3 m of soil on the roof (cityscape.js ROOF = 7.7)
+const TUNNEL_FOOT = 4; // the hill's sides run down to at least this far below the road (the structure's walls do)
+const TS = 10; // TerrainSampler.tunnel stride: x, z, road y, left x, left z, tangent x, tangent z, reach left, reach right, tunnel
 const GROUND_RISE = 0.3, GROUND_FALL = 0.5; // steepest the ground may climb / fall away beside the track (m per m)
 
 // Per-circuit scenery: tree cover (0..1 share of the land near the track) and how many of the
@@ -162,8 +165,8 @@ export class TerrainSampler {
    * Ground at (x, z), with the land map's water (this.land, src/land.js) cut in: the
    * ground dips well under each lake, river and the sea, outside the track's corridor.
    */
-  sample(x, z) {
-    const s = this.sampleBase(x, z);
+  sample(x, z, hill = true) {
+    const s = this.sampleBase(x, z, hill);
     const wat = this.land?.waterAt(x, z);
     if (wat && s.clear > 0) {
       const t = Math.min(1, wat.w * 1.6) * Math.min(1, s.clear / 8);
@@ -175,11 +178,12 @@ export class TerrainSampler {
   /**
    * Ground at (x, z) without water: { y, clear, mown }. clear = metres beyond the nearest corridor
    * (< 0 inside one, Infinity far away); mown = 1 on the cut grass by the track, fading
-   * to 0 in the meadow.
+   * to 0 in the meadow. hill = false: without the hills over the tunnels (the terrain mesh's grid, which
+   * can't follow a hill that ends square at a portal: tunnelHillMesh builds those).
    */
-  sampleBase(x, z) {
+  sampleBase(x, z, hill = true) {
     const r = this.sampleGround(x, z);
-    const t = this.tunnelHill(x, z);
+    const t = hill ? this.tunnelHill(x, z) : -Infinity;
     if (t > r.y) { r.y = t; r.mown = 1; }
     if (this.walls) this.wallLow(r, x, z);
     return r;
@@ -217,9 +221,11 @@ export class TerrainSampler {
   }
 
   /**
-   * The hill a tunnel's roof is buried in: flat at the roof's top over the structure, falling away at 1 : 1.3 beyond
-   * it. this.tunnel = flat [x, z, top, half width, tx, tz, half slice length] per slice of the tunnel (see TerrainField).
-   * -Infinity away from every tunnel.
+   * The hill a tunnel's structure is buried in: flat at TUNNEL_TOP over the structure, falling away at 1 : 1.3 beyond
+   * its sides, and ending square at each portal (nothing over the road outside). this.tunnel = flat rows of TS values
+   * [x, z, road y, left x, left z, tangent x, tangent z, reach left, reach right, tunnel], one per lap sample from
+   * portal to portal (see TerrainField). -Infinity away from every tunnel. The terrain mesh draws it with
+   * tunnelHillMesh; this is for what stands on the ground.
    */
   tunnelHill(x, z) {
     const T = this.tunnel;
@@ -231,11 +237,16 @@ export class TerrainSampler {
         const list = this.tGrid.get(this.key(gx, gz));
         if (!list) continue;
         for (const k of list) {
+          // the slab from row k to the next row (a little overlap between rows, none past a portal)
+          const n = k + TS;
+          if (n >= T.length || T[n + 9] !== T[k + 9]) continue;
           const dx = x - T[k], dz = z - T[k + 1];
-          const along = dx * T[k + 4] + dz * T[k + 5];
-          if (along < -T[k + 6] || along > T[k + 6]) continue;
-          const lat = Math.abs(dx * T[k + 5] - dz * T[k + 4]);
-          const h = T[k + 2] - TUNNEL_SLOPE * Math.max(0, lat - T[k + 3]);
+          const along = dx * T[k + 5] + dz * T[k + 6];
+          const len = (T[n] - T[k]) * T[k + 5] + (T[n + 1] - T[k + 1]) * T[k + 6];
+          const first = k === 0 || T[k - TS + 9] !== T[k + 9], last = n + TS >= T.length || T[n + TS + 9] !== T[k + 9];
+          if (along < (first ? 0 : -0.3) || along > len + (last ? 0 : 0.3)) continue;
+          const lat = dx * T[k + 3] + dz * T[k + 4];
+          const h = T[k + 2] + TUNNEL_TOP - TUNNEL_SLOPE * Math.max(0, Math.abs(lat) - (lat > 0 ? T[k + 7] : T[k + 8]));
           if (h > best) best = h;
         }
       }
@@ -246,7 +257,7 @@ export class TerrainSampler {
   setTunnel(T) {
     this.tunnel = T;
     this.tGrid = new Map();
-    for (let k = 0; k < T.length; k += 7) {
+    for (let k = 0; k < T.length; k += TS) {
       const key = this.key(Math.floor(T[k] / CELL), Math.floor(T[k + 1] / CELL));
       if (!this.tGrid.has(key)) this.tGrid.set(key, []);
       this.tGrid.get(key).push(k);
@@ -307,6 +318,59 @@ export class TerrainSampler {
 }
 
 /**
+ * How far out (m, beyond the structure's side) a tunnel hill's side runs before it's buried: down to TUNNEL_FOOT
+ * below the road, or further where the ground (without the hill) falls away lower, so no edge shows in the air.
+ * (x, z) the road's centre, y its height, (lx, lz) the way `side` (+1 left, -1 right) points, half the structure's reach.
+ * cityscape.js buildTunnels shapes the portals' wing walls with it, terrainData the hill: the same numbers.
+ */
+export function tunnelFlank(field, x, z, y, lx, lz, half, side) {
+  const top = y + TUNNEL_TOP, foot = y - TUNNEL_FOOT;
+  let d = (top - foot) / TUNNEL_SLOPE;
+  for (let it = 0; it < 4; it++) {
+    const lat = side * (half + d);
+    const g = field.sample(x + lx * lat, z + lz * lat, false).y;
+    const need = Math.min(40, (top - Math.min(foot, g - 1)) / TUNNEL_SLOPE);
+    if (need <= d + 0.05) break;
+    d = need;
+  }
+  return d;
+}
+
+/**
+ * The hills over the tunnels as their own mesh (appended to the terrain's): per row of field.tunnel a flat top
+ * across the structure at TUNNEL_TOP and a side falling at 1 : TUNNEL_SLOPE each way until it's under the ground.
+ * It ends square at each portal, where the headwall's parapet and wing walls (buildTunnels) close it off, so the
+ * road outside stays clear and no ground slopes into the tunnel mouth (a 10 m grid cell can't end a hill there).
+ * Returns { pos, mown, index } (index from 0), or null without tunnels.
+ */
+export function tunnelHillMesh(field) {
+  const T = field.tunnel;
+  if (!T?.length) return null;
+  const rows = T.length / TS;
+  const pos = new Float32Array(rows * 4 * 3), idx = [];
+  for (let r = 0; r < rows; r++) {
+    const o = r * TS, x = T[o], z = T[o + 1], y = T[o + 2], lx = T[o + 3], lz = T[o + 4];
+    const top = y + TUNNEL_TOP;
+    // right foot, right edge, left edge, left foot
+    const dR = tunnelFlank(field, x, z, y, lx, lz, T[o + 8], -1), dL = tunnelFlank(field, x, z, y, lx, lz, T[o + 7], 1);
+    const v = [[-(T[o + 8] + dR), top - TUNNEL_SLOPE * dR], [-T[o + 8], top], [T[o + 7], top], [T[o + 7] + dL, top - TUNNEL_SLOPE * dL]];
+    v.forEach(([lat, h], c) => pos.set([x + lx * lat, h, z + lz * lat], (r * 4 + c) * 3));
+    if (r === 0 || T[o + 9] !== T[o - TS + 9]) continue;
+    for (let c = 0; c < 3; c++) {
+      const a = (r - 1) * 4 + c, b = a + 1, cc = r * 4 + c, d = cc + 1;
+      // both triangles facing up
+      for (const [p, q, s] of [[a, cc, b], [b, cc, d]]) {
+        const ux = pos[q * 3] - pos[p * 3], uz = pos[q * 3 + 2] - pos[p * 3 + 2];
+        const wx = pos[s * 3] - pos[p * 3], wz = pos[s * 3 + 2] - pos[p * 3 + 2];
+        if (uz * wx - ux * wz >= 0) idx.push(p, q, s);
+        else idx.push(p, s, q);
+      }
+    }
+  }
+  return { pos, mown: new Float32Array(rows * 4).fill(1), index: idx };
+}
+
+/**
  * Terrain mesh data on a rectilinear grid: 10 m cells over the circuit and 600 m around it,
  * then cells growing outwards to ~4 km so the ground reaches the hazy horizon.
  * `grass` = (mowX, mowZ, stripes, mown) as grassMaterial expects (only mown is set here).
@@ -330,17 +394,20 @@ export function terrainData(field, b) {
   };
   const pad = 600;
   const xs = axis(b.minX - pad, b.maxX + pad), zs = axis(b.minZ - pad, b.maxZ + pad);
-  const nx = xs.length, nz = zs.length;
-  const pos = new Float32Array(nx * nz * 3), grass = new Float32Array(nx * nz * 4);
+  const nx = xs.length, nz = zs.length, nGrid = nx * nz;
+  // the hills over the tunnels: their own rows after the grid's (the grid's ground goes on under them)
+  const hill = tunnelHillMesh(field);
+  const nv = nGrid + (hill ? hill.mown.length : 0);
+  const pos = new Float32Array(nv * 3), grass = new Float32Array(nv * 4);
   for (let iz = 0; iz < nz; iz++) {
     for (let ix = 0; ix < nx; ix++) {
       const k = iz * nx + ix;
-      const s = field.sample(xs[ix], zs[iz]);
+      const s = field.sample(xs[ix], zs[iz], false);
       pos.set([xs[ix], s.y, zs[iz]], k * 3);
       grass[k * 4 + 3] = s.mown;
     }
   }
-  const index = new Uint32Array((nx - 1) * (nz - 1) * 6);
+  const index = new Uint32Array((nx - 1) * (nz - 1) * 6 + (hill ? hill.index.length : 0));
   let n = 0;
   for (let iz = 0; iz < nz - 1; iz++) {
     for (let ix = 0; ix < nx - 1; ix++) {
@@ -348,6 +415,11 @@ export function terrainData(field, b) {
       index.set([a, c, a + 1, a + 1, c, c + 1], n); // counter-clockwise seen from above
       n += 6;
     }
+  }
+  if (hill) {
+    pos.set(hill.pos, nGrid * 3);
+    hill.mown.forEach((m, k) => { grass[(nGrid + k) * 4 + 3] = m; });
+    for (let k = 0; k < hill.index.length; k++) index[n++] = nGrid + hill.index[k];
   }
   return { pos, grass, index, nx, nz };
 }
