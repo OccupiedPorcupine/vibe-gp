@@ -269,7 +269,7 @@ export class Track {
     })];
     // tunnels (after everything else: their shade mask darkens every material beneath them)
     if (this.def.tunnels) {
-      buildTunnels(P, g, this.def);
+      buildTunnels(P, g, this.def, this.field);
       this.tunnelFill = g.userData.tunnelFill ?? null;
     }
     buildIslands(P, g, this.def);
